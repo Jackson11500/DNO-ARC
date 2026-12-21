@@ -8,7 +8,8 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、生产和驻防专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -18,11 +19,14 @@
 
 1. 按 epoch、revision 和 pair 对照两端。注册、绑定和解除应各发生一次，查看角色、tick 和 elapsedMs。Unity 可以延后发布 PlayerLoop，取消时需等受控回调出现并核对移除完成。无法证明原世界身份时保留保护。
 2. 房主提交新图当帧就检查生成状态，完成作业后再次核对实体版本。客机只在隔离中重建并写回比较受限记录，原始网络字节不得交给通用读档器。加载和卸载只在初始化边界推进。客机 localSteps 始终为 0。
-3. frozen-units-verified 在 hello 和 ready 各一次。frozen-buildings-verified 还要在 baseline 再通过一次，然后才应用首批城镇状态。building-catalog-miss 表示本地没有对应建筑预制体。frozen-building-failed 的 phase、id 和 field 用于区分绑定、位置、朝向、生命值及首批同步差异。完整核对前不执行玩家指令。
-4. 查看 `artifacts/il2cpp-session-pair/verified-pair.json`。同一轮两端的冻结帧、两次暂停帧及伤害变化应一致。暂停帧号可随网络时序变化。测试目标 71 的生命值只从 100 降到 75 一次。
+3. `replica-mapping-copied` 只出现在客机载入期间。两端的 `opening-entities-bound` 总数应一致。每端只按本地 Unity 实体和完整版本读取，禁止比较或传输本地实体编号。部队在 hello、ready 两次核对，建筑在 baseline 再核对一次。核对预制体、所属阵营、坐标、朝向或生命值失败时查 `frozen-unit-failed`、`frozen-building-failed` 和 `failure`。首批城镇同步完成时应有 `opening-entities-released`。
+4. 对照 `ui-command`、房主的 `commit` 和发起方的 `result`。输入带有显示时的城镇版本、序号和接受结果。按角色、槽位、指令序号和房主执行顺序匹配。replay 表示重复，stale-selection 和 stale-target 表示本地对象已失效。ui-command 仅表示请求进入队列，资源不足等拒绝以回执为准。诊断按类别限频，不记录原始地址、昵称和指令正文。
+5. 查看 `artifacts/il2cpp-session-pair/verified-pair.json`。第 0 帧两人轮流建造和拆除对方的建筑，五次城镇状态中木材应为 50、20、50、20、50，石材应为 8、6、8、6、8。两次暂停帧号可随网络时序变化，同一轮两端必须相等。目标 71 的生命值只从 100 降到 75 一次。可靠删除后再次攻击应在客机拒绝。
 
 ## 仍缺的原生适配
 
-NativeLaunch 实现 IWorldHooks，NativeReplicaWorld 对接系统清单与帧调度。仍需提供真实 INativeMapWorld 和 INativeReplicaHooks，接入原版操作、逐系统更新拦截、预制体目录、地图采集、单位和建筑组件及显示。ReadFrozenBuilding 必须读取现有对象，禁止补建、改血量或移动对象来通过检查。
+- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
+- NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。ReadUnitEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
+- NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供选中对象的完整本地编号、建造预览、编队和确认时版本。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算、视野和显示适配仍需接入。
 
 建筑记录按 v112 键 13 的 float2 对应 X、Z 处理，朝向暂限 0 至 3。需用真实地形、施工、城墙及敌方建筑验证这些假设，再核对加载和卸载是否替换默认世界。实机仍保留 ConfigureSelectionOnly，双进程回环没有验证两台电脑上的游戏。

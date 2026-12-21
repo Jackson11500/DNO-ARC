@@ -45,7 +45,10 @@ namespace DnoCoop.Il2Cpp
         bool ControlsAllowed { get; }
         // Consume confirmed UI events once, with the revision displayed to the
         // player. A false result requests local feedback, never local execution.
-        void CaptureInputs(Func<NativeInput,bool> receive);
+        void CaptureInputs(Func<NativeCommand,bool> receive);
+        // Use the complete local Entity token. Return zero for an unbound
+        // or retired object. Local indices never travel over the network.
+        ulong ResolveInputTarget(ulong token);
         void ApplyTime(SessionTimeState state, bool host);
         void Result(CommandResult result);
         // Freeze and stop input. Leave an armed replica binding alive until UnloadStep completes.
@@ -116,6 +119,7 @@ namespace DnoCoop.Il2Cpp
         bool partyReleased;
         int inputBudget;
         ulong inputSerial;
+        NativeCommandReader inputReader;
         internal bool OwnsHostLaunch(NativeWorldBinding world,LobbySelection requested,int version,int cells)
         {
             return !disposed && host && owner == Thread.CurrentThread.ManagedThreadId &&
@@ -476,38 +480,45 @@ namespace DnoCoop.Il2Cpp
 
         bool CanControl() { return Running && driver.OwnsWorld && game.ControlsAllowed; }
 
-        bool CaptureInput(NativeInput input)
+        bool CaptureInput(NativeCommand input)
         {
             if(Thread.CurrentThread.ManagedThreadId!=owner || !busy || inputBudget<=0 || !Running)return false;
             --inputBudget;
             CheckOwnership();
             bool accepted=false;
-            string key=null;
+            string key=null,reason="inactive";
             int op=0;
             try
             {
-                if(!CanControl() || input.World!=frame.Value.World || input.Serial<=inputSerial)return false;
+                if(input.World!=frame.Value.World){reason="foreign-world";return false;}
+                if(input.Serial<=inputSerial){reason="replay";return false;}
                 inputSerial=input.Serial;
-                key=input.Key();
-                if(key==null)return false;
-                if(key=="TimeControlCommand")accepted=clock.Request(input.Time(clock.State));
-                else
-                {
-                    var command=town.Translate(key,input);
+                if(input.ViewUpdate){reason="preview";return false;}
+                if(!CanControl())return false;
+                if(inputReader==null)inputReader=new NativeCommandReader(driver.WorldBinding);
+                accepted=inputReader.Read(input,game.ResolveInputTarget,decoded=>{
+                    CheckOwnership();
+                    if(!CanControl())return false;
+                    key=decoded.Key();
+                    if(key==null)return false;
+                    if(key=="TimeControlCommand")return clock.Request(decoded.Time(clock.State));
+                    var command=town.Translate(key,decoded);
                     if(command==null)return false;
                     op=(int)command.Operation;
-                    accepted=orders.Submit(command);
-                }
+                    return orders.Submit(command);
+                },out reason);
+                if(!accepted && reason==null)reason="refused";
                 return accepted;
             }
             catch(InvalidDataException)
             {
                 if(clock.Frozen || orders.Frozen)throw;
+                reason="invalid-arguments";
                 return false;
             }
             finally
             {
-                if(trace.Sample(5))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,
+                if(trace.Sample(5))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
                     current=town.Revision,op,accepted,sequence=op!=0 && accepted?orders.SubmittedSequence:0UL });
                 CheckOwnership();
             }
@@ -758,6 +769,7 @@ namespace DnoCoop.Il2Cpp
         {
             try
             {
+                if(inputReader!=null)inputReader.Dispose();
                 if(motion!=null) motion.Freeze();
                 if(orders!=null) orders.Freeze();
                 if(clock!=null) clock.Freeze();

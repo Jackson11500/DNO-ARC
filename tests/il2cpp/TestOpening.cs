@@ -14,7 +14,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch(name)
             {
-                case "value":return Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
+                case "value":return Class(type)==(P)93?"Unity.Entities.Entity":Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
                 case "m_RawData":return "System.UInt64";
                 case "currentHealth":return "System.Single";
                 case "Position":return "Unity.Mathematics.float3";
@@ -47,6 +47,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)703 && method==receiver)return Active.CommandComponent(receiver,(int)component-1000);
             if(method!=receiver || (entity!=(P)701 && entity!=(P)702) ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen || !Active.Paused ||
                 (!Active.Host && !Active.Replica.IsolatedAtBoundary))

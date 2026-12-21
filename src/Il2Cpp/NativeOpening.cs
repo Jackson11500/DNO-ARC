@@ -7,12 +7,63 @@ using P = System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
+    // Keep only component type handles between callbacks. Component values
+    // are fresh boxed copies, owned by the caller during a single read.
+    internal sealed class NativeComponents : IDisposable
+    {
+        const string Manager="Unity.Entities.EntityManager", Debug=Manager+"/EntityManagerDebug",
+            Entity="Unity.Entities.Entity", Component="Unity.Entities.ComponentType";
+        readonly Dictionary<string,N.Ref> types=new Dictionary<string,N.Ref>();
+        readonly P has,read;
+
+        internal NativeComponents(IEnumerable<string> names)
+        {
+            var manager=N.Class(Manager);
+            var debug=N.Class(Debug);
+            N.ValueClass(manager);
+            N.ValueClass(debug);
+            N.ValueClass(N.Class(Entity));
+            N.ValueClass(N.Class(Component));
+            N.ExactMethod(manager,"get_Debug",false,Debug);
+            has=N.ExactMethod(manager,"HasComponent",false,"System.Boolean",Entity,Component);
+            read=N.ExactMethod(debug,"GetComponentBoxed",false,"System.Object",Entity,Component);
+            N.ExactMethod(manager,"Exists",false,"System.Boolean",Entity);
+            try
+            {
+                foreach(string name in names)
+                {
+                    N.ValueClass(N.Class(name));
+                    types.Add(name,new N.Ref(N.ExactObject(N.ReadOnlyComponent(name),N.Class(Component))));
+                }
+            }
+            catch { Dispose();throw; }
+        }
+
+        internal bool Has(P manager,P entity,string name)
+        {
+            return N.Bool(N.ExactObject(N.ComponentCall(has,manager,entity,types[name].Value),N.Class("System.Boolean")));
+        }
+
+        internal N.Ref Read(P debug,P entity,string name,string failure="Missing opening component")
+        {
+            P value=N.ComponentCall(read,debug,entity,types[name].Value);
+            if(value==P.Zero || N.ObjectClass(value)!=N.Class(name))throw new InvalidOperationException(failure);
+            return new N.Ref(value);
+        }
+
+        public void Dispose()
+        {
+            foreach(var type in types.Values)type.Dispose();
+            types.Clear();
+        }
+    }
+
     // Boxes come from the local save mapping or the local load callback.
     // Never reconstruct an Entity from a network id, index or prefab.
     internal sealed class NativeOpening : IDisposable
     {
         const string Manager="Unity.Entities.EntityManager", Debug=Manager+"/EntityManagerDebug",
-            Entity="Unity.Entities.Entity", Component="Unity.Entities.ComponentType",
+            Entity="Unity.Entities.Entity",
             ObjectId="Door407.DOTS.Core.Runtime.Components.ObjectId",
             Health="Components.Health", Transform="Unity.Transforms.LocalTransform",
             Parent="Unity.Transforms.Parent", Enemy="Components.Enemy",
@@ -28,8 +79,7 @@ namespace DnoCoop.Il2Cpp
         }
         readonly Dictionary<ulong,Local> entities=new Dictionary<ulong,Local>();
         readonly HashSet<ulong> tokens=new HashSet<ulong>();
-        readonly Dictionary<string,N.Ref> types=new Dictionary<string,N.Ref>();
-        readonly P has,read;
+        readonly NativeComponents components;
         bool closed,sealedMap;
         int version;
 
@@ -38,30 +88,12 @@ namespace DnoCoop.Il2Cpp
             this.world=world;
             this.check=check;
             Require(world!=null && world.Matches() && check!=null);
-            var manager=N.Class(Manager);
-            var debug=N.Class(Debug);
-            N.ValueClass(manager);
-            N.ValueClass(debug);
-            N.ValueClass(N.Class(Entity));
-            N.ValueClass(N.Class(Component));
-            N.ExactMethod(manager,"get_Debug",false,Debug);
-            has=N.ExactMethod(manager,"HasComponent",false,"System.Boolean",Entity,Component);
-            read=N.ExactMethod(debug,"GetComponentBoxed",false,"System.Object",Entity,Component);
-            N.ExactMethod(manager,"Exists",false,"System.Boolean",Entity);
             Require(N.FieldShape(ObjectId,"value")=="System.Int32" &&
                 N.FieldShape(Health,"currentHealth")=="System.Single" &&
                 N.FieldShape(Transform,"Position")=="Unity.Mathematics.float3" &&
                 N.FieldShape(Orientation,"value")==Facing && N.FieldShape(Facing,"value__")=="System.Byte" &&
                 N.FieldShape(Entity,"m_RawData")=="System.UInt64");
-            try
-            {
-                foreach(string name in new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab})
-                {
-                    N.ValueClass(N.Class(name));
-                    types.Add(name,new N.Ref(N.ExactObject(N.ReadOnlyComponent(name),N.Class(Component))));
-                }
-            }
-            catch { Dispose();throw; }
+            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab});
         }
 
         static void Require(bool valid)
@@ -135,15 +167,10 @@ namespace DnoCoop.Il2Cpp
             return expected;
         }
 
-        bool Has(P manager,P entity,string name)
-        {
-            return N.Bool(N.ExactObject(N.ComponentCall(has,manager,entity,types[name].Value),N.Class("System.Boolean")));
-        }
-
         N.Ref Copy(P manager,P debug,P entity,string name)
         {
-            if(!Has(manager,entity,name))throw new InvalidOperationException("Missing opening component");
-            return new N.Ref(N.ExactObject(N.ComponentCall(read,debug,entity,types[name].Value),N.Class(name)));
+            if(!components.Has(manager,entity,name))throw new InvalidOperationException("Missing opening component");
+            return components.Read(debug,entity,name);
         }
 
         void Verify(P manager,P entity,ulong token)
@@ -171,11 +198,11 @@ namespace DnoCoop.Il2Cpp
             {
                 P m=manager.Value,e=entity.Entity.Value;
                 Verify(m,e,token);
-                if(Has(m,e,Prefab) || !Has(m,e,enemy.HasValue?Unit:Building) ||
-                    Has(m,e,enemy.HasValue?Building:Unit))
+                if(components.Has(m,e,Prefab) || !components.Has(m,e,enemy.HasValue?Unit:Building) ||
+                    components.Has(m,e,enemy.HasValue?Building:Unit))
                     throw new InvalidOperationException("Opening entity kind changed");
-                if(Has(m,e,Parent))throw new InvalidOperationException("Parented opening entity");
-                if(enemy.HasValue && Has(m,e,Enemy)!=enemy.Value)
+                if(components.Has(m,e,Parent))throw new InvalidOperationException("Parented opening entity");
+                if(enemy.HasValue && components.Has(m,e,Enemy)!=enemy.Value)
                     throw new InvalidOperationException("Opening entity faction changed");
                 using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
                 using(var identity=Copy(m,debug.Value,e,ObjectId))
@@ -222,9 +249,8 @@ namespace DnoCoop.Il2Cpp
             if(closed)return;
             closed=true;
             foreach(var entity in entities.Values)entity.Entity.Dispose();
-            foreach(var type in types.Values)type.Dispose();
+            components.Dispose();
             entities.Clear();
-            types.Clear();
             tokens.Clear();
         }
     }

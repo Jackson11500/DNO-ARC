@@ -7,13 +7,123 @@ using N=DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
+    // The original dispatcher owns this Entity until CaptureInputs returns.
+    // Keep selection, preview and queue revision from the moment of confirmation.
+    internal struct NativeCommand
+    {
+        internal readonly ulong Serial,World,TownRevision,Token;
+        internal readonly P Entity;
+        internal readonly ulong[] Selection;
+        internal readonly BuildRequest Preview;
+        internal readonly FormationPlan Formation;
+        internal readonly bool ViewUpdate;
+
+        internal NativeCommand(ulong serial,ulong world,ulong revision,P entity,ulong token,
+            ulong[] selection,BuildRequest preview,FormationPlan formation,bool viewUpdate)
+        {
+            Serial=serial;World=world;TownRevision=revision;Entity=entity;Token=token;
+            Selection=selection;Preview=preview;Formation=formation;ViewUpdate=viewUpdate;
+        }
+    }
+
+    internal sealed class NativeCommandReader : IDisposable
+    {
+        const string Manager="Unity.Entities.EntityManager", Debug=Manager+"/EntityManagerDebug",
+            Entity="Unity.Entities.Entity", Tag=NativeInput.Prefix+"CommandDataTag",
+            Target=NativeInput.Prefix+"CommandTargetData", Ground=NativeInput.Prefix+"CommandGroundPositionData",
+            Direction=NativeInput.Prefix+"CommandGroundDirectionData", Modifiers=NativeInput.Prefix+"CommandModifyData",
+            Parameter=NativeInput.Prefix+"CommandParameterData", Prefab="Unity.Entities.Prefab",
+            Disabled="Unity.Entities.Disabled";
+        readonly NativeComponents components;
+        readonly NativeWorldBinding world;
+
+        internal NativeCommandReader(NativeWorldBinding world)
+        {
+            this.world=world;
+            var names=new List<string>{Tag,Target,Ground,Direction,Modifiers,Parameter,Prefab,Disabled};
+            foreach(string key in NativeInput.Markers)names.Add(NativeInput.Prefix+key);
+            if(N.FieldShape(Target,"value")!=Entity || N.FieldShape(Entity,"m_RawData")!="System.UInt64")
+                throw new InvalidOperationException("Unexpected command target type");
+            components=new NativeComponents(names);
+        }
+
+        N.Ref Optional(P m,P debug,P e,string name)
+        {
+            if(!components.Has(m,e,name))return null;
+            return components.Read(debug,e,name,"Unexpected command component type");
+        }
+
+        static P Box(N.Ref value) { return value==null?P.Zero:value.Value; }
+        static ulong Token(P entity) { return N.ReadUInt64(N.Field(entity,"m_RawData")); }
+        static bool Exists(P manager,P entity)
+        {
+            return N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity)));
+        }
+
+        internal bool Read(NativeCommand cmd,Func<ulong,ulong> resolve,Func<NativeInput,bool> submit,out string reason)
+        {
+            reason="stale-command";
+            if(cmd.Entity==P.Zero || cmd.Token==0 || cmd.World!=world.Generation || !world.Matches())return false;
+            using(var entity=new N.Ref(N.ExactObject(cmd.Entity,N.Class(Entity))))
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value,e=entity.Value;
+                if(N.ValueCall(m,"get_World")!=world.Root.Value)throw new InvalidOperationException("Foreign entity manager");
+                int revision=N.Int(N.ValueCall(m,"get_Version"));
+                if(Token(e)!=cmd.Token || !Exists(m,e))return false;
+                reason="inactive-command";
+                if(!components.Has(m,e,Tag) || components.Has(m,e,Prefab) || components.Has(m,e,Disabled))return false;
+                // Command tags may have no storage. Read their type, never a
+                // component payload or an assumed offset for a zero-size tag.
+                P marker=P.Zero;
+                reason="ambiguous-command";
+                foreach(string key in NativeInput.Markers)
+                {
+                    string name=NativeInput.Prefix+key;
+                    if(!components.Has(m,e,name))continue;
+                    if(marker!=P.Zero)return false;
+                    marker=N.Class(name);
+                }
+                if(marker==P.Zero){reason="unknown-command";return false;}
+                using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
+                using(var point=Optional(m,debug.Value,e,Ground))
+                using(var direction=Optional(m,debug.Value,e,Direction))
+                using(var parameter=Optional(m,debug.Value,e,Parameter))
+                using(var modifiers=Optional(m,debug.Value,e,Modifiers))
+                using(var target=Optional(m,debug.Value,e,Target))
+                {
+                    ulong id=0;
+                    if(target!=null)
+                    {
+                        reason="stale-target";
+                        using(var value=new N.Ref(N.ExactObject(N.Field(target.Value,"value"),N.Class(Entity))))
+                        {
+                            ulong token=Token(value.Value);
+                            if(token==0 || token==cmd.Token || !Exists(m,value.Value))return false;
+                            id=resolve(token);
+                            if(id==0 || !Exists(m,value.Value) || Token(value.Value)!=token)return false;
+                        }
+                    }
+                    if(!world.Matches() || N.ValueCall(m,"get_World")!=world.Root.Value ||
+                        revision!=N.Int(N.ValueCall(m,"get_Version")) || !Exists(m,e) || Token(e)!=cmd.Token)
+                        throw new InvalidOperationException("Command world changed");
+                    reason=null;
+                    return submit(new NativeInput(cmd.Serial,cmd.World,cmd.TownRevision,marker,Box(point),
+                        Box(parameter),Box(modifiers),cmd.Selection,id,cmd.Preview,cmd.Formation,false,Box(direction)));
+                }
+            }
+        }
+
+        public void Dispose() { components.Dispose(); }
+    }
+
     // The original dispatcher owns and consumes the local CommandDataTag.
     // Borrow boxed component copies only during the callback. Never return a
     // failed request to the local simulator or forward a preview update.
     internal struct NativeInput
     {
         internal ulong Serial,World,TownRevision;
-        internal P Marker,Ground,Direction,Parameter,Modifiers;
+        internal P MarkerClass,Ground,Direction,Parameter,Modifiers;
         internal ulong[] Selection;
         internal ulong Target;
         internal BuildRequest Preview;
@@ -25,7 +135,7 @@ namespace DnoCoop.Il2Cpp
             P direction=default(P))
         {
             Serial=serial; World=world; TownRevision=revision;
-            Marker=marker; Ground=ground; Direction=direction; Parameter=parameter; Modifiers=modifiers;
+            MarkerClass=marker; Ground=ground; Direction=direction; Parameter=parameter; Modifiers=modifiers;
             Selection=selected; Target=target;
             Preview=preview; Formation=formation; ViewUpdate=viewUpdate;
         }
@@ -47,8 +157,8 @@ namespace DnoCoop.Il2Cpp
 
         internal string Key()
         {
-            if(ViewUpdate || Marker==P.Zero)return null;
-            P type=N.ObjectClass(Marker);
+            if(ViewUpdate || MarkerClass==P.Zero)return null;
+            P type=MarkerClass;
             foreach(string key in Markers)if(type==N.Class(Prefix+key))return key;
             return null;
         }

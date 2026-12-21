@@ -64,6 +64,13 @@ static partial class TestCoopSession
         d.TownTest=false;
     }
 
+    static bool Dispatch(Driver d,Action tick,NativeInput input)
+    {
+        d.NextInput=input;
+        tick();
+        return d.Accepted;
+    }
+
     static void PairPlay(bool host, Room room, Driver d, string path, SessionManifest identity, Process guest=null)
     {
         Action lobby=()=>{room.Tick();if(!room.Active)throw new IOException(room.Status());};
@@ -100,14 +107,14 @@ static partial class TestCoopSession
                 d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
                 "one frozen world transfer and party start");
             SharedTown(d,tick);
-            if(!host)Check(session.RequestTime(SessionTimeAction.Double),"guest requests double speed");
+            if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,104)),"guest requests double speed");
             Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
             Check(session.TimeState.Speed==2,"authoritative speed reached peer");
             if(host) { d.Born=true;d.Position=83;d.Hp=40;d.Sample=2; }
             else
             {
                 Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40,tick);
-                Check(d.Births==1 && d.LocalSteps==0 && session.RequestTime(SessionTimeAction.Pause),
+                Check(d.Births==1 && d.LocalSteps==0 && Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),
                     "spawn and movement received before guest pause");
             }
             Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);
@@ -115,14 +122,15 @@ static partial class TestCoopSession
             Check(stopped>0 && d.Enemy && d.EnemyHp==100,"paused at host tick "+stopped);
             if(!host)
             {
-                Check(session.Submit(new CommandEnvelope{ Operation=Operation.AttackTarget,
-                    Targets=new ulong[]{42},Target=71 }),"guest attacks while paused between roots");
+                var attack=d.Input("UnitCommands.UnitAttackCommand",42);
+                attack.Target=71;
+                Check(Dispatch(d,tick,attack),"guest attacks while paused through native command");
                 Wait(()=>d.Seen==1,tick);
                 Check(launch.CompletedTick==stopped && d.EnemyHp==100 && d.Applied==0 &&
-                    session.RequestTime(SessionTimeAction.Resume),"receipt precedes damage, then guest resumes");
+                    Dispatch(d,tick,d.Input("TimeControlCommand",0,102)),"receipt precedes damage, then guest resumes");
             }
             Wait(()=>session.TimeState.Version==4 && !d.Paused && d.EnemyHp==75,tick);
-            if(!host)Check(session.RequestTime(SessionTimeAction.Pause),"guest acknowledges damage through second pause");
+            if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),"guest acknowledges damage through second pause");
             Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
             Check(launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&
                 RootDispatch.Active.Simulations==(int)d.LocalSteps && (host? d.Applied==1 && d.LocalSteps==launch.CompletedTick :
@@ -139,8 +147,7 @@ static partial class TestCoopSession
             else
             {
                 Wait(()=>d.Removals==1,tick);
-                Check(!d.Enemy && d.LocalSteps==0 && session.Submit(new CommandEnvelope {
-                    Operation=Operation.Stop,Targets=new ulong[]{42} }),"guest retires replica without simulation");
+                Check(!d.Enemy && d.LocalSteps==0 && Dispatch(d,tick,d.Input("UnitCommands.UnitSwitchStateCommand",42,2)),"guest retires replica without simulation");
                 Wait(()=>d.Seen==2,tick);
             }
         }

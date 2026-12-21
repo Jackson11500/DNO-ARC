@@ -22,6 +22,9 @@ namespace DnoCoop.Il2Cpp
         }
         static P TownClass(string type)
         {
+            if(type=="Components.Commands.CommandDataTag")return (P)92;
+            if(type=="Components.Commands.CommandTargetData")return (P)93;
+            if(type=="Unity.Entities.Disabled")return (P)94;
             if(type=="Components.Commands.CommandGroundPositionData")return (P)60;
             if(type=="Components.Commands.CommandGroundDirectionData")return (P)67;
             if(type=="Components.Commands.CommandParameterData")return (P)61;
@@ -69,7 +72,33 @@ static partial class TestCoopSession
         public int UiArgument;
         public float UiX,UiZ,UiDirX,UiDirZ;
         public bool Accepted;
-        public Func<NativeInput,bool> Callback;
+        public Func<NativeCommand,bool> Callback;
+        public NativeCommand LastEvent;
+        public string CommandFault;
+        NativeInput? current;
+        public ulong CommandToken {get{return (1UL<<42)+current.Value.Serial;}}
+        public ulong CommandTargetToken {get{return (Host?1UL<<33:1UL<<44)+current.Value.Target;}}
+        public ulong ResolveInputTarget(ulong token)
+        {
+            if(token!=CommandTargetToken)throw new Exception("truncated target token");
+            if(CommandFault=="version")++Version;
+            return CommandFault=="unbound"?0:current.Value.Target;
+        }
+        public P CommandComponent(P receiver,int k)
+        {
+            if(!current.HasValue || CurrentBoundary!=RootBoundary.Simulation || !Bound || (!Host && LocalSteps!=0))
+                throw new Exception("command outside dispatch");
+            var v=current.Value;
+            bool present=k==92?CommandFault!="missing-tag":k==91?CommandFault=="prefab":
+                k==94?CommandFault=="disabled":k==93?v.Target!=0:
+                k==60?v.Ground!=P.Zero:k==67?v.Direction!=P.Zero:k==61?v.Parameter!=P.Zero:
+                k==62?v.Modifiers!=P.Zero:k>=200 && k<224 && CommandFault!="unknown" &&
+                (v.MarkerClass==(P)k || (k==200 && CommandFault=="ambiguous"));
+            if(receiver==(P)2)return (P)(present?6401:6400);
+            if(receiver!=(P)81 || !present || k>=200 || k==92)
+                throw new Exception("invalid command data read");
+            return (P)(CommandFault=="wrong-box" && k==61?60:k);
+        }
         public NativeInput Input(string key,ulong target=0,int arg=0,float x=1,float z=1)
         {
             UiArgument=arg;
@@ -77,13 +106,21 @@ static partial class TestCoopSession
             return new NativeInput(++UiSerial,WorldSequence,UiRevision,Native.Class(NativeInput.Prefix+key),
                 (P)60,(P)61,P.Zero,target==0?new ulong[0]:new[]{target},0,null,null,false);
         }
-        public void CaptureInputs(Func<NativeInput,bool> receive)
+        public void CaptureInputs(Func<NativeCommand,bool> receive)
         {
             if(!NextInput.HasValue)return;
             Callback=receive;
             var value=NextInput.Value;
             NextInput=null;
-            Accepted=receive(value);
+            current=value;
+            try
+            {
+                LastEvent=new NativeCommand(value.Serial,value.World,value.TownRevision,(P)703,
+                    CommandFault=="recycled"?CommandToken^(1UL<<32):CommandToken,value.Selection,
+                    value.Preview,value.Formation,value.ViewUpdate);
+                Accepted=receive(LastEvent);
+            }
+            finally { current=null; }
         }
         public int[] Explored={1,0,1,0},Visible={0,0,1,0};
         public int FogWrites,FogChecks;
@@ -666,7 +703,7 @@ static partial class TestCoopSession
         build.Preview=Build(6,1).Build;
         build.ViewUpdate=true;
         NoClick(d[1],build,poll,"preview cannot spend resources");
-        Check(!d[1].Callback(build),"dispatcher cannot submit outside the capture boundary");
+        Check(!d[1].Callback(d[1].LastEvent),"dispatcher cannot submit outside the capture boundary");
         build.ViewUpdate=false;build.Serial=++d[1].UiSerial;
         ulong id=Click(d[1],build,poll).Created[0];
         NoClick(d[1],build,poll,"duplicate native command not applied twice");

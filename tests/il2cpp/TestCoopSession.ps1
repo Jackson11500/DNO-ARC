@@ -1,10 +1,11 @@
-param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff)
+param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $repo 'build\Il2CppReferences.ps1')
 $out=Join-Path $repo 'artifacts\il2cpp-session'
 if ($ProcessPair) { $out+='-pair' }
-if ($Handoff -and $ProcessPair) { throw 'Select Handoff or ProcessPair separately' }
+if (([int][bool]$Handoff + [int][bool]$ProcessPair + [int][bool]$Commands) -gt 1) { throw 'Select one session test mode' }
+if ($Commands) { $out+='-commands' }
 if ($Handoff) { $out+='-handoff' }
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 $program=Join-Path $out 'TestCoopSession.exe'
@@ -112,6 +113,7 @@ if($Members){
         'DynamicFogComputeBuffer||UnityEngine.ComputeBuffer'
     )){$wanted.Add("DNO.Main|Systems.FogOfWarCalculationSystem|field|$line".Replace('|',"`t"),0)}
     foreach($line in @(
+        'DNO.Main|Components.Commands.CommandTargetData|field|value||Unity.Entities.Entity',
         'DNO.Main|Components.Commands.CommandGroundPositionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandGroundDirectionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandParameterData|field|parameter||System.Int32',
@@ -129,8 +131,9 @@ if($Members){
     if($tags.Count -ne 24){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
+        'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
         'DNO.Main:Components.Unit','DNO.Main:Components.BuildingBase'){
-        if(($parents -ceq ($type+"`tSystem.ValueType")).Count -ne 1){throw "Unexpected opening component $type"}
+        if(($parents -ceq ($type+"`tSystem.ValueType")).Count -ne 1){throw "Unexpected native component $type"}
     }
     foreach($tag in $tags){
         $type="DNO.Main:Components.Commands.$($tag.Groups[1].Value)`tSystem.ValueType"
@@ -151,6 +154,7 @@ if($LASTEXITCODE){throw 'Session compilation failed'}
 Set-Content -LiteralPath (Join-Path $out 'TestCoopSession.runtimeconfig.json') -Encoding ASCII -Value '{"runtimeOptions":{"tfm":"net8.0","rollForward":"LatestPatch","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}'
 $suiteArgs=@()
 if($Handoff){$suiteArgs+='--handoff'}
+if($Commands){$suiteArgs+='--commands'}
 $lines=& dotnet.exe $program @suiteArgs
 $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
@@ -208,6 +212,15 @@ if($ProcessPair) {
             ($role -eq 'guest' -and ($mapping.Count -ne 1 -or $mapping[0].line -ge $bound[0].line))){
             throw "Unverified $role opening entity lifecycle"
         }
+        $ui=@($rows|Where-Object action -eq 'ui-command')
+        $accepted=@($ui|Where-Object {$_.data.accepted})
+        if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
+            $accepted.Count -ne $(if($role -eq 'guest'){9}else{2}) -or
+            ($role -eq 'guest' -and (@($accepted|Where-Object {$_.data.key -eq 'TimeControlCommand'}).Count -ne 4 -or
+                @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitAttackCommand' -and $_.data.sequence -gt 0}).Count -ne 1 -or
+                @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'}).Count -ne 1))){
+            throw "Missing $role input dispatch or replay protection"
+        }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
         $stock=@($rows|Where-Object {$_.action -in 'town-publish','town-apply'})
@@ -245,7 +258,7 @@ if($ProcessPair) {
         $summary+=[pscustomobject]@{Role=$role;Epoch=$start[0].epoch;Revision=$start[0].revision;Pair=$start[0].pair
             MapBytes=$directory[0].data.bytes;Rebuilds=$rebuilt.Count;FrozenTick=$start[0].frozenTick
             Buildings=$town[0].data.buildings;BuildingChecks=$buildings.Count
-            Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
+            AcceptedInputs=$accepted.Count;Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
             UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
             Retirements=$rows[-1].data.retirements}
     }

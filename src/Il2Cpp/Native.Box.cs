@@ -187,7 +187,7 @@ namespace DnoCoop.Il2Cpp
             args[0]=Unbox(entity);
             args[1]=Unbox(component);
             P result=il2cpp_runtime_invoke(method,Unbox(receiver),args,out error);
-            if(error!=P.Zero)throw new InvalidOperationException("Opening component invocation failed");
+            if(error!=P.Zero)throw new InvalidOperationException("ECS component invocation failed");
             return Need(result,"component result");
         }
 

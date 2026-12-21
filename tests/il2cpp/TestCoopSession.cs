@@ -56,8 +56,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
-            if(type==(IntPtr)11 && (value==(IntPtr)701 || value==(IntPtr)702))return value;
-            if(type==(IntPtr)82 && (int)value>=1000 && (int)value<=1091)return value;
+            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=704))return value;
+            if(type==(IntPtr)82 && (int)value>=1000 && (int)value<=1223)return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
             return value;
@@ -83,6 +83,10 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)return Active.Missing ? IntPtr.Zero : (IntPtr)1;
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)703)
+                return (IntPtr)(Active.CommandFault=="retired"?0:1);
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)704)
+                return (IntPtr)(Active.CommandFault=="retired-target"?0:1);
             if(name=="get_Debug")return (IntPtr)81;
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)701 || args[0]==(IntPtr)702))
                 return (IntPtr)(Active.OpeningFault=="gone"?0:1);
@@ -102,6 +106,9 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==93 && name=="value")return (IntPtr)704;
+            if(v==703 && name=="m_RawData")return (IntPtr)(long)Active.CommandToken;
+            if(v==704 && name=="m_RawData")return (IntPtr)(long)Active.CommandTargetToken;
             if(v==60 && name=="value")return (IntPtr)63;
             if(v==65 && name=="targetPoint")return (IntPtr)66;
             if(v==66 && (name=="x" || name=="y")){scalar=name=="x"?Active.GroundX:Active.GroundZ;return (IntPtr)17;}
@@ -746,6 +753,48 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) && Native.Pins==players,
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault!=null && fault.StartsWith("command-",StringComparison.Ordinal))
+            {
+                var guest=drivers[1];
+                if(fault=="command-filter")
+                {
+                    ulong frozen=drivers[0].LocalSteps;
+                    foreach(var peer in drivers)
+                    {
+                        foreach(var issue in new[]{"missing-tag","disabled","prefab","recycled","retired",
+                            "unknown","ambiguous","retired-target","unbound"})
+                        {
+                            var raw=peer.Input("UnitCommands.UnitAttackCommand",42);
+                            raw.Target=71;
+                            peer.CommandFault=issue;
+                            NoClick(peer,raw,poll,"ignore "+issue+" on "+(peer.Host?"host":"guest"));
+                        }
+                        peer.CommandFault=null;
+                        var order=peer.Input("TimeControlCommand",0,104);
+                        order.World++;
+                        NoClick(peer,order,poll,"ignore foreign command generation");
+                    }
+                    Check(drivers[0].LocalSteps==frozen && guest.LocalSteps==0 &&
+                        drivers.All(d=>d.Paused && d.TownWrites==0 && d.Applied==0) &&
+                        sessions.All(s=>s.Running),"rejected commands do not simulate, spend or disconnect");
+                    guest.NextInput=guest.Input("TimeControlCommand",0,104);
+                    Wait(()=>sessions.All(s=>s.TimeState.Speed==2),poll);
+                    Check(guest.Accepted && guest.LocalSteps==0,"valid native speed after rejected events");
+                }
+                else
+                {
+                    guest.CommandFault=fault.Substring("command-".Length);
+                    var raw=guest.Input("UnitCommands.UnitAttackCommand",42);
+                    raw.Target=71;
+                    guest.NextInput=raw;
+                    Abort(poll,guest,"invalid native reads stop the guest "+fault);
+                    var log=File.ReadAllText(sessions[1].TracePath);
+                    Check(!sessions[1].Running && guest.LocalSteps==0 && drivers[0].Applied==0 &&
+                        log.Contains("ui-input") && log.Contains(fault=="command-version"?"input-world-drift":"input-component-type"),
+                        "no dispatch on ECS read failure "+fault);
+                }
+                return;
+            }
             if(fault=="town" || fault=="settlement" || fault=="production")
             {
                 TownPlay(sessions,drivers,poll,fault);
@@ -1162,7 +1211,18 @@ static partial class TestCoopSession
     {
         Console.WriteLine("Runtime "+Environment.Version);
         bool handoff=args.Length==1 && args[0]=="--handoff";
-        if(!handoff && args.Length!=0)throw new ArgumentException("Unknown suite");
+        bool commands=args.Length==1 && args[0]=="--commands";
+        if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
+        if(!handoff)
+        {
+            Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");
+            if(commands)
+            {
+                Run(3,"production");
+                Console.WriteLine("Checks passed "+checks);
+                return;
+            }
+        }
         foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
             "host-drift","host-lost","guest-lost","guest-identity","host-attach"})
             Run(2,"schedule-"+fault);

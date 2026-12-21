@@ -156,7 +156,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 12$') -or !($lines -match '^Checks passed 9$')){
+    if(!($lines -match '^Guest checks passed 21$') -or !($lines -match '^Checks passed 16$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -210,6 +210,18 @@ if($ProcessPair) {
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
+        $stock=@($rows|Where-Object {$_.action -in 'town-publish','town-apply'})
+        $build=@($rows|Where-Object action -eq 'construction')
+        if(($stock.data.revision -join ',') -ne '1,2,3,4,5' -or
+            ($stock.data.wood -join ',') -ne '50,20,50,20,50' -or
+            ($stock.data.stone -join ',') -ne '8,6,8,6,8' -or
+            ($stock.data.buildings -join ',') -ne '1,2,1,2,1' -or
+            @($stock|Where-Object {$_.localSteps -ne 0}).Count -or
+            ($role -eq 'host' -and (($build.data.slot -join ',') -ne '1,0,0,1' -or
+                ($build.data.orientation -join ',') -ne '2,0,3,0' -or $rows[-1].data.rejected -ne 1)) -or
+            ($role -eq 'guest' -and $build.Count -ne 0)){
+            throw "Incorrect $role cross-player construction or shared refund"
+        }
         $town=@($rows|Where-Object {$_.action -in 'town-publish','town-apply' -and $_.data.revision -eq 1})
         if($catalog.Count -ne 1 -or $catalog[0].data.types -ne 1 -or $catalog[0].data.count -ne 1 -or
             $buildings.Count -ne 3 -or ($buildings.data.phase -join ',') -ne 'hello,ready,baseline' -or
@@ -233,6 +245,7 @@ if($ProcessPair) {
         $summary+=[pscustomobject]@{Role=$role;Epoch=$start[0].epoch;Revision=$start[0].revision;Pair=$start[0].pair
             MapBytes=$directory[0].data.bytes;Rebuilds=$rebuilt.Count;FrozenTick=$start[0].frozenTick
             Buildings=$town[0].data.buildings;BuildingChecks=$buildings.Count
+            Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
             UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
             Retirements=$rows[-1].data.retirements}
     }

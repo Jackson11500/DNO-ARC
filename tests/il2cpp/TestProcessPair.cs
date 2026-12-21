@@ -21,6 +21,49 @@ static class TestProcessPair
 
 static partial class TestCoopSession
 {
+    // Each peer uses only its own UI, state and receipts. The second
+    // guest quote lets the host know that revision two has been displayed.
+    static void SharedTown(Driver d,Action tick)
+    {
+        d.TownTest=true;
+        if(d.Host)
+        {
+            Wait(()=>d.Quotes>=2,tick);
+            Check(d.TownWrites==1 && d.Buildings[151].Orientation==2 && d.Stock[1]==20 && d.Stock[2]==6,
+                "guest built once, second quote refused at insufficient stock");
+            var undo=d.Input("BuildingDestroyCommand",151);
+            Click(d,undo,tick);
+            NoClick(d,undo,tick,"replayed host demolition cannot refund twice");
+            var input=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,9,3);
+            input.Preview=Build(9,3).Build;
+            Click(d,input,tick);
+        }
+        else
+        {
+            var input=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,7,3);
+            input.Preview=Build(7,2).Build;
+            Click(d,input,tick);
+            NoClick(d,input,tick,"replayed guest construction cannot spend twice");
+            Wait(()=>d.UiRevision==2,tick);
+            if(d.Stock[1]!=20 || d.Stock[2]!=6 || d.Buildings[151].Orientation!=2)
+                throw new Exception("guest price mismatch");
+            var extra=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,9,3);
+            extra.Preview=Build(9,3).Build;
+            Click(d,extra,tick,ResultCode.InsufficientResources);
+            Wait(()=>d.UiRevision==4,tick);
+            Check(!d.Buildings.ContainsKey(151) && d.Buildings[152].Orientation==3 &&
+                d.Stock[1]==20 && d.Stock[2]==6,"host replaced cancelled guest building using returned stock");
+            Click(d,d.Input("BuildingDestroyCommand",152),tick);
+        }
+        Wait(()=>d.UiRevision==5,tick);
+        Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
+            d.Stock[1]==50 && d.Stock[2]==8 && d.Spent[1]==60 && d.Income[1]==60 &&
+            d.Spent[2]==4 && d.Income[2]==4 && d.TownWrites==(d.Host?4:0) &&
+            d.Results.Count==(d.Host?2:3) && d.Results.TrueForAll(r=>r.Player==(d.Host?0:1)),
+            "both builders share two charges and refunds without advancing tick zero");
+        d.TownTest=false;
+    }
+
     static void PairPlay(bool host, Room room, Driver d, string path, SessionManifest identity, Process guest=null)
     {
         Action lobby=()=>{room.Tick();if(!room.Active)throw new IOException(room.Status());};
@@ -56,6 +99,7 @@ static partial class TestCoopSession
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
                 d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
                 "one frozen world transfer and party start");
+            SharedTown(d,tick);
             if(!host)Check(session.RequestTime(SessionTimeAction.Double),"guest requests double speed");
             Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
             Check(session.TimeState.Speed==2,"authoritative speed reached peer");

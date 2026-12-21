@@ -102,7 +102,7 @@ static partial class TestCoopSession
             Array.Copy(p.Visible,0,Visible,p.Offset,p.Visible.Length);
         }
         public int[] Stock=new[]{30,50,8,4,30,1},Income=new int[6],Spent=new int[6],Quote=new int[6];
-        public int PeopleCost,People=3,TownWrites,Displays;
+        public int PeopleCost,People=3,TownWrites,Displays,Quotes;
         public int ActiveResearch=-1,SourceRemaining,Residents,Workers;
         public bool Unlocked;
         public ulong WorkPoint,Producer;
@@ -263,6 +263,7 @@ static partial class TestCoopSession
         {
             price=null;
             if(!Host || !Bound || !TownTest)throw new Exception("unauthorized quote");
+            ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
             if(c.Operation==Operation.Build && IsSection(c.Build.ObjectId))

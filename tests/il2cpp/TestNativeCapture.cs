@@ -224,9 +224,13 @@ namespace DnoCoop.Il2Cpp
                 case "activePerks": return Perks;
                 case "endlessOverrideSaveData": return Fault == "no growth rule" ? P.Zero : (P)90;
                 case "waveUnitsHealthIncrease": return Flag(Fault == "growth");
+                case "units": return (P)111;
+                case "buildings": return (P)112;
                 case "corpsesSaveData": return Corpses;
                 case "m_RawData": return (P)(long)(Fault == "zero key" ? 0 : index == 1 || Fault == "duplicate key" ? KeyA : KeyB);
                 case "referenceId":
+                    if (obj == (P)113) return (P)101;
+                    if (obj == (P)114) return (P)(Fault=="miss actor"?103:Fault=="duplicate actor"?101:102);
                     if (obj == (P)91) return (P)(Fault == "invalid corpse" ? 0 : 801);
                     return (P)(Fault == "zero ref" ? 0 : Fault == "duplicate ref" ? 101 : index + 100);
                 default: throw new Exception(name);
@@ -265,10 +269,12 @@ namespace DnoCoop.Il2Cpp
                     buildStage = 2;
                     return P.Zero;
                 case "get_Length":
+                    if (obj == (P)111 || obj == (P)112) return (P)1;
                     if (obj == Perks) return (P)(Fault == "perks overflow" ? 129 : 2);
                     if (obj == Corpses) return (P)(Fault == "duplicate corpse" ? 2 : 1);
                     break;
                 case "GetValueImpl":
+                    if (obj == (P)111 || obj == (P)112) return (P)((int)obj+2);
                     if (obj == Corpses) return (P)91;
                     if (obj == Perks) return (P)(*(int*)args[0] == 0 || Fault == "perks" ? 56 : 21);
                     break;
@@ -329,7 +335,7 @@ namespace DnoCoop.Il2Cpp
             ++checks;
             Console.WriteLine("PASS " + name);
         }
-        static NativeCapture Capture(string fault)
+        static NativeCapture Capture(string fault,Action<int,P> actor=null)
         {
             Native.Reset(fault);
             var selection = new LobbySelection { Kind = LobbyEntryKind.Map, Revision = 1, Epoch = 1, Map = 4, Difficulty = 5,
@@ -347,7 +353,7 @@ namespace DnoCoop.Il2Cpp
                     ++boundary;
                     return fault != "unfrozen" && !(boundary == 2 && fault == "lost boundary before save") &&
                         !(boundary == 3 && fault == "lost boundary after save");
-                }, () => fault != "not verified");
+                }, () => fault != "not verified",actor);
         }
         static void Reject(string fault, bool noNativeCalls)
         {
@@ -368,6 +374,23 @@ namespace DnoCoop.Il2Cpp
             NativeCapture.Inspect(s => diagnostic = s);
             Check(diagnostic.Contains("m_RawData") && Native.Calls == 0, "inspection reports ABI error without world access");
 
+            int selected=0;
+            using(var mapped=Capture("",(key,entity)=>{
+                if(Native.Maps!=1 || Native.Iterators!=1 || key!=101+selected || (int)entity!=key+500)
+                    throw new Exception("stale or unrelated mapping");
+                selected++;
+            }))Check(selected==2 && Native.Pins==1,"live unit and building boxes only while mapping exists");
+            foreach(var mode in new[]{"miss actor","duplicate actor","read failure"})
+            {
+                try
+                {
+                    using(var failed=Capture(mode,(key,entity)=>{
+                        if(mode=="read failure")throw new InvalidDataException("interrupted read");
+                    }))throw new Exception("accepted bad mapping");
+                }
+                catch(InvalidDataException){}
+                Check(Native.Pins==0 && Native.Maps==0 && Native.Iterators==0,"release on "+mode);
+            }
             var snapshot = Capture("");
             ulong id;
             Check(Native.Pins == 1 && Native.Maps == 0 && Native.Iterators == 0 && Native.Reads == 2 &&

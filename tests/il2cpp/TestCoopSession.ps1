@@ -8,7 +8,7 @@ if ($Handoff -and $ProcessPair) { throw 'Select Handoff or ProcessPair separatel
 if ($Handoff) { $out+='-handoff' }
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 $program=Join-Path $out 'TestCoopSession.exe'
-$opts=@('/noconfig','/nostdlib','/nologo','/optimize+','/langversion:5','/codepage:65001','/platform:x64','/main:TestCoopSession',"/out:$program")
+$opts=@('/noconfig','/nostdlib','/nologo','/optimize+','/langversion:5','/unsafe','/codepage:65001','/platform:x64','/main:TestCoopSession',"/out:$program")
 if ($ProcessPair) {
     $opts=$opts -replace '^/main:TestCoopSession$','/main:TestProcessPair'
     $opts+=Join-Path $PSScriptRoot TestProcessPair.cs
@@ -18,13 +18,14 @@ foreach ($name in 'DnoCoop.Core.dll','DnoCoop.Transport.dll','LiteNetLib.dll'){
     Copy-Item -LiteralPath (Join-Path $repo "artifacts\build\mod\$name") -Destination $out -Force
     $opts+='/r:'+(Join-Path $out $name)
 }
-foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeBattle','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeWorldDriver','PauseFrame','CoopSession'){
+foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeBattle','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativeWorldDriver','PauseFrame','CoopSession'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 $opts+=Join-Path $PSScriptRoot TestWorldFiles.cs
 $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
+$opts+=Join-Path $PSScriptRoot TestOpening.cs
 foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','ReplicaAccessContracts','NativeReplicaWorld'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
@@ -71,6 +72,25 @@ if($Members){
         }
     }
     $combatCount=$wanted.Count
+    foreach($line in @(
+        'Unity.Entities|Unity.Entities.EntityManager|method|get_Debug|0|Unity.Entities.EntityManager/EntityManagerDebug',
+        'Unity.Entities|Unity.Entities.EntityManager|method|HasComponent|2|System.Boolean|Unity.Entities.Entity entity, Unity.Entities.ComponentType type',
+        'Unity.Entities|Unity.Entities.EntityManager/EntityManagerDebug|method|GetComponentBoxed|2|System.Object|Unity.Entities.Entity entity, Unity.Entities.ComponentType type',
+        'Unity.Entities|Unity.Entities.ComponentType|static method|ReadOnly|1|Unity.Entities.ComponentType|System.Type type',
+        'Door407.DOTS.Core.Runtime.Components|Door407.DOTS.Core.Runtime.Components.ObjectId|field|value||System.Int32',
+        'DNO.Main|Components.RawComponents.Orientation|field|value||Utility.EnumsStorage.OrientationType',
+        'DNO.Main|Utility.EnumsStorage.OrientationType|field|value__||System.Byte',
+        'Unity.Transforms|Unity.Transforms.Parent|field|Value||Unity.Entities.Entity',
+        'DNO.Main|Components.Enemy|field|value||Unity.Entities.BlobAssetReference`1<Components.Structs.EnemyBaseData>',
+        'DNO.Main|Systems.SaveLoadSystem/SaveUnitsJob|field|UnitHandle||Unity.Entities.ComponentTypeHandle`1<Components.Unit>',
+        'DNO.Main|Systems.SaveLoadSystem/SaveBuildingsJob|field|BuildingBaseHandle||Unity.Entities.ComponentTypeHandle`1<Components.BuildingBase>',
+        'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadNavigations|1|System.Void|Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity> mapping',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|ContainsKey|1|System.Boolean|#4062 key',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|get_Item|1|#5966|#4062 key',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|get_IsCreated|0|System.Boolean',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|Count|0|System.Int32'
+    )){$wanted.Add($line.Replace('|',"`t"),0)}
+    $openingCount=$wanted.Count-$combatCount
     $raw='Components.RawComponents'
     foreach($name in 'Food','Wood','Stone','Iron','Money','Souls'){
         $type="$raw.Current$name"
@@ -108,6 +128,10 @@ if($Members){
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
     if($tags.Count -ne 24){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
+    foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
+        'DNO.Main:Components.Unit','DNO.Main:Components.BuildingBase'){
+        if(($parents -ceq ($type+"`tSystem.ValueType")).Count -ne 1){throw "Unexpected opening component $type"}
+    }
     foreach($tag in $tags){
         $type="DNO.Main:Components.Commands.$($tag.Groups[1].Value)`tSystem.ValueType"
         if(($parents -ceq $type).Count -ne 1){throw "Missing or ambiguous native command $type"}
@@ -119,7 +143,7 @@ if($Members){
     foreach($key in $wanted.Keys){
         if($wanted[$key] -ne 1){throw "Missing or ambiguous game member $key"}
     }
-    $audit="Combat metadata checks $combatCount, additional gameplay metadata checks $($wanted.Count-$combatCount), command types $($tags.Count)"
+    $audit="Combat metadata checks $combatCount, opening checks $openingCount, additional gameplay metadata checks $($wanted.Count-$combatCount-$openingCount), command types $($tags.Count)"
     Write-Output $audit
 }
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @opts
@@ -175,6 +199,15 @@ if($ProcessPair) {
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
         $directory=@($rows|Where-Object action -eq 'world-directory')
+        $bound=@($rows|Where-Object action -eq 'opening-entities-bound')
+        $released=@($rows|Where-Object action -eq 'opening-entities-released')
+        $mapping=@($rows|Where-Object action -eq 'replica-mapping-copied')
+        if($bound.Count -ne 1 -or $bound[0].data.count -ne 2 -or $released.Count -ne 1 -or
+            $bound[0].line -ge $start[0].line -or $released[0].line -le $start[0].line -or
+            ($role -eq 'host' -and $mapping.Count -ne 0) -or
+            ($role -eq 'guest' -and ($mapping.Count -ne 1 -or $mapping[0].line -ge $bound[0].line))){
+            throw "Unverified $role opening entity lifecycle"
+        }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
         $town=@($rows|Where-Object {$_.action -in 'town-publish','town-apply' -and $_.data.revision -eq 1})

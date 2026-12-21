@@ -483,7 +483,7 @@ static partial class TestCoopSession
         {
             Func<bool,TownSession> create=host=>{
                 var units=new BattleUnits(host,31,facts,driver,()=>{},()=>driver.Pointer);
-                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>());
+                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>(),null);
                 town.Begin(host?6:1,0);
                 return town;
             };

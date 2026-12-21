@@ -277,7 +277,7 @@ namespace DnoCoop.Il2Cpp
                 world.MatchesUnit(id,unit.Token,unit.ObjectId,enemy) && UnitGeneration(id)==unit.Token;
         }
 
-        internal void CheckBaseline(MapReplica.Visual[] frozen)
+        internal void CheckBaseline(MapReplica.Visual[] frozen,NativeOpening opening)
         {
             check();
             if(frozen==null || frozen.Length!=units.Count)
@@ -290,7 +290,7 @@ namespace DnoCoop.Il2Cpp
                     if(!units.TryGetValue((ulong)visual.Id,out item) || item.ObjectId!=visual.ObjectId ||
                         !Live(item.Id,item.Enemy))
                         throw new InvalidOperationException("Unit binding changed during handoff");
-                    battle.VerifyFrozen(visual,item.Token);
+                    opening.VerifyUnit(visual,item.Token,item.Enemy);
                     if(!Live(item.Id,item.Enemy))
                         throw new InvalidOperationException("Unit binding changed during handoff");
                     item.LastHealth=visual.Health;

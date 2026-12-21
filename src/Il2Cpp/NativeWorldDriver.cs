@@ -23,7 +23,31 @@ namespace DnoCoop.Il2Cpp
         readonly SessionTrace trace;
         NativeWorldBinding binding;
         ulong sequence;
-        bool submitted, stopped, drained;
+        bool submitted, stopped, drained, loaderWindow;
+        NativeOpening opening;
+        internal NativeOpening Opening
+        {
+            get
+            {
+                if(opening==null || stopped)throw new InvalidOperationException("Invalid opening entity binding");
+                return opening;
+            }
+        }
+
+        internal void SealOpening(NativeSaveFacts facts,int revision)
+        {
+            CheckWorld();
+            int count=Opening.Seal(facts,revision);
+            trace.Event("opening-entities-bound",new {count,revision});
+        }
+
+        internal void ReleaseOpening()
+        {
+            if(opening==null)return;
+            opening.Dispose();
+            opening=null;
+            trace.Event("opening-entities-released",new { });
+        }
         Dictionary<ulong,WorldTransfer.Building> buildings;
 
         internal NativeWorldDriver(bool host,IWorldHooks hooks,LobbySelection selected,
@@ -111,6 +135,7 @@ namespace DnoCoop.Il2Cpp
             sequence=hooks.WorldSequence;
             trace.World=sequence;
             CheckWorld();
+            opening=new NativeOpening(binding,()=>CheckWorld());
             trace.Mark("bind-world",new { unitySequence=binding.RawSequence });
         }
 
@@ -227,6 +252,13 @@ namespace DnoCoop.Il2Cpp
                 if(!Isolated() || hooks.Menu!=menu)
                     throw new InvalidOperationException("Replica fence lost");
                 N.ExactObject(container.Value,N.Class("Utility.SaveContainer"));
+                replica.BindMapping(map=>{
+                    if(!loaderWindow || host || stopped || hooks.CurrentBoundary!=RootBoundary.Initialization ||
+                        hooks.SimulatedSteps!=0 || hooks.WorldBinding!=binding || !binding.Matches())
+                        throw new InvalidOperationException("Outside replica mapping window");
+                    Opening.CopyLoaded(map,facts);
+                    trace.Event("replica-mapping-copied",new {generation=sequence});
+                });
                 hooks.PrepareReplica(tick,baseline,facts);
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
                 trace.Mark("native-load");
@@ -249,7 +281,9 @@ namespace DnoCoop.Il2Cpp
             {
                 if(replica.NeedsLoader)
                 {
-                    replica.LoadStep();
+                    loaderWindow=true;
+                    try { replica.LoadStep(); }
+                    finally { loaderWindow=false; }
                     CheckReplica(phase);
                     if(replica.NeedsBinding) trace.Mark("loader-finished");
                 }
@@ -330,6 +364,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(stopped) return;
             stopped=true;
+            ReleaseOpening();
             // BeginUnload is a signal. UnloadStep still needs the original
             // inventory and world reference to restore the guarded systems.
             if(replica==null || replica.Sequence==0)ReleaseBinding();

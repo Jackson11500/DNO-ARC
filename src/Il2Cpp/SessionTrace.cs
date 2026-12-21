@@ -122,6 +122,15 @@ namespace DnoCoop.Il2Cpp
                     case "Frozen explored grid differs from world": reason="map-fog";break;
                     case "Frozen unit differs from world": reason="map-unit-state";break;
                     case "Invalid frozen unit roster": reason="map-unit-roster";break;
+                    case "Invalid opening entity binding": reason="opening-binding";break;
+                    case "Outside replica mapping window": reason="opening-window";break;
+                    case "Missing loaded entity": reason="opening-missing";break;
+                    case "Missing opening component": reason="opening-component";break;
+                    case "Opening component invocation failed": reason="opening-read";break;
+                    case "Opening entity kind changed": reason="opening-kind";break;
+                    case "Parented opening entity": reason="opening-parent";break;
+                    case "Opening entity faction changed": reason="opening-faction";break;
+                    case "Opening entity prefab changed": reason="opening-prefab";break;
                     case "Invalid frozen building": reason="map-building";break;
                     case "Missing frozen buildings": reason="map-building-directory";break;
                     case "Unknown opening building": reason="building-catalog";break;

@@ -26,6 +26,7 @@ namespace DnoCoop.Il2Cpp
         readonly Dictionary<ulong,byte> facing=new Dictionary<ulong,byte>();
         readonly Dictionary<ulong,ulong> tokens=new Dictionary<ulong,ulong>();
         Dictionary<ulong,WorldTransfer.Building> initial;
+        NativeOpening opening;
         readonly Queue<byte[]> outbound=new Queue<byte[]>();
         readonly Queue<Packet> inbound=new Queue<Packet>();
         readonly List<Packet> batch=new List<Packet>();
@@ -40,7 +41,7 @@ namespace DnoCoop.Il2Cpp
         internal ulong Revision {get{return revision;}}
 
         internal TownSession(bool host,uint epoch,NativeSaveFacts facts,ITownWorld world,Action check,
-            SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial)
+            SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial,NativeOpening opening)
         {
             this.host=host;
             this.epoch=epoch;
@@ -50,6 +51,8 @@ namespace DnoCoop.Il2Cpp
             this.units=units;
             this.reserved=units.Reserved;
             this.initial=initial;
+            this.opening=opening;
+            Require(initial.Count==0 || opening!=null);
             int count=0;
             native=new NativeTown(world,check);
             foreach(var item in facts.References.Values)
@@ -97,7 +100,14 @@ namespace DnoCoop.Il2Cpp
                 ulong token=world.BuildingToken(id,prefab);
                 if(token==0 || (known.Add(prefab) && !world.KnownBuilding(prefab)) ||
                     (tokens.TryGetValue(id,out old)?old!=token:phase!="hello"))Drift(phase,id,"binding");
-                CompareBuilding(phase,id,world.ReadFrozenBuilding(id,token));
+                BuildingRecord current;
+                try { current=opening.ReadBuilding(id,token,prefab); }
+                catch
+                {
+                    trace.Event("frozen-building-failed",new {phase,id,field="component"});
+                    throw;
+                }
+                CompareBuilding(phase,id,current);
                 if(token!=world.BuildingToken(id,prefab))Drift(phase,id,"replaced");
                 tokens[id]=token;
             }
@@ -357,7 +367,7 @@ namespace DnoCoop.Il2Cpp
                     tokens[id]=token;
                 }
             revision=stock.Version;
-            if(revision==1)initial=null;
+            if(revision==1){initial=null;opening=null;}
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
             if(revision==1 || trace.Sample(3))

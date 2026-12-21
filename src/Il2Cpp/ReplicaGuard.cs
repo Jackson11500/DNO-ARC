@@ -370,6 +370,7 @@ namespace DnoCoop.Il2Cpp
         bool begun, loading, busy, callback, pickables, mapping, bound, closed;
         bool awaitingParty, startPermitted;
         Action deferredStart;
+        Action<IntPtr> takeMapping;
         int stopping;
 
         public ReplicaLifecycle(IReplicaLifecycleWorld world)
@@ -501,10 +502,30 @@ namespace DnoCoop.Il2Cpp
             pickables = true;
         }
 
+        internal void BindMapping(Action<IntPtr> read)
+        {
+            Require(IsolatedAtBoundary && awaitingParty && !pickables && !mapping && takeMapping==null && read!=null);
+            takeMapping=read;
+        }
+
         public void AfterLoadNavigations(ulong source, Action capture)
         {
-            Require(pickables && !mapping);
-            Callback(source, capture);
+            AfterLoadNavigations(source,IntPtr.Zero,capture);
+        }
+
+        internal void AfterLoadNavigations(ulong source,IntPtr boxedMapping,Action capture)
+        {
+            Require(pickables && !mapping && capture!=null && (takeMapping==null)==(boxedMapping==IntPtr.Zero));
+            Callback(source,()=>{
+                if(takeMapping!=null)
+                {
+                    var read=takeMapping;
+                    takeMapping=null;
+                    read(boxedMapping);
+                    Check();
+                }
+                capture();
+            });
             mapping = true;
         }
 
@@ -571,6 +592,7 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 bound = false;
+                takeMapping=null;
                 deferredStart = null;
                 if (begun)
                 {

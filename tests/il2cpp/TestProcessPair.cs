@@ -40,6 +40,7 @@ static partial class TestCoopSession
         }
         Wait(()=>room.Started,lobby);
         d.OpeningBuilding=true;
+        if(!host)d.Friendly=(1UL<<42)+9;
         var launch=d.Schedule(room);
         if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
             throw new Exception("missing controlled loop readback");

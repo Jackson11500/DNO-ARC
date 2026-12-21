@@ -37,6 +37,17 @@ namespace DnoCoop.Il2Cpp
             if(type=="Unity.Mathematics.quaternion")return (IntPtr)15;
             if(type=="Unity.Mathematics.float4")return (IntPtr)16;
             if(type=="System.Single")return (IntPtr)17;
+            if(type=="Unity.Entities.EntityManager/EntityManagerDebug")return (IntPtr)81;
+            if(type=="Unity.Entities.ComponentType")return (IntPtr)82;
+            if(type=="Components.RawComponents.Orientation")return (IntPtr)83;
+            if(type=="Utility.EnumsStorage.OrientationType")return (IntPtr)84;
+            if(type=="Unity.Transforms.Parent")return (IntPtr)85;
+            if(type=="Components.Enemy")return (IntPtr)86;
+            if(type=="Door407.DOTS.Core.Runtime.Components.ObjectId")return (IntPtr)87;
+            if(type=="System.Byte")return (IntPtr)88;
+            if(type=="Components.Unit")return (IntPtr)89;
+            if(type=="Components.BuildingBase")return (IntPtr)90;
+            if(type=="Unity.Entities.Prefab")return (IntPtr)91;
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
@@ -45,6 +56,9 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)701 || value==(IntPtr)702))return value;
+            if(type==(IntPtr)82 && (int)value>=1000 && (int)value<=1091)return value;
+            if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
             return value;
         }
@@ -64,10 +78,14 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)700)return Loaded(value,name,args);
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)return Active.Missing ? IntPtr.Zero : (IntPtr)1;
+            if(name=="get_Debug")return (IntPtr)81;
+            if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)701 || args[0]==(IntPtr)702))
+                return (IntPtr)(Active.OpeningFault=="gone"?0:1);
             if(name=="get_World")return Active.ForeignManager ? (IntPtr)80 : Active.Pointer;
             if(name=="CompleteAllJobs")
             {
@@ -97,6 +115,8 @@ namespace DnoCoop.Il2Cpp
             if(v==13 && name=="Position")return (IntPtr)14;
             if(v==13 && name=="Rotation")return (IntPtr)15;
             if(v==15 && name=="value")return (IntPtr)16;
+            if(v==701 || v==702 || v==87 || v==83 || v==84 ||
+                (Active.Subject==57 && (v==12 || v==14)))return ActorField(v,name);
             if(v==12 && name=="currentHealth")scalar=Active.Subject==42?Active.Hp:Active.EnemyHp;
             else if(v==14 && name=="x")scalar=Active.Subject==42?Active.Position:83;
             else if(v==14 && name=="y")scalar=Active.Subject==42?1:2;
@@ -133,7 +153,7 @@ namespace DnoCoop.Il2Cpp
             ++Active.Built;
             return (IntPtr)19;
         }
-        internal static bool Bool(IntPtr value){return value!=IntPtr.Zero;}
+        internal static bool Bool(IntPtr value){return value!=IntPtr.Zero && value!=(IntPtr)6400;}
         internal static int Int(IntPtr value){return value==(IntPtr)52?number:(int)value;}
         internal static ulong ReadUInt64(IntPtr value){return (ulong)(long)value;}
     }
@@ -166,11 +186,13 @@ namespace DnoCoop.Il2Cpp
     {
         internal static int Open;
         internal static NativeCapture Capture(Room room,LobbySelection selection,IntPtr world,ulong sequence,ulong nativeSequence,
-            int version,Func<bool> frozen,Func<bool> verified)
+            int version,Func<bool> frozen,Func<bool> verified,Action<int,IntPtr> actor)
         {
             if(!room.IsHost || !room.Started || !selection.Same(room.Selection) || world!=(IntPtr)10 ||
                 sequence==0 || sequence!=Native.Active.Generation || nativeSequence!=Native.Active.RawSequence ||
                 version!=14 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
+            actor(42,(IntPtr)701);
+            if(Native.Active.OpeningBuilding)actor(57,(IntPtr)702);
             ++Open;
             return new NativeCapture();
         }
@@ -283,7 +305,7 @@ static partial class TestCoopSession
                 Replica=new ReplicaLifecycle(World);
                 World.Load=callbacks=>{
                     if(CurrentBoundary!=RootBoundary.Initialization)throw new Exception("loader on wrong root");
-                    if(Released)World.StandardLoad(callbacks);
+                    if(Released)LoadActors(callbacks);
                 };
                 World.Apply=()=>{
                     if(CurrentBoundary!=RootBoundary.Simulation)throw new Exception("baseline on wrong root");
@@ -550,6 +572,26 @@ static partial class TestCoopSession
                 !rooms[0].HandedOff,"only host starts, no capture before job fence");
             Check(!sessions[1].RequestTime(SessionTimeAction.Double),"no speed changes before loading");
             drivers[0].Released=true;
+            if(fault!=null && fault.StartsWith("entity-",StringComparison.Ordinal))
+            {
+                foreach(var d in drivers)d.OpeningBuilding=true;
+                var guest=drivers[1];
+                guest.OpeningFault=fault.Substring("entity-".Length);
+                guest.Released=true;
+                Abort(()=>Wait(()=>sessions[1].Running,poll),guest,fault);
+                var log=File.ReadAllText(sessions[1].TracePath);
+                string reason=guest.OpeningFault=="missing"?"opening-missing":
+                    guest.OpeningFault=="component"?"opening-component":
+                    (guest.OpeningFault=="kind" || guest.OpeningFault=="template")?"opening-kind":
+                    guest.OpeningFault=="enemy"?"opening-faction":
+                    guest.OpeningFault=="prefab"?"opening-prefab":
+                    guest.OpeningFault=="parent"?"opening-parent":"opening-binding";
+                Check(guest.LocalSteps==0 && guest.World.Starts==0 && guest.Displays==0 &&
+                    !log.Contains("hello-sent") && (guest.OpeningFault=="wrong-box"?
+                    log.Contains("frozen-unit-failed"):log.Contains(reason)),
+                    "reject stale or mismatched ECS mapping before Hello "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("building-",StringComparison.Ordinal))
             {
                 foreach(var d in drivers)d.OpeningBuilding=true;
@@ -647,7 +689,7 @@ static partial class TestCoopSession
                 {
                     if(fault=="loader")guest.World.Load=c=>{throw new InvalidOperationException("private-guest-data");};
                     if(fault=="baseline")guest.World.Apply=()=>{throw new InvalidOperationException("private-guest-data");};
-                    if(fault=="cross-step")guest.World.Load=c=>{guest.LocalSteps++;guest.World.StandardLoad(c);};
+                    if(fault=="cross-step")guest.World.Load=c=>{guest.LocalSteps++;guest.LoadActors(c);};
                     Abort(poll,guest,"isolated root failure "+fault);
                 }
                 string log=File.ReadAllText(sessions[1].TracePath);
@@ -1126,6 +1168,8 @@ static partial class TestCoopSession
             Run(2,"schedule-"+fault);
         foreach(string fault in new[]{"pair","catalog","host","health","orientation","position","replaced","late","wire"})
             Run(2,"building-"+fault);
+        foreach(string fault in new[]{"map-type","map-count","missing","duplicate","raw","parent",
+            "enemy","component","prefab","kind","template","gone","version","wrong-box"})Run(2,"entity-"+fault);
         if(handoff)
         {
             Console.WriteLine("Checks passed "+checks);

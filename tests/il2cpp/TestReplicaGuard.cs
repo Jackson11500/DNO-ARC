@@ -356,6 +356,23 @@ static partial class TestReplicaGuard
 
     static void LifecycleFailures()
     {
+        foreach(var fault in new[]{"early","missing","twice","wrong-source","cancel","unbound"})
+        {
+            int calls=0;
+            var adapter=new World();
+            var gate=new ReplicaLifecycle(adapter);
+            gate.BeginPartyLoad();
+            if(fault!="unbound")gate.BindMapping(p=>{calls++;if(fault=="cancel")gate.BeginUnload();});
+            adapter.Load=c=>{
+                if(fault!="early")c.BeforeLoadPickableResources(101,()=>{});
+                c.AfterLoadNavigations(fault=="wrong-source"?102UL:101UL,
+                    fault=="missing"?IntPtr.Zero:(IntPtr)700,()=>{});
+                if(fault=="twice")c.AfterLoadNavigations(101,(IntPtr)700,()=>{});
+            };
+            Reject<InvalidOperationException>(gate.LoadStep,"navigation mapping rejected "+fault);
+            Check(calls==(fault=="twice" || fault=="cancel"?1:0) &&
+                !adapter.Systems.Any(gate.AllowUpdate),"mapping callback bounds "+fault);
+        }
         foreach (var action in new Action<ReplicaLifecycle>[] {
             c => c.AfterPrepareSystems(102), c => c.AfterLoadNavigations(101, () => { }),
             c => { c.AfterPrepareSystems(101); c.AfterPrepareSystems(101); },

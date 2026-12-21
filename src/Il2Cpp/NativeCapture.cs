@@ -209,7 +209,8 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeCapture Capture(Room room, LobbySelection expected, P world, ulong worldSequence,
-            ulong nativeSequence, int saveVersion, Func<bool> frozenJobBoundary, Func<bool> versionVerified)
+            ulong nativeSequence, int saveVersion, Func<bool> frozenJobBoundary, Func<bool> versionVerified,
+            Action<int,P> actor=null)
         {
             Require(world != P.Zero && worldSequence != 0, "missing local world generation");
             Require(expected != null && expected.Kind == LobbyEntryKind.Map && !expected.Rejoin &&
@@ -245,7 +246,7 @@ namespace DnoCoop.Il2Cpp
                     var result = new NativeCapture(worldSequence);
                     try
                     {
-                        result.Collect(contract, manager, system, defaults, settings, selection, saveVersion, checkOwner);
+                        result.Collect(contract, manager, system, defaults, settings, selection, saveVersion, checkOwner, actor);
                         Guard(room, selection, frozenJobBoundary, versionVerified);
                         checkOwner();
                         Require(N.Int(N.ValueCall(manager, "get_Version")) == before &&
@@ -260,7 +261,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         unsafe void Collect(Contract contract, P manager, P system, P defaults, P settings,
-            LobbySelection selection, int saveVersion, Action checkOwner)
+            LobbySelection selection, int saveVersion, Action checkOwner, Action<int,P> actor)
         {
             P temp = N.ExactObject(N.StaticField("Unity.Collections.AllocatorManager", "Temp"), contract.TempClass);
             Require(N.Int(N.ValueCall(temp, "get_ToAllocator")) == N.Int(N.StaticField("Unity.Collections.Allocator", "Temp")),
@@ -286,7 +287,7 @@ namespace DnoCoop.Il2Cpp
                     }
                     checkOwner();
                     ValidateData(selection, saveVersion);
-                    ReadMapping(contract, manager, map);
+                    ReadMapping(contract, manager, map, actor);
                 }
                 finally
                 {
@@ -295,8 +296,28 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        void ReadMapping(Contract contract, P manager, P map)
+        void SelectActors(HashSet<int> ids,string field,int limit)
         {
+            using(var data=new N.Ref(N.Field(SaveContainer,field)))
+            {
+                int size=Size(data.Value,limit);
+                for(int i=0;i<size;++i)
+                {
+                    int id=N.Int(N.Field(At(data.Value,i),"referenceId"));
+                    Require(id>0 && ids.Add(id),"invalid opening reference");
+                }
+            }
+        }
+
+        void ReadMapping(Contract contract, P manager, P map, Action<int,P> actor)
+        {
+            HashSet<int> wanted=null;
+            if(actor!=null)
+            {
+                wanted=new HashSet<int>();
+                SelectActors(wanted,"units",100000);
+                SelectActors(wanted,"buildings",BuildingRecord.MaxBuildings);
+            }
             int count = N.Int(N.ValueCall(map, "Count"));
             Require(count > 0 && count <= MaxReferences, "invalid mapping size");
             var ids = new HashSet<ulong>();
@@ -319,6 +340,7 @@ namespace DnoCoop.Il2Cpp
                     int reference = N.Int(N.Field(mapping, "referenceId"));
                     Require(reference > 0 && ids.Add((ulong)reference), "invalid or duplicate save reference");
                     references.Add(local, (ulong)reference);
+                    if(wanted!=null && wanted.Remove(reference))actor(reference,entity);
                 }
             }
             finally
@@ -326,6 +348,7 @@ namespace DnoCoop.Il2Cpp
                 try { N.ValueCall(iterator, "Dispose"); }
                 finally { if (root != null) root.Dispose(); }
             }
+            Require(wanted==null || wanted.Count==0,"missing opening entity");
             Require(references.Count == count && N.Int(N.ValueCall(map, "Count")) == count, "mapping changed during capture");
         }
 

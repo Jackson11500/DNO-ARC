@@ -166,6 +166,36 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal static string BoxShape(P boxed)
+        {
+            return ShapeOf(il2cpp_class_get_type(ObjectClass(boxed)));
+        }
+
+        internal static P ReadOnlyComponent(string name)
+        {
+            var method=ExactMethod(Class("Unity.Entities.ComponentType"),"ReadOnly",true,
+                "Unity.Entities.ComponentType","System.Type");
+            return InvokeQueryMethod(method,P.Zero,TypeOf(name));
+        }
+
+        // The two arguments are existing boxed value types. The caller
+        // resolves the complete signature, including the receiver type.
+        internal static P ComponentCall(P method,P receiver,P entity,P component)
+        {
+            P error;
+            P* args=stackalloc P[2];
+            args[0]=Unbox(entity);
+            args[1]=Unbox(component);
+            P result=il2cpp_runtime_invoke(method,Unbox(receiver),args,out error);
+            if(error!=P.Zero)throw new InvalidOperationException("Opening component invocation failed");
+            return Need(result,"component result");
+        }
+
+        internal static byte ComponentByte(P value)
+        {
+            return Marshal.ReadByte(Unbox(ExactObject(value,Class("System.Byte"))));
+        }
+
         static P InvokeQueryMethod(P method, P self, P parameter)
         {
             P exception;

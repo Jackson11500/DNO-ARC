@@ -62,24 +62,6 @@ namespace DnoCoop.Il2Cpp
             return v;
         }
 
-        // Read-only comparison at the job fence. In particular, a replica
-        // must not "repair" a bad load by writing Health or moving an actor.
-        internal void VerifyFrozen(MapReplica.Visual expected,ulong token)
-        {
-            ulong id=(ulong)expected.Id;
-            using(var transform=Get(id,token,UnitPart.Transform))
-            using(var position=Field(transform.Value,"Position",Vector))
-            using(var hp=Get(id,token,UnitPart.Health))
-            {
-                if(Read(position.Value,"x")!=expected.X || Read(position.Value,"y")!=expected.Y ||
-                    Read(position.Value,"z")!=expected.Z)
-                    throw new InvalidOperationException("Frozen unit position changed");
-                if(Read(hp.Value,"currentHealth")!=expected.Health)
-                    throw new InvalidOperationException("Frozen unit health changed");
-                Verify(id,token);
-            }
-        }
-
         internal StateRecord Capture(StateRecord state,ulong token)
         {
             if(!host) throw new InvalidOperationException("Replica cannot capture");

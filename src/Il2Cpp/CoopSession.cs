@@ -276,7 +276,7 @@ namespace DnoCoop.Il2Cpp
         {
             CheckFrozen();
             trace.Mark("check-frozen-units",new {phase,count=frozenUnits.Length});
-            units.CheckBaseline(frozenUnits);
+            units.CheckBaseline(frozenUnits,native.Opening);
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
@@ -295,7 +295,7 @@ namespace DnoCoop.Il2Cpp
             byte[] bytes;
             MapReplica baseline;
             using(var mapping=NativeCapture.Capture(room,selected.Freeze(),world,frame.Value.World,native.RawSequence,
-                saveVersion,guarded,()=>game.CaptureContractVerified))
+                saveVersion,guarded,()=>game.CaptureContractVerified,native.Opening.Add))
             {
                 if(!guarded()) throw new InvalidOperationException("Lost world during capture");
                 trace.Mark("encode");
@@ -460,10 +460,11 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("apply-initial-pause");
             game.ApplyTime(LaunchSession.InitialPause,host);
             CheckFrozen();
+            native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
                 ()=>native.Handle) { Trace=trace };
-            town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings());
+            town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening);
             visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,game,CheckOwnership,trace);
             VerifyFrozenUnits("hello");
             files.ReleaseBaseline();
@@ -613,6 +614,7 @@ namespace DnoCoop.Il2Cpp
                 trace.Stage="town";
                 town.Boundary(play.Transport,now);
                 if(!town.Ready)return;
+                native.ReleaseOpening();
                 if(!host && !partyReleased)
                 {
                     replica.ReleaseParty();

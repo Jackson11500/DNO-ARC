@@ -12,10 +12,11 @@ using Node=DnoCoop.Il2Cpp.WorldContract.Node;
 static class TestSessionMap
 {
     internal static readonly int[] Explored={1,0,1,0};
-    internal static NativeSaveFacts Facts()
+    internal static NativeSaveFacts Facts(bool building=false)
     {
-        return new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],
-            new[]{new NativeSaveFacts.Entity(42,"units",17,false,1)});
+        var list=new List<NativeSaveFacts.Entity>{new NativeSaveFacts.Entity(42,"units",17,false,1)};
+        if(building)list.Add(new NativeSaveFacts.Entity(57,"buildings",330,null,0));
+        return new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],list);
     }
 
     static object Tuple(int id)
@@ -55,7 +56,7 @@ static class TestSessionMap
     {
         return Row(WorldContract.Root[rootKey].Type.Element);
     }
-    internal static object[] Root(int terrain=6144)
+    internal static object[] Root(int terrain=6144,bool building=false)
     {
         var root=Row(WorldContract.Root);
         root[0]=14;root[1]=381;root[2]=-119;root[3]=5;
@@ -68,6 +69,12 @@ static class TestSessionMap
         unit[0]=17;unit[1]=42;unit[2]=false;unit[17]=1;
         unit[3]=new object[]{3f,1f,4f};unit[8]=100f;
         root[15]=new object[]{unit};
+        if(building)
+        {
+            var b=Entity(13);
+            b[0]=330;b[1]=57;b[6]=new object[]{17f,22f};b[7]=1;b[8]=250f;
+            root[13]=new object[]{b};
+        }
         root[41]=new object[0];
         root[59]=new object[]{false};
         return root;

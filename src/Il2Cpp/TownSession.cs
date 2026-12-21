@@ -25,7 +25,7 @@ namespace DnoCoop.Il2Cpp
         readonly HashSet<ulong> created=new HashSet<ulong>();
         readonly Dictionary<ulong,byte> facing=new Dictionary<ulong,byte>();
         readonly Dictionary<ulong,ulong> tokens=new Dictionary<ulong,ulong>();
-        readonly Dictionary<ulong,int> initial=new Dictionary<ulong,int>();
+        Dictionary<ulong,WorldTransfer.Building> initial;
         readonly Queue<byte[]> outbound=new Queue<byte[]>();
         readonly Queue<Packet> inbound=new Queue<Packet>();
         readonly List<Packet> batch=new List<Packet>();
@@ -40,7 +40,7 @@ namespace DnoCoop.Il2Cpp
         internal ulong Revision {get{return revision;}}
 
         internal TownSession(bool host,uint epoch,NativeSaveFacts facts,ITownWorld world,Action check,
-            SessionTrace trace,BattleUnits units)
+            SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial)
         {
             this.host=host;
             this.epoch=epoch;
@@ -49,6 +49,8 @@ namespace DnoCoop.Il2Cpp
             this.trace=trace;
             this.units=units;
             this.reserved=units.Reserved;
+            this.initial=initial;
+            int count=0;
             native=new NativeTown(world,check);
             foreach(var item in facts.References.Values)
             {
@@ -56,10 +58,51 @@ namespace DnoCoop.Il2Cpp
                     saved.Add((ulong)item.ReferenceId,item.Kind);
                 if(item.Kind=="buildings")
                 {
-                    if(!item.ObjectId.HasValue)throw new InvalidDataException("Building without prefab");
-                    initial.Add((ulong)item.ReferenceId,item.ObjectId.Value);
+                    WorldTransfer.Building b;
+                    Require(initial.TryGetValue((ulong)item.ReferenceId,out b) && b.Id==item.ReferenceId &&
+                        b.Prefab==item.ObjectId);
+                    ++count;
                 }
             }
+            Require(count==initial.Count && count<=BuildingRecord.MaxBuildings);
+        }
+
+        void Drift(string phase,ulong id,string field)
+        {
+            trace.Event("frozen-building-failed",new {phase,id,field});
+            throw new InvalidOperationException("Opening building changed");
+        }
+
+        void CompareBuilding(string phase,ulong id,BuildingRecord value)
+        {
+            WorldTransfer.Building expected;
+            if(!initial.TryGetValue(id,out expected) || value==null || value.State.Id!=id ||
+                value.ObjectId!=expected.Prefab)Drift(phase,id,"identity");
+            if(value.State.X!=expected.X || value.State.Z!=expected.Z)Drift(phase,id,"position");
+            if(value.Orientation!=expected.Orientation)Drift(phase,id,"orientation");
+            if(value.State.Health!=expected.Health)Drift(phase,id,"health");
+        }
+
+        // Bind the local instance before Hello. A replacement at the same
+        // network id must not be accepted during Ready or in revision one.
+        internal void CheckFrozenBuildings(string phase)
+        {
+            check();
+            Require(revision==0 && initial!=null);
+            var known=new HashSet<int>();
+            foreach(var pair in initial)
+            {
+                ulong id=pair.Key,old;
+                int prefab=pair.Value.Prefab;
+                ulong token=world.BuildingToken(id,prefab);
+                if(token==0 || (known.Add(prefab) && !world.KnownBuilding(prefab)) ||
+                    (tokens.TryGetValue(id,out old)?old!=token:phase!="hello"))Drift(phase,id,"binding");
+                CompareBuilding(phase,id,world.ReadFrozenBuilding(id,token));
+                if(token!=world.BuildingToken(id,prefab))Drift(phase,id,"replaced");
+                tokens[id]=token;
+            }
+            check();
+            trace.Event("frozen-buildings-verified",new {phase,count=initial.Count});
         }
 
         static void Require(bool value)
@@ -267,7 +310,7 @@ namespace DnoCoop.Il2Cpp
                 if(p.Kind==MessageKind.BuildingSpawn)
                 {
                     Require(!buildings.ContainsKey(id) && buildings.Count<BuildingRecord.MaxBuildings);
-                    if(next==1)Require(initial.ContainsKey(id) && initial[id]==prefab);
+                    if(next==1)CompareBuilding("town",id,p.Building);
                     else Require(reserved.Add(id));
                     buildings.Add(id,prefab);
                     created.Add(id);
@@ -296,6 +339,7 @@ namespace DnoCoop.Il2Cpp
         {
             check();
             Require(stock.Version==revision+1 && stock.Version!=ulong.MaxValue);
+            if(stock.Version==1)CheckFrozenBuildings("baseline");
             Validate(changes,stock.Version);
             if(!host)
             {
@@ -313,6 +357,7 @@ namespace DnoCoop.Il2Cpp
                     tokens[id]=token;
                 }
             revision=stock.Version;
+            if(revision==1)initial=null;
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
             if(revision==1 || trace.Sample(3))

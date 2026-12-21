@@ -8,13 +8,31 @@ namespace DnoCoop.Il2Cpp
     // verified reader, native materializer, file hashes or replica isolation.
     internal static class WorldTransfer
     {
+        // Key 13 stores a ground-plane float2, not a unit's float3. Elevation
+        // is supplied by the terrain and is deliberately never guessed here.
+        internal struct Building
+        {
+            internal readonly int Id,Prefab;
+            internal readonly float X,Z,Health;
+            internal readonly byte Orientation;
+
+            internal Building(int id,int prefab,float x,float z,float health,int orientation)
+            {
+                if(id<=0 || prefab<=0 || Math.Abs(x)>10000 || Math.Abs(z)>10000 || health<0 ||
+                    orientation<0 || orientation>3)
+                    throw new InvalidDataException("Invalid frozen building");
+                Id=id;Prefab=prefab;X=x;Z=z;Health=health;Orientation=(byte)orientation;
+            }
+        }
+
         // Both peers use the same closed v112 projection. Building the table
         // first allows forward references without keeping a second graph.
-        static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null)
+        static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null,
+            Action<Building> building=null)
         {
             WorldSchemaCheck.Verify(plain);
             var facts=WorldDirectory.ReadPlain(plain);
-            new Links(facts,unit).Validate(plain,explored);
+            new Links(facts,unit,building).Validate(plain,explored);
             return facts;
         }
 
@@ -55,10 +73,10 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeSaveFacts Read(Stream input,out byte[] plain,int[] explored=null,
-            Action<int,float,float,float,float> unit=null)
+            Action<int,float,float,float,float> unit=null,Action<Building> building=null)
         {
             plain=Unpack(input);
-            return Inspect(plain,explored,unit);
+            return Inspect(plain,explored,unit,building);
         }
 
         internal static byte[] VerifiedPlain(Stream input,NativeSaveFacts expected,int[] explored)
@@ -84,8 +102,9 @@ namespace DnoCoop.Il2Cpp
             WorldPackLimits.Scanner input;
 
             readonly Action<int,float,float,float,float> unit;
-            internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit)
-            {this.facts=facts;this.unit=unit;}
+            readonly Action<Building> building;
+            internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit,Action<Building> building)
+            {this.facts=facts;this.unit=unit;this.building=building;}
 
             static void Require(bool ok)
             {
@@ -117,20 +136,22 @@ namespace DnoCoop.Il2Cpp
             {
                 var type=WorldContract.Root[key].Type.Element;
                 Require(input.ArrayLength(3,type.Count)==type.Count);
-                int holder=0,actor=0;
+                int holder=0,actor=0,orientation=0;
+                bool pose=key==13 || (key==15 && unit!=null);
                 float x=0,y=0,z=0,health=0;
                 for(int i=0;i<type.Count;i++)
                 {
                     string field=type[i].Name;
-                    if(key==15 && unit!=null && field=="referenceId")actor=input.Integer(4);
-                    else if(key==15 && unit!=null && field=="position")
+                    if(pose && field=="referenceId")actor=input.Integer(4);
+                    else if(key==13 && field=="orientation")orientation=input.Integer(4);
+                    else if(pose && field=="position")
                     {
-                        Require(input.ArrayLength(4,3)==3);
+                        Require(input.ArrayLength(4,3)==(key==13?2:3));
                         x=input.Single(5);
-                        y=input.Single(5);
+                        if(key==15)y=input.Single(5);
                         z=input.Single(5);
                     }
-                    else if(key==15 && unit!=null && field=="health")health=input.Single(4);
+                    else if(pose && field=="health")health=input.Single(4);
                     else if(key==52 && field=="HolderReferenceId")holder=input.Integer(4);
                     else if(key==52 && field=="CitizenReferenceId")Crew(holder,input.Integer(4));
                     else if(key==39 && field=="ReferenceId")Lookup(input.Integer(4),"buildings");
@@ -160,6 +181,11 @@ namespace DnoCoop.Il2Cpp
                     else input.Skip(4);
                 }
                 if(key==15 && unit!=null)unit(actor,x,y,z,health);
+                if(key==13)
+                {
+                    var saved=new Building(actor,Lookup(actor,"buildings").ObjectId.GetValueOrDefault(),x,z,health,orientation);
+                    if(building!=null)building(saved);
+                }
             }
 
             internal void Validate(byte[] plain,int[] explored)
@@ -177,7 +203,7 @@ namespace DnoCoop.Il2Cpp
                         foreach(int sample in explored)
                             if(input.Integer(3)!=sample)throw new InvalidDataException("Frozen explored grid differs from world");
                     }
-                    else if(key==10 || key==15 || key==16 || key==17 || key==35 || key==39 || key==50 || key==52 || key==77)
+                    else if(key==10 || key==13 || key==15 || key==16 || key==17 || key==35 || key==39 || key==50 || key==52 || key==77)
                     {
                         if(input.Nil(2))continue;
                         int count=input.ArrayLength(2,500000);

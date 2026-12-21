@@ -122,6 +122,12 @@ namespace DnoCoop.Il2Cpp
                     case "Frozen explored grid differs from world": reason="map-fog";break;
                     case "Frozen unit differs from world": reason="map-unit-state";break;
                     case "Invalid frozen unit roster": reason="map-unit-roster";break;
+                    case "Invalid frozen building": reason="map-building";break;
+                    case "Missing frozen buildings": reason="map-building-directory";break;
+                    case "Unknown opening building": reason="building-catalog";break;
+                    case "Unsupported or out-of-order infantry spawn": reason="infantry-spawn";break;
+                    case "Frozen building differs from world": reason="map-building-state";break;
+                    case "Opening building changed": reason="building-drift";break;
                     case "Frozen unit position changed": reason="unit-position-drift";break;
                     case "Frozen unit health changed": reason="unit-health-drift";break;
                     case "Rebuilt map differs from verified world": reason="map-writeback";break;

@@ -182,10 +182,10 @@ namespace DnoCoop.Il2Cpp
         internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts)
         {
             if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
-            var root=TestSessionMap.Root();
+            var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding);
             if(Native.Active.WrongTerrain)root[6]=new object[]{0};
             var bytes=TestSessionMap.Frame(root);
-            facts=TestSessionMap.Facts();
+            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding);
             WorldTransfer.Check(bytes,facts);
             return bytes;
         }
@@ -215,7 +215,7 @@ static partial class TestCoopSession
     {
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
-        public bool LostFilter,DriftAtDrain;
+        public bool LostFilter,DriftAtDrain,OpeningBuilding;
         public int? FrozenRevision {get{return Host ? (int?)Version : null;}}
         public string Received;
         public TestReplicaGuard.World World;
@@ -288,6 +288,7 @@ static partial class TestCoopSession
                 World.Apply=()=>{
                     if(CurrentBoundary!=RootBoundary.Simulation)throw new Exception("baseline on wrong root");
                     World.BoundToHost=Frozen=true;
+                    if(OpeningBuilding)AddOpeningBuilding();
                 };
             }
         }
@@ -313,6 +314,12 @@ static partial class TestCoopSession
             Captures++;
             if(DriftInCapture)Version++;
             var baseline=WorldFixture.Baseline();
+            if(OpeningBuilding)
+            {
+                AddOpeningBuilding();
+                baseline.Objects=new[]{baseline.Objects[0],new MapReplica.Visual{
+                    Id=57,ObjectId=330,X=17,Y=7,Z=22,Health=BuildingFault=="pair"?249:250}};
+            }
             if(WrongExplored)baseline.Explored[3]=1;
             if(WrongBaseline)baseline.Objects[0].Health=99;
             return baseline;
@@ -329,7 +336,8 @@ static partial class TestCoopSession
         {
             string path=pathToLoad;
             if(Host || Validated==0 || Received!=null || !File.Exists(path+".received") ||
-                baseline.Objects.Length!=1 || baseline.Objects[0].Health!=100 || facts.References[42].ObjectId!=17 ||
+                baseline.Objects.Length!=(OpeningBuilding?2:1) || baseline.Objects[0].Health!=100 ||
+                facts.References[42].ObjectId!=17 || facts.References.ContainsKey(57)!=OpeningBuilding ||
                 !Replica.IsolatedAtBoundary || tick!=(Launch==null?730UL:0UL) || World.Systems.Any(Replica.AllowUpdate))
                 throw new InvalidDataException("unverified receipt or duplicate");
             Received=path;
@@ -542,6 +550,29 @@ static partial class TestCoopSession
                 !rooms[0].HandedOff,"only host starts, no capture before job fence");
             Check(!sessions[1].RequestTime(SessionTimeAction.Double),"no speed changes before loading");
             drivers[0].Released=true;
+            if(fault!=null && fault.StartsWith("building-",StringComparison.Ordinal))
+            {
+                foreach(var d in drivers)d.OpeningBuilding=true;
+                bool host=fault=="building-pair" || fault=="building-host" || fault=="building-wire";
+                int slot=host?0:1;
+                var peer=drivers[slot];
+                peer.RefuseBuilding=fault=="building-catalog" || fault=="building-host";
+                peer.BuildingFault=fault.Substring("building-".Length);
+                drivers[1].Released=true;
+                Action attempt=()=>Wait(()=>sessions.All(s=>s.Running),poll);
+                if(peer.RefuseBuilding || fault=="building-pair")Invalid(attempt,fault);
+                else Abort(attempt,peer,fault);
+                string log=File.ReadAllText(sessions[slot].TracePath);
+                string reason=peer.RefuseBuilding?"building-catalog":fault=="building-pair"?"map-building-state":"building-drift";
+                Check(log.Contains("\"reason\":\""+reason+"\"") && drivers[1].LocalSteps==0 &&
+                    (peer.RefuseBuilding || fault=="building-pair" || log.Contains("frozen-building-failed")) &&
+                    drivers[1].Displays==0 && drivers.All(d=>d.TownWrites==0) &&
+                    (!peer.RefuseBuilding || (drivers[1].Loads==0 && drivers[1].Readbacks==0)) &&
+                    (fault!="building-late" || log.Contains("\"phase\":\"ready\"")) &&
+                    (fault!="building-wire" || log.Contains("\"phase\":\"town\"")),
+                    "no town writes, local repair or simulation after "+fault);
+                return;
+            }
             if(fault=="explored" || fault=="unit-pair" || fault=="terrain")
             {
                 drivers[0].WrongExplored=fault=="explored";
@@ -1085,17 +1116,26 @@ static partial class TestCoopSession
         }
     }
 
-    static void Main()
+    static void Main(string[] args)
     {
         Console.WriteLine("Runtime "+Environment.Version);
+        bool handoff=args.Length==1 && args[0]=="--handoff";
+        if(!handoff && args.Length!=0)throw new ArgumentException("Unknown suite");
+        foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
+            "host-drift","host-lost","guest-lost","guest-identity","host-attach"})
+            Run(2,"schedule-"+fault);
+        foreach(string fault in new[]{"pair","catalog","host","health","orientation","position","replaced","late","wire"})
+            Run(2,"building-"+fault);
+        if(handoff)
+        {
+            Console.WriteLine("Checks passed "+checks);
+            return;
+        }
         UnitFailures();
         TownFailures();
         NativeOrders();
         PauseFailures();
         TraceSafety();
-        foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
-            "host-drift","host-lost","guest-lost","guest-identity","host-attach"})
-            Run(2,"schedule-"+fault);
         var times=new double[]{0,20,20,0,20,20};
         CoopSession.CheckLiveness(31,times,54);
         try { CoopSession.CheckLiveness(31,times,62);throw new Exception("Missing heartbeat ignored"); }

@@ -561,6 +561,8 @@ static class TestWorldSchemaCheck
         RejectTransfer(()=>WorldTransfer.VerifiedPlain(new Chunked(frame,false),facts,new int[4]));
         RejectTransfer(()=>WorldTransfer.VerifiedPlain(new Chunked(frame,false),facts,new int[3]));
         foreach(var change in new Action<object[]>[]{
+            a=>First(a,13)[0]=0,a=>First(a,13)[6]=new object[]{10001f,0f},
+            a=>First(a,13)[7]=4,a=>First(a,13)[8]=-1f,
             a=>a[10]=new object[]{42},a=>First(a,15)[5]=42,a=>First(a,15)[6]=5,
             a=>First(a,15)[13]=110,a=>First(a,16)[4]=42,a=>First(a,16)[5]=700,
             a=>First(a,16)[29]=false,a=>First(a,16)[30]=111,a=>First(a,16)[30]=222,
@@ -576,7 +578,7 @@ static class TestWorldSchemaCheck
             var broken=Related();
             change(broken);
             var bytes=TestSessionMap.Frame(broken);
-            // Valid shape and valid directory. Only cross-object semantics differ.
+            // Valid shape and directory. The map's values or links are invalid.
             WorldSchemaCheck.Verify(WorldEnvelope.Unpack(bytes));
             var independent=WorldDirectory.Read(bytes);
             RejectTransfer(()=>WorldTransfer.Check(bytes,independent));

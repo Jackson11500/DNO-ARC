@@ -39,6 +39,7 @@ static partial class TestCoopSession
             room.Start(selection.Revision);
         }
         Wait(()=>room.Started,lobby);
+        d.OpeningBuilding=true;
         var launch=d.Schedule(room);
         if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
             throw new Exception("missing controlled loop readback");
@@ -48,7 +49,8 @@ static partial class TestCoopSession
         {
             d.Released=true;
             Wait(()=>session.Running,tick);
-            Check(d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
+            Check(d.FrozenReads==3 && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
+                d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
                 d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
@@ -142,15 +144,15 @@ static partial class TestCoopSession
                 {
                     var output=child.StandardOutput.ReadToEndAsync();
                     var errors=child.StandardError.ReadToEndAsync();
+                    Exception hostError=null;
                     try { PairPlay(true,room,driver,path,id,child); }
-                    finally
-                    {
-                        // Each child wait has its own deadline. Never stop a
-                        // running game, or any other process, on test failure.
-                        if(!child.WaitForExit(16000))throw new TimeoutException("guest exit");
-                        Console.Write(output.Result);
-                        if(child.ExitCode!=0)throw new Exception("Guest failure: "+errors.Result);
-                    }
+                    catch(Exception e){hostError=e;}
+                    // Preserve the host's original error if the guest then
+                    // reports a disconnect. Only wait for this child.
+                    if(!child.WaitForExit(16000))throw new TimeoutException("guest exit",hostError);
+                    Console.Write(output.Result);
+                    if(child.ExitCode!=0)throw new Exception("Guest failure: "+errors.Result,hostError);
+                    if(hostError!=null)throw new Exception("Host failure",hostError);
                     Check(child.Id!=Environment.ProcessId,"separate local processes");
                 }
                 Console.WriteLine("Checks passed "+checks);

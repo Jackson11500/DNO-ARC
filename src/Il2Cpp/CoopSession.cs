@@ -277,6 +277,7 @@ namespace DnoCoop.Il2Cpp
             CheckFrozen();
             trace.Mark("check-frozen-units",new {phase,count=frozenUnits.Length});
             units.CheckBaseline(frozenUnits);
+            town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
         }
@@ -306,6 +307,7 @@ namespace DnoCoop.Il2Cpp
             if(!guarded()) throw new InvalidOperationException("Lost world during baseline capture");
             trace.Mark("stage-pair");
             files.StageFrozen(bytes,facts,baseline,frame.Value.Tick);
+            native.CheckBuildings(files.Baseline,files.DirectoryFacts);
             trace.Pair=files.PairTag;
             trace.Mark("staged");
         }
@@ -418,6 +420,7 @@ namespace DnoCoop.Il2Cpp
                 if(!host)
                 {
                     files.WithVerifiedPair(loading.Manifest,(path,tick)=>{
+                        native.CheckBuildings(files.Baseline,files.DirectoryFacts);
                         trace.Mark("isolate-replica");
                         native.BindReplica();
                         replica.BeginPartyLoad();
@@ -460,7 +463,7 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
                 ()=>native.Handle) { Trace=trace };
-            town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units);
+            town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings());
             visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,game,CheckOwnership,trace);
             VerifyFrozenUnits("hello");
             files.ReleaseBaseline();

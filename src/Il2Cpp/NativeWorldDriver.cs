@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using DnoCoop.Core;
@@ -23,6 +24,7 @@ namespace DnoCoop.Il2Cpp
         NativeWorldBinding binding;
         ulong sequence;
         bool submitted, stopped, drained;
+        Dictionary<ulong,WorldTransfer.Building> buildings;
 
         internal NativeWorldDriver(bool host,IWorldHooks hooks,LobbySelection selected,
             int version,int cells,SessionTrace trace)
@@ -134,7 +136,12 @@ namespace DnoCoop.Il2Cpp
             if(stopped || manifest==null || manifest.Map!=selected.Map || manifest.Difficulty!=selected.Difficulty)
                 throw new InvalidDataException("Wrong binary world selection");
             byte[] plain;
-            var facts=WorldTransfer.Read(input,out plain,frozenExplored,unit);
+            var poses=new Dictionary<ulong,WorldTransfer.Building>();
+            var facts=WorldTransfer.Read(input,out plain,frozenExplored,unit,b=>{
+                if(poses.Count>=BuildingRecord.MaxBuildings || poses.ContainsKey((ulong)b.Id))
+                    throw new InvalidDataException("Invalid frozen building");
+                poses.Add((ulong)b.Id,b);
+            });
             if(facts.FogCells!=cells || facts.SaveVersion!=version || facts.Map!=manifest.Map ||
                 facts.Difficulty!=manifest.Difficulty)throw new InvalidDataException("Wrong binary world selection");
             var budget=new WorldRecordReader();
@@ -144,9 +151,45 @@ namespace DnoCoop.Il2Cpp
                 trace.Event("map-preflight-failed",new {budget.Stage,budget.OwnerId,budget.Key,budget.Elements});
                 throw;
             }
+            buildings=poses;
             trace.Event("world-directory",new { bytes=input.Length,plainBytes=plain.Length,entities=facts.References.Count,
+                buildings=poses.Count,
                 cells=facts.FogCells,pickups=facts.PickableCount,budget.Elements });
             return facts;
+        }
+
+        // Catalog reads belong to the owner thread, outside network parsing.
+        // The trusted map remains the source even if the UI has no building.
+        internal void CheckBuildings(MapReplica baseline,NativeSaveFacts facts)
+        {
+            Guard();
+            if(buildings==null)throw new InvalidOperationException("Missing frozen buildings");
+            var prefabs=new HashSet<int>();
+            foreach(var b in buildings.Values)
+                if(prefabs.Add(b.Prefab) && !hooks.Game.KnownBuilding(b.Prefab))
+                {
+                    trace.Event("building-catalog-miss",new {id=b.Id,prefab=b.Prefab});
+                    throw new InvalidDataException("Unknown opening building");
+                }
+            foreach(var v in baseline.Objects)
+            {
+                if(facts.References[v.Id].Kind!="buildings")continue;
+                WorldTransfer.Building b;
+                if(!buildings.TryGetValue((ulong)v.Id,out b) || b.Prefab!=v.ObjectId ||
+                    b.X!=v.X || b.Z!=v.Z || b.Health!=v.Health)
+                    throw new InvalidDataException("Frozen building differs from world");
+            }
+            Guard();
+            trace.Event("building-catalog-verified",new {count=buildings.Count,types=prefabs.Count});
+        }
+
+        internal Dictionary<ulong,WorldTransfer.Building> TakeBuildings()
+        {
+            Guard();
+            var result=buildings;
+            if(result==null)throw new InvalidOperationException("Missing frozen buildings");
+            buildings=null;
+            return result;
         }
 
         Native.Ref ConstructReplica(Stream input, NativeSaveFacts facts,int[] explored)

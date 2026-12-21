@@ -229,10 +229,33 @@ static partial class TestCoopSession
             if(!Host || CurrentBoundary!=RootBoundary.Simulation)throw new Exception("guest or unfenced stock");
             return new Native.Ref((P)(30+i));
         }
-        public bool KnownBuilding(int prefab){return prefab==330 || prefab==331 || IsSection(prefab);}
+        internal bool RefuseBuilding;
+        internal string BuildingFault;
+        internal int FrozenReads;
+        public bool KnownBuilding(int prefab){return !RefuseBuilding && (prefab==330 || prefab==331 || IsSection(prefab));}
+        public BuildingRecord ReadFrozenBuilding(ulong id,ulong token)
+        {
+            if(id!=57 || token!=BuildingToken(id,330) || !Frozen || CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("early or unfenced building read");
+            ++FrozenReads;
+            var b=Buildings[id];
+            if(BuildingFault=="health")b.State.Health--;
+            if(BuildingFault=="orientation")b.Orientation++;
+            if(BuildingFault=="position")b.State.Z++;
+            if(BuildingFault=="late" && FrozenReads==2)b.State.X++;
+            return b;
+        }
+        internal void AddOpeningBuilding()
+        {
+            var b=new BuildingRecord{ObjectId=330,Orientation=1,Children=new[]{new BuildingChildState()},
+                State=new StateRecord{Id=57,X=17,Z=22,RotationW=1,Health=250}};
+            Buildings.Add(57,b);
+            if(Host)changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=b});
+        }
         public bool IsSection(int prefab){return prefab==332;}
         public ulong BuildingToken(ulong id,int prefab)
         {
+            if(id==57 && BuildingFault=="replaced" && FrozenReads>0)return 777;
             BuildingRecord b;
             return Buildings.TryGetValue(id,out b) && b.ObjectId==prefab?id+(Host?1000UL:2000UL):0;
         }
@@ -395,6 +418,9 @@ static partial class TestCoopSession
                     }
                     continue;
                 }
+                if(initial && BuildingFault=="wire" && p.Building!=null)
+                    p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
+                        State=p.Building.State};
                 if(p.Building!=null)p.Building.State.Version=version;
                 else if(p.ResourceSource!=null)p.ResourceSource.Version=version;
                 else if(p.Management!=null)p.Management.Version=version;
@@ -457,7 +483,7 @@ static partial class TestCoopSession
         {
             Func<bool,TownSession> create=host=>{
                 var units=new BattleUnits(host,31,facts,driver,()=>{},()=>driver.Pointer);
-                var town=new TownSession(host,31,facts,driver,()=>{},log,units);
+                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>());
                 town.Begin(host?6:1,0);
                 return town;
             };

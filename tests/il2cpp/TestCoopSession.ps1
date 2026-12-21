@@ -1,9 +1,11 @@
-﻿param([string]$Members='', [switch]$ProcessPair)
+param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $repo 'build\Il2CppReferences.ps1')
 $out=Join-Path $repo 'artifacts\il2cpp-session'
 if ($ProcessPair) { $out+='-pair' }
+if ($Handoff -and $ProcessPair) { throw 'Select Handoff or ProcessPair separately' }
+if ($Handoff) { $out+='-handoff' }
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 $program=Join-Path $out 'TestCoopSession.exe'
 $opts=@('/noconfig','/nostdlib','/nologo','/optimize+','/langversion:5','/codepage:65001','/platform:x64','/main:TestCoopSession',"/out:$program")
@@ -123,7 +125,9 @@ if($Members){
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @opts
 if($LASTEXITCODE){throw 'Session compilation failed'}
 Set-Content -LiteralPath (Join-Path $out 'TestCoopSession.runtimeconfig.json') -Encoding ASCII -Value '{"runtimeOptions":{"tfm":"net8.0","rollForward":"LatestPatch","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}'
-$lines=& dotnet.exe $program
+$suiteArgs=@()
+if($Handoff){$suiteArgs+='--handoff'}
+$lines=& dotnet.exe $program @suiteArgs
 $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
@@ -171,6 +175,15 @@ if($ProcessPair) {
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
         $directory=@($rows|Where-Object action -eq 'world-directory')
+        $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
+        $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
+        $town=@($rows|Where-Object {$_.action -in 'town-publish','town-apply' -and $_.data.revision -eq 1})
+        if($catalog.Count -ne 1 -or $catalog[0].data.types -ne 1 -or $catalog[0].data.count -ne 1 -or
+            $buildings.Count -ne 3 -or ($buildings.data.phase -join ',') -ne 'hello,ready,baseline' -or
+            @($buildings|Where-Object {$_.data.count -ne 1}).Count -or $directory[0].data.buildings -ne 1 -or
+            $town.Count -ne 1 -or $town[0].data.buildings -ne 1 -or $town[0].line -le $buildings[2].line){
+            throw "Mismatched $role frozen building or first town revision"
+        }
         if($start.Count -ne 1 -or $null -eq $start[0].frozenTick -or $start[0].frozenTick -ne 0 -or
             $start[0].pair -notmatch '^[a-f0-9]{12}$' -or
             $checks.Count -ne 2 -or $checks[0].data.phase -ne 'hello' -or $checks[1].data.phase -ne 'ready' -or
@@ -186,6 +199,7 @@ if($ProcessPair) {
         }
         $summary+=[pscustomobject]@{Role=$role;Epoch=$start[0].epoch;Revision=$start[0].revision;Pair=$start[0].pair
             MapBytes=$directory[0].data.bytes;Rebuilds=$rebuilt.Count;FrozenTick=$start[0].frozenTick
+            Buildings=$town[0].data.buildings;BuildingChecks=$buildings.Count
             UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
             Retirements=$rows[-1].data.retirements}
     }

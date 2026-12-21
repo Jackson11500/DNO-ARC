@@ -1,0 +1,1112 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using System.Text.Json;
+using DnoCoop.Il2Cpp;
+using DnoCoop.Core;
+
+// Replace Unity operations only. NativeWorldDriver, the coordinator, map
+// staging, replica lifecycle and all network packets use production code.
+namespace DnoCoop.Il2Cpp
+{
+    internal static partial class Native
+    {
+        internal static TestCoopSession.Driver Active;
+        internal static int Pins;
+        internal sealed class Ref : IDisposable
+        {
+            internal IntPtr Value;
+            internal Ref(IntPtr p){if(p==IntPtr.Zero)throw new Exception("null pin");Value=p;++Pins;}
+            public void Dispose(){if(Value==IntPtr.Zero)throw new Exception("double release");Value=IntPtr.Zero;--Pins;}
+        }
+        internal static IntPtr Class(string type)
+        {
+            if(type=="Unity.Entities.World")return (IntPtr)1;
+            if(type=="Unity.Entities.EntityManager")return (IntPtr)2;
+            if(type=="Utility.SaveContainer")return (IntPtr)3;
+            if(type=="Unity.Collections.FixedString64Bytes")return (IntPtr)96;
+            if(type=="Unity.Entities.Entity")return (IntPtr)11;
+            if(type=="Components.Health")return (IntPtr)12;
+            if(type=="Components.RawComponents.InAttackPoint")return (IntPtr)65;
+            if(type=="Unity.Transforms.LocalTransform")return (IntPtr)13;
+            if(type=="Unity.Mathematics.float3")return (IntPtr)14;
+            if(type=="Unity.Mathematics.quaternion")return (IntPtr)15;
+            if(type=="Unity.Mathematics.float4")return (IntPtr)16;
+            if(type=="System.Single")return (IntPtr)17;
+            return TownClass(type);
+        }
+        internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
+        {return type;}
+        internal static IntPtr ExactObject(IntPtr value,IntPtr type)
+        {
+            if(type==(IntPtr)51 && value==(IntPtr)52)return value;
+            if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
+            if(value!=type)throw new InvalidOperationException("wrong class");
+            return value;
+        }
+        internal static IntPtr Static(string type,string name)
+        {
+            if(name=="CurrentThreadIsMainThread")return (IntPtr)1;
+            if(name=="get_DefaultGameObjectInjectionWorld")return Active.Pointer;
+            throw new Exception(name);
+        }
+        internal static IntPtr Call(IntPtr value,string name)
+        {
+            if(value!=Active.Pointer)throw new Exception("stale generation");
+            if(name=="get_SequenceNumber")return (IntPtr)(long)Active.RawSequence;
+            if(name=="get_IsCreated")return (IntPtr)1;
+            if(name=="get_EntityManager")return (IntPtr)2;
+            throw new Exception(name);
+        }
+        internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
+        {
+            if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
+            if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
+            if(value!=(IntPtr)2)throw new Exception("not a manager");
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)return Active.Missing ? IntPtr.Zero : (IntPtr)1;
+            if(name=="get_World")return Active.ForeignManager ? (IntPtr)80 : Active.Pointer;
+            if(name=="CompleteAllJobs")
+            {
+                ++Active.Jobs;
+                if(Active.ChangeAtDrain)Active.Pointer=(IntPtr)90;
+                if(Active.DriftAtDrain)Active.Version++;
+                return IntPtr.Zero;
+            }
+            if(name=="get_Version")return (IntPtr)Active.Version;
+            throw new Exception(name);
+        }
+        static float scalar;
+        internal static IntPtr Unbox(IntPtr value){return value;}
+        internal static IntPtr Field(IntPtr value,string name)
+        {
+            int v=(int)value;
+            if(v==60 && name=="value")return (IntPtr)63;
+            if(v==65 && name=="targetPoint")return (IntPtr)66;
+            if(v==66 && (name=="x" || name=="y")){scalar=name=="x"?Active.GroundX:Active.GroundZ;return (IntPtr)17;}
+            if(v==67 && name=="value")return (IntPtr)68;
+            if(v==68 && (name=="x" || name=="y")){scalar=name=="x"?Active.UiDirX:Active.UiDirZ;return (IntPtr)17;}
+            if(v==61 && name=="parameter")return Number(Active.UiArgument);
+            if(v==62 && name=="HasShift")return (IntPtr)64;
+            if(v==63 && (name=="x" || name=="y")){scalar=name=="x"?Active.UiX:Active.UiZ;return (IntPtr)17;}
+            if(v>=30 && v<=50)return TownField(v,name);
+            if(v==11 && name=="m_RawData")return (IntPtr)(long)(Active.EnemyToken+(Active.BadRaw?1UL:0UL));
+            if(v==13 && name=="Position")return (IntPtr)14;
+            if(v==13 && name=="Rotation")return (IntPtr)15;
+            if(v==15 && name=="value")return (IntPtr)16;
+            if(v==12 && name=="currentHealth")scalar=Active.Subject==42?Active.Hp:Active.EnemyHp;
+            else if(v==14 && name=="x")scalar=Active.Subject==42?Active.Position:83;
+            else if(v==14 && name=="y")scalar=Active.Subject==42?1:2;
+            else if(v==14 && name=="z")scalar=Active.Subject==42?4:2;
+            else if(v==16 && "xyzw".Contains(name))scalar=name=="w"?1:0;
+            else throw new Exception("unexpected field "+name);
+            return (IntPtr)17;
+        }
+        internal static float Float(IntPtr value){if(value!=(IntPtr)17)throw new Exception();return scalar;}
+        internal static void PutFloat(IntPtr obj,string name,float value)
+        {
+            if(Active.Host || (obj!=(IntPtr)14 && obj!=(IntPtr)16))throw new Exception("unsafe component write");
+            if(obj==(IntPtr)14 && name=="x")Active.ShownX=value;
+            ++Active.Writes;
+        }
+        internal static void PutValue(IntPtr obj,string name,IntPtr value)
+        {
+            if(Active.Host || Field(obj,name)!=value)throw new Exception("unexpected presentation");
+            ++Active.Writes;
+        }
+        internal static Ref CreateGroundAttack(float x,float z)
+        {
+            if(!Active.Host || !Active.SiegeReady)throw new Exception("invalid ground factory");
+            ++Active.GroundCopies;
+            Active.GroundX=x;
+            Active.GroundZ=z+(Active.BadPoint?1:0);
+            if(Active.LostSiege)Active.SiegeReady=false;
+            return new Ref((IntPtr)65);
+        }
+        internal static IntPtr CreateAttack(int group,IntPtr entity,IntPtr point)
+        {
+            if(!Active.Host || Active.Subject!=71 || entity!=(IntPtr)11 || point!=(IntPtr)18 || group!=52)
+                throw new Exception("wrong attack factory arguments");
+            ++Active.Built;
+            return (IntPtr)19;
+        }
+        internal static bool Bool(IntPtr value){return value!=IntPtr.Zero;}
+        internal static int Int(IntPtr value){return value==(IntPtr)52?number:(int)value;}
+        internal static ulong ReadUInt64(IntPtr value){return (ulong)(long)value;}
+    }
+    internal static class NativeStart
+    {
+        internal struct WorldSchema {internal int SaveVersion,FogCells;}
+        internal static WorldSchema Preflight(IntPtr menu,LobbySelection selected)
+        {
+            if(menu!=Native.Active.Menu)throw new Exception("menu");
+            return new WorldSchema{SaveVersion=14,FogCells=Native.Active.WrongSchema ? 7 : 4};
+        }
+        internal static void BeginHost(IntPtr menu,Room room,LobbySelection selected,Func<bool> guard)
+        {
+            if(!guard() || menu!=Native.Active.Menu)throw new Exception("unfenced start");
+            Native.Active.BeginHost(room,selected);
+        }
+        internal static bool ReleaseAfterUnload(IntPtr menu){return menu==(IntPtr)200;}
+    }
+    internal static class NativeLoad
+    {
+        internal static void Begin(IntPtr menu,IntPtr container,LobbySelection selected,Func<bool> guard)
+        {
+            if(!guard() || container!=(IntPtr)3 || menu!=Native.Active.Menu || Native.Active.Received==null)
+                throw new Exception("unfenced replica load");
+            ++Native.Active.Loads;
+        }
+        internal static bool ReleaseAfterUnload(IntPtr menu){return menu==(IntPtr)200;}
+    }
+    internal sealed class NativeCapture : IDisposable
+    {
+        internal static int Open;
+        internal static NativeCapture Capture(Room room,LobbySelection selection,IntPtr world,ulong sequence,ulong nativeSequence,
+            int version,Func<bool> frozen,Func<bool> verified)
+        {
+            if(!room.IsHost || !room.Started || !selection.Same(room.Selection) || world!=(IntPtr)10 ||
+                sequence==0 || sequence!=Native.Active.Generation || nativeSequence!=Native.Active.RawSequence ||
+                version!=14 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
+            ++Open;
+            return new NativeCapture();
+        }
+        public void Dispose(){--Open;}
+    }
+    internal static class NativeSaveCodec
+    {
+        internal static byte[] RewriteReplica(IntPtr root){return NativeRecordTarget.Write(root);}
+        internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts)
+        {
+            if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
+            var root=TestSessionMap.Root();
+            if(Native.Active.WrongTerrain)root[6]=new object[]{0};
+            var bytes=TestSessionMap.Frame(root);
+            facts=TestSessionMap.Facts();
+            WorldTransfer.Check(bytes,facts);
+            return bytes;
+        }
+    }
+}
+
+static partial class TestCoopSession
+{
+    static int checks;
+    static void Check(bool ok,string detail)
+    {
+        if(!ok) throw new Exception(detail);
+        ++checks;
+        Console.WriteLine("PASS "+detail);
+    }
+    static void Wait(Func<bool> done,Action tick)
+    {
+        var sw=Stopwatch.StartNew();
+        while(!done())
+        {
+            if(sw.ElapsedMilliseconds>12000)throw new TimeoutException("session boundary");
+            tick();
+            Thread.Sleep(4);
+        }
+    }
+    internal sealed partial class Driver:IWorldHooks,INativeMapWorld
+    {
+        public INativeMapWorld Game {get{return this;}}
+        public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
+        public bool LostFilter,DriftAtDrain;
+        public int? FrozenRevision {get{return Host ? (int?)Version : null;}}
+        public string Received;
+        public TestReplicaGuard.World World;
+        public ReplicaLifecycle Replica { get; private set; }
+        public ulong WorldSequence { get { return Host ? Generation : World.SequenceNumber; } }
+        public NativeWorldBinding WorldBinding { get; private set; }
+        public ulong Generation=309, Tick=730, RawSequence;
+        public ulong LocalSteps;
+        public ulong SimulatedSteps { get { return LocalSteps; } }
+        public bool Skip, ExtraStep, Paused=true, Strike;
+        public bool TryAdvanceHostStep()
+        {
+            if(!Host || Paused || !Bound)throw new Exception("simulation outside authority");
+            if(Skip)return false;
+            LocalSteps+=ExtraStep ? 2UL : 1UL;
+            Tick=LocalSteps;
+            if(Strike){Strike=false;EnemyHp-=25;}
+            return true;
+        }
+        public bool CaptureContractVerified {get;set;}
+        public IntPtr Menu {get{return (IntPtr)(Unloaded ? 200 : 7);}}
+        public IntPtr Pointer=(IntPtr)10;
+        RootBoundary manualBoundary;
+        public RootBoundary CurrentBoundary
+        {
+            get{return Launch==null?manualBoundary:Launch.CurrentBoundary;}
+            set{manualBoundary=value;}
+        }
+        public bool SchedulingFrozen {get{return Frozen;}}
+        public ulong CompletedTick {get{return Tick;}}
+        public int Aligned;
+        public bool IgnoreTick,OmitUnit;
+        public void SetPresentationTick(ulong tick)
+        {
+            if(Host || !Paused || LocalSteps!=0 || !Frozen || tick<Tick)throw new Exception("unsafe alignment");
+            if(!IgnoreTick)Tick=tick;
+            ++Aligned;
+        }
+        public bool DecoderVerified {get;set;}
+        public bool Unloaded {get;set;}
+        public int Jobs,Loads;
+        public bool ForeignManager,ChangeAtDrain,WrongSchema,Partial,DropIsolation;
+        public int Readbacks;
+        public bool WrongExplored,WrongBaseline,WrongTerrain,CorruptDuringPrepare;
+        string pathToLoad;
+        public int Version=21, Captures;
+        public bool DriftInCapture, DriftOnPause, Frozen, FailAfterStart;
+        public Driver(bool host,bool bind=false,ulong raw=0)
+        {
+            Host=host;
+            RawSequence=raw;
+            if(bind)
+            {
+                Native.Active=this;
+                WorldBinding=new NativeWorldBinding();
+                Generation=WorldBinding.Generation;
+            }
+            CurrentBoundary=RootBoundary.Simulation;
+            LocalSteps=host ? Tick : 0;
+            CaptureContractVerified=host;
+            DecoderVerified=true;
+            if(!Host)
+            {
+                World=new TestReplicaGuard.World(bind?Generation:101);
+                Replica=new ReplicaLifecycle(World);
+                World.Load=callbacks=>{
+                    if(CurrentBoundary!=RootBoundary.Initialization)throw new Exception("loader on wrong root");
+                    if(Released)World.StandardLoad(callbacks);
+                };
+                World.Apply=()=>{
+                    if(CurrentBoundary!=RootBoundary.Simulation)throw new Exception("baseline on wrong root");
+                    World.BoundToHost=Frozen=true;
+                };
+            }
+        }
+        public int Started, Validated, Applied, Seen, TimeChanges, Stopped;
+        public bool Released, Host, Bound=true, Enabled=true;
+        public bool Armed(bool host,LobbySelection s) { Native.Active=this;return Host==host && Enabled; }
+        public void BeginHost(Room room,LobbySelection s)
+        {
+            if(!Host || !room.Started || !room.IsHost || s.Map!=-119 || s.Difficulty!=5 || s.Options.Seed!=381)
+                throw new Exception("wrong start");
+            ++Started;
+            if(FailAfterStart)throw new InvalidOperationException("startup failure after native submission");
+        }
+        public bool TryFenceGeneratedHost()
+        {
+            if(!Host || Frozen)throw new Exception();
+            return Frozen=Released;
+        }
+        public MapReplica CaptureBaseline(NativeCapture capture,NativeSaveFacts facts)
+        {
+            if(!Host || !Frozen || capture==null || NativeCapture.Open!=1 || facts.References[42].ObjectId!=17)
+                throw new Exception("mapping lifetime");
+            Captures++;
+            if(DriftInCapture)Version++;
+            var baseline=WorldFixture.Baseline();
+            if(WrongExplored)baseline.Explored[3]=1;
+            if(WrongBaseline)baseline.Objects[0].Health=99;
+            return baseline;
+        }
+        public void ValidatePayload(string path,SessionManifest m)
+        {
+            if(!File.Exists(path) || m.Map!=-119 || m.Difficulty!=5 || NativeCapture.Open!=0) throw new InvalidDataException();
+            // The guest validates the partial offer. The receiver publishes
+            // the file and receipt only after that callback returns.
+            pathToLoad=Path.Combine(Path.GetDirectoryName(path),"world.json");
+            ++Validated;
+        }
+        public void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts)
+        {
+            string path=pathToLoad;
+            if(Host || Validated==0 || Received!=null || !File.Exists(path+".received") ||
+                baseline.Objects.Length!=1 || baseline.Objects[0].Health!=100 || facts.References[42].ObjectId!=17 ||
+                !Replica.IsolatedAtBoundary || tick!=(Launch==null?730UL:0UL) || World.Systems.Any(Replica.AllowUpdate))
+                throw new InvalidDataException("unverified receipt or duplicate");
+            Received=path;
+            if(CorruptDuringPrepare)baseline.Objects[0].X=Position=14;
+        }
+        public bool OwnsWorld {get{return Bound;}}
+        public bool ControlsAllowed {get{return Enabled;}}
+        public void ApplyTime(SessionTimeState s,bool host)
+        {
+            if(!Bound || host!=Host || (TimeChanges==0 && (!s.Paused || s.Version!=1)))throw new Exception("invalid clock");
+            ++TimeChanges;
+            Paused=s.Paused;
+            if(DriftOnPause)Tick++;
+        }
+        public ulong Subject;
+        public int Writes,Built;
+        public float ShownX;
+        public bool Missing,BadRaw,Hidden,Full,HideAfterPrepare,BadBox;
+        public Native.Ref ReadUnit(ulong id,ulong generation,UnitPart part)
+        {
+            bool readOnlyHealth=part==UnitPart.Health && Frozen && Paused && LocalSteps==0 &&
+                Replica!=null && Replica.FrozenAndBound && Replica.IsolatedAtBoundary;
+            if(generation!=UnitGeneration(id) || (!Host && part!=UnitPart.Transform && !readOnlyHealth))
+                throw new Exception("unit copy outside authority");
+            Subject=id;
+            return new Native.Ref((IntPtr)(BadBox?33:part==UnitPart.Entity?11:part==UnitPart.Health?12:13));
+        }
+        public bool Targetable(ulong id,ulong generation)
+        {
+            return Host && Enemy && id==71 && generation==EnemyToken && !Hidden;
+        }
+        public ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group)
+        {
+            group=52;
+            if(HideAfterPrepare)Hidden=true;
+            return Full ? ResultCode.QueueFull : ResultCode.Committed;
+        }
+        public CommandResult Commit(CommandEnvelope command,byte slot,IntPtr attack)
+        {
+            if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||
+                command.Operation==Operation.QueueHold || command.Operation==Operation.Move ||
+                command.Operation==Operation.Stop))return UnitOrder(command);
+            if(Host && TownTest && command.Operation==Operation.AttackPoint && SiegeReady &&
+                attack==(IntPtr)65 && command.X==GroundX && command.Z==GroundZ && command.Mode==CommandMode.Replace)
+            {++GroundOrders;return new CommandResult{Code=ResultCode.Committed,Applied=1};}
+            if(!Host || command.Targets.Length!=1 || (command.Targets[0]!=42 && command.Targets[0]!=420)) throw new Exception("authority");
+            if(command.Operation==Operation.AttackTarget && command.Target==71 && Enemy && attack==(IntPtr)19)Strike=true;
+            else if(command.Operation!=Operation.Stop || attack!=IntPtr.Zero)throw new Exception("unvalidated attack");
+            ++Applied;
+            return new CommandResult{Code=ResultCode.Committed,Applied=1};
+        }
+        public void Result(CommandResult result)
+        {
+            if(TownTest){Results.Add(result);return;}
+            if(Host)throw new Exception("wrong recipient");
+            if(result.Code==ResultCode.InvalidTarget)++Rejected;
+            else if(result.Code==ResultCode.UnsupportedState && result.Applied==0)++Unsupported;
+            else if(result.Code==ResultCode.Committed)++Seen;
+            else throw new Exception("unexpected reply "+result.Code);
+        }
+        public bool Born,Dead,Enemy,ChangedSide,ChangeOnStart;
+        public bool Trained,Recruit,SawTrained;
+        public int Births,Removals,EnemySamples,Rejected,Unsupported;
+        public float EnemyHp=100;
+        public ulong Friendly=9;
+        public ulong EnemyToken {get{return Host ? 103UL : 805UL;}}
+        public bool MatchesUnit(ulong id,ulong generation,int objectId,bool enemy)
+        {
+            return !ChangedSide && !(ChangeOnStart && World.Starts!=0) && UnitGeneration(id)==generation &&
+                (enemy ? id==71 && objectId==19 : (id==42 || id==420 && Recruit) && objectId==17);
+        }
+        public bool InfantryPrefab(int objectId,out bool enemy){enemy=objectId==19;return objectId==19 || objectId==17;}
+        StateRecord EnemyState()
+        {
+            return new StateRecord{Id=71,Version=1,HostTime=Sample,Health=EnemyHp,Flags=5,
+                X=83,Y=2,Z=2,BarFill=EnemyHp/100,RotationW=1};
+        }
+        public void CollectChanges(Action<SpawnRecord> birth,Action<ulong,ulong> retire)
+        {
+            if(!Host)throw new Exception("guest collection");
+            if(Trained)
+            {
+                Trained=false; Recruit=true;
+                birth(new SpawnRecord{ObjectId=17,State=new StateRecord{Id=420,Version=1,Flags=1}});
+            }
+            if(Born)
+            {
+                Born=false; Enemy=true;
+                birth(new SpawnRecord{ObjectId=19,State=EnemyState()});
+            }
+            if(Dead)
+            {
+                Dead=false; Enemy=false;
+                retire(71,EnemyToken);
+            }
+        }
+        public void ShowInfantry(SpawnRecord spawn)
+        {
+            if(!Host && spawn.State.Id==420 && spawn.ObjectId==17 && !Recruit){Recruit=true;return;}
+            if(Host || Enemy || spawn.State.Id!=71 || spawn.ObjectId!=19 || !Replica.FrozenAndBound)
+                throw new Exception("unexpected visual");
+            Enemy=true;Births++;EnemyHp=spawn.State.Health;
+        }
+        public void RemoveVisual(ulong id,ulong generation)
+        {
+            if(Host || !Enemy || id!=71 || generation!=EnemyToken)throw new Exception("wrong removal");
+            Enemy=false;Removals++;
+        }
+        public int Displayed;
+        public float Position=3,Hp=100,Sample;
+        public System.Collections.Generic.IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice)
+        {
+            if(!Host || !Bound || !Released)throw new Exception("capture before binding");
+            if(!OmitUnit && slice.Contains(42UL))yield return new StateRecord{Id=42,HostTime=Sample,Flags=1,BarFill=Hp/100};
+            if(Enemy && slice.Contains(71UL))yield return new StateRecord{Id=71,HostTime=Sample,Flags=5,BarFill=EnemyHp/100};
+            if(Recruit && slice.Contains(420UL))yield return new StateRecord{Id=420,HostTime=Sample,Flags=1,BarFill=1};
+        }
+        public ulong UnitGeneration(ulong id) { return !Bound ? 0UL : id==42 ? Friendly : id==71 && Enemy ? EnemyToken :
+            id==420 && Recruit ? (Host?1700UL:1900UL) : 0UL; }
+        public void DisplayUnit(StateRecord record,ulong generation,IntPtr transform)
+        {
+            if(transform!=(IntPtr)13 || Writes!=10 || ShownX!=record.X)throw new Exception("incomplete transform");
+            Writes=0;
+            if(Host || !Bound || !Released || generation!=UnitGeneration(record.Id) || generation==0)
+                throw new Exception("state authority");
+            if(record.Id==71){EnemySamples++;EnemyHp=record.Health;return;}
+            if(record.Id==420){SawTrained=true;return;}
+            Displayed++;Position=record.X;Hp=record.Health;
+        }
+        public void Stop()
+        {
+            Stopped++;
+            if(WorldBinding!=null && (Host || Replica.Sequence==0))WorldBinding.Dispose();
+        }
+    }
+    static void Abort(Action action,Driver driver,string label)
+    {
+        try{action();throw new Exception("accepted "+label);}catch(InvalidOperationException){}
+        Check(driver.Stopped==1 && (driver.Host || !driver.World.Systems.Any(driver.Replica.AllowUpdate)),label);
+    }
+    static void Run(int players,string fault)
+    {
+        string dir=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Guid.NewGuid().ToString("N"))).FullName;
+        var identity=new SessionManifest{GameHash=new string('A',64),AdapterHash=new string('B',64),
+            SchemaHash=new string('C',64),ContentHash=new string('D',64)};
+        var rooms=new Room[players]; var sessions=new CoopSession[players]; var drivers=new Driver[players];
+        int port;
+        using(var s=new UdpClient(new IPEndPoint(IPAddress.Loopback,0)))port=((IPEndPoint)s.Client.LocalEndPoint).Port;
+        try
+        {
+            for(int i=0;i<players;i++)
+            {
+                rooms[i]=new Room(dir,"peer"+i,identity.GameHash);
+                drivers[i]=new Driver(i==0,true,players==6 ? ((1UL<<40)+(ulong)i) : 0);
+                rooms[i].Configure((map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
+                    MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}},s=>true);
+                if(i==0){rooms[0].HostOnAddress(port,"127.0.0.1");rooms[0].Select(-119,5,0);}
+                else rooms[i].Join("127.0.0.1",port,"");
+            }
+            Check(drivers.All(d=>d.WorldSequence!=0 && d.WorldSequence==d.WorldBinding.Generation &&
+                d.WorldBinding.RawSequence==d.RawSequence) && drivers.Select(d=>d.WorldSequence).Distinct().Count()==players,
+                "distinct local generations with shared zero or 64-bit native sequences");
+            Action lobby=()=>{foreach(var r in rooms){r.Tick();if(!r.Active)throw new Exception(r.Status());}};
+            Wait(()=>rooms.All(r=>r.Joined && r.Selection!=null),lobby);
+            foreach(var r in rooms.Skip(1))r.SetReady(1,true);
+            Wait(()=>rooms[0].CanStart,lobby);
+            if(fault=="town")
+            {
+                Wait(()=>rooms[1].CanStart,lobby);
+                rooms[1].Start(1);
+            }
+            else rooms[0].Start(1);
+            Wait(()=>rooms.All(r=>r.Started),lobby);
+            if(fault!=null && fault.StartsWith("schedule-",StringComparison.Ordinal))
+            {
+                ScheduledFailure(fault,drivers,rooms,dir,identity);
+                return;
+            }
+            for(int i=0;i<players;i++)sessions[i]=new CoopSession(rooms[i],drivers[i],dir,identity,14,4);
+            Native.Active=drivers[0];
+            Check(sessions[0].OwnsHostLaunch(drivers[0].WorldBinding,rooms[0].Selection,14,4) &&
+                !sessions[0].OwnsHostLaunch(drivers[1].WorldBinding,rooms[0].Selection,14,4) &&
+                !sessions[1].OwnsHostLaunch(drivers[1].WorldBinding,rooms[1].Selection,14,4) &&
+                !sessions[0].OwnsHostLaunch(drivers[0].WorldBinding,rooms[0].Selection,13,4) &&
+                !sessions[0].OwnsHostLaunch(drivers[0].WorldBinding,rooms[0].Selection,14,5),
+                "only the committed host can attach the matching scheduler");
+            Action poll=()=>{
+                for(int i=0;i<players;i++)
+                {
+                    drivers[i].CurrentBoundary=RootBoundary.Initialization;
+                    sessions[i].BeforeInitialization();
+                    drivers[i].CurrentBoundary=RootBoundary.Simulation;
+                }
+                foreach(var s in sessions)s.Boundary();
+            };
+            Check(drivers[0].Started==0,"constructor does not enter native world");
+            if(fault=="host-start")
+            {
+                drivers[0].FailAfterStart=true;
+                Abort(poll,drivers[0],"host start failure retains the session for delayed cleanup");
+                Check(drivers[0].Started==1 && !sessions[0].ReleaseAfterUnload((IntPtr)200),
+                    "startup failure cannot release settings early");
+                drivers[0].Unloaded=true;
+                Check(!sessions[0].ReleaseAfterUnload(IntPtr.Zero) && sessions[0].ReleaseAfterUnload((IntPtr)200),
+                    "startup failure can be cleaned up in the replacement menu");
+                return;
+            }
+            poll();
+            Check(drivers.Sum(d=>d.Started)==1 && drivers[0].Started==1 && drivers[0].Captures==0 &&
+                !rooms[0].HandedOff,"only host starts, no capture before job fence");
+            Check(!sessions[1].RequestTime(SessionTimeAction.Double),"no speed changes before loading");
+            drivers[0].Released=true;
+            if(fault=="explored" || fault=="unit-pair" || fault=="terrain")
+            {
+                drivers[0].WrongExplored=fault=="explored";
+                drivers[0].WrongBaseline=fault=="unit-pair";
+                drivers[0].WrongTerrain=fault=="terrain";
+                Invalid(poll,"host rejects a different frozen baseline before publication "+fault);
+                Check(drivers.All(d=>d.Validated==0 && d.Loads==0) && NativeCapture.Open==0,
+                    "no guest load or leaked capture on conflicting baseline");
+                var failure=File.ReadAllText(sessions[0].TracePath);
+                Check(!failure.Contains("host-ready") && (fault=="terrain"?
+                    failure.Contains("map-preflight-failed") && failure.Contains("map-grid-size") &&
+                    failure.Contains("\"Key\":6"):failure.Contains(fault=="explored"?"map-fog":"map-unit-state")),
+                    "specific pre-publication diagnostics "+fault);
+                return;
+            }
+            if(fault=="capture" || fault=="contract" || fault=="zero" || fault=="manager" || fault=="drain")
+            {
+                if(fault=="manager")drivers[0].ForeignManager=true;
+                if(fault=="drain")drivers[0].ChangeAtDrain=true;
+                if(fault=="capture")drivers[0].DriftInCapture=true;
+                if(fault=="contract")drivers[0].CaptureContractVerified=false;
+                if(fault=="zero")drivers[0].Generation=0;
+                Abort(poll,drivers[0],"host rejects "+fault+" before publication");
+                Check(drivers.All(d=>d.Validated==0) && NativeCapture.Open==0,"no early publication or leaked capture");
+                return;
+            }
+            if(fault=="input")
+            {
+                drivers[1].World.InputFiltered=false;
+                Abort(()=>Wait(()=>drivers[1].Received!=null,poll),drivers[1],"input barrier required before loading");
+                Check(drivers[1].Received==null,"never called loader");
+                return;
+            }
+            if(fault=="schema" || fault=="decoder" || fault=="partial" || fault=="drop")
+            {
+                drivers[1].WrongSchema=fault=="schema";
+                drivers[1].DecoderVerified=fault!="decoder";
+                drivers[1].Partial=fault=="partial";
+                drivers[1].DropIsolation=fault=="drop";
+                Action attempt=()=>Wait(()=>drivers[1].Loads!=0,poll);
+                if(fault=="partial")Invalid(attempt,"partial materialization rejected before native load");
+                else Abort(attempt,drivers[1],"native load blocked "+fault);
+                Check(drivers[1].Loads==0 && drivers[1].Stopped==1 && !sessions[1].Running,
+                    "no scene submission after "+fault);
+                return;
+            }
+            drivers[1].CorruptDuringPrepare=fault=="mutate-visual";
+            Wait(()=>drivers.Skip(1).All(d=>d.Received!=null),poll);
+            Check(drivers[0].Captures==1 && drivers[0].Readbacks==0 && drivers.All(d=>d.Validated==1) &&
+                drivers.Skip(1).All(d=>d.Started==0 && d.Received!=null && d.Readbacks==1),
+                "one frozen capture and guest-only verified reconstruction and load");
+            if(fault=="unit-health" || fault=="unit-position" || fault=="mutate-visual")
+            {
+                var guest=drivers[1];
+                guest.Released=true;
+                if(fault=="unit-health")guest.Hp-=1;
+                if(fault=="unit-position")guest.Position+=0.125f;
+                Abort(()=>Wait(()=>sessions[1].Running,poll),guest,"guest rejects frozen state mismatch "+fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(guest.World.Starts==0 && guest.Writes==0 && guest.LocalSteps==0 && !sessions[0].Running &&
+                    log.Contains("frozen-unit-failed") && !log.Contains("hello-sent") &&
+                    log.Contains(fault=="unit-health"?"unit-health-drift":"unit-position-drift"),
+                    "no Hello or local repair on mismatch "+fault);
+                return;
+            }
+            if(fault=="root" || fault=="loader" || fault=="baseline" || fault=="cross-step")
+            {
+                var guest=drivers[1];
+                guest.Released=true;
+                if(fault=="root")Abort(sessions[1].BeforeInitialization,guest,"loader requires initialization fence");
+                else
+                {
+                    if(fault=="loader")guest.World.Load=c=>{throw new InvalidOperationException("private-guest-data");};
+                    if(fault=="baseline")guest.World.Apply=()=>{throw new InvalidOperationException("private-guest-data");};
+                    if(fault=="cross-step")guest.World.Load=c=>{guest.LocalSteps++;guest.World.StandardLoad(c);};
+                    Abort(poll,guest,"isolated root failure "+fault);
+                }
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(guest.TimeChanges==0 && guest.World.Starts==0 && !sessions[0].Running &&
+                    log.Contains("\"action\":\"failure\"") && !log.Contains("private-guest-data") &&
+                    log.Contains(fault=="baseline"?"apply-baseline":"loader-enter"),"protected pre-hello failure "+fault);
+                return;
+            }
+            if(fault=="generation" || fault=="raw" || fault=="swap" || fault=="guard" || fault=="guest" || fault=="pause")
+            {
+                if(fault=="generation"){drivers[0].Generation++;Abort(poll,drivers[0],"host world replaced during transfer");}
+                if(fault=="raw"){drivers[0].RawSequence++;Abort(poll,drivers[0],"reject native sequence drift with unchanged local generation");}
+                if(fault=="swap"){drivers[0].Pointer=(IntPtr)90;Abort(poll,drivers[0],"reject different world with identical native sequence zero");}
+                if(fault=="guard"){drivers[1].World.UnmanagedHookReady=false;Abort(poll,drivers[1],"lost unmanaged hook while loading");}
+                if(fault=="guest"){drivers[1].Released=true;drivers[1].Tick++;Abort(poll,drivers[1],"guest at wrong logical frame");}
+                if(fault=="pause")
+                {
+                    drivers[1].DriftOnPause=drivers[1].Released=true;
+                    Abort(()=>Wait(()=>sessions[1].Running,poll),drivers[1],"initial pause may not advance the replica");
+                }
+                Check(!sessions[1].Running,"no guest play on failure");
+                return;
+            }
+            for(int i=1;i<players-1;i++)drivers[i].Released=true;
+            for(int i=0;i<15;i++){poll();Thread.Sleep(4);}
+            Check(drivers.Take(players-1).All(d=>d.TimeChanges==1) && drivers.Last().TimeChanges==0 &&
+                sessions.All(s=>!s.Running),"each bound world pauses locally, slow last guest holds full party frozen");
+            Check(drivers.Skip(1).All(d=>d.World.Starts==0 && !d.World.Systems.Any(d.Replica.AllowUpdate)),
+                "native start and even allowed guest systems wait for party");
+            if(fault=="waiting")
+            {
+                drivers[1].Tick++;
+                Abort(poll,drivers[1],"confirmed guest drift while last player is loading");
+                return;
+            }
+            drivers.Last().Released=true;
+            if(fault=="host-drift")
+            {
+                drivers[0].Hp-=2;
+                Abort(()=>Wait(()=>sessions[0].Running,poll),drivers[0],"host health drift after Hello");
+                string log=File.ReadAllText(sessions[0].TracePath);
+                Check(log.Contains("hello-sent") && log.Contains("unit-health-drift") &&
+                    !log.Contains("all-ready") && !sessions[1].Running,"no initial time state on changed host");
+                return;
+            }
+            if(fault=="start")
+            {
+                drivers[1].ChangeOnStart=true;
+                Abort(()=>Wait(()=>sessions[1].Running,poll),drivers[1],"changed unit faction on deferred start blocks Ready");
+                Check(!sessions[0].Running,"host cannot start after failed final replica check");
+                return;
+            }
+            Wait(()=>sessions.All(s=>s.Running),poll);
+            Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
+            Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) && Native.Pins==players,
+                "one world pin and job drain per participant, one native load per guest");
+            if(fault=="town" || fault=="settlement" || fault=="production")
+            {
+                TownPlay(sessions,drivers,poll,fault);
+                return;
+            }
+            if(fault=="advance")
+            {
+                drivers[1].LocalSteps++;
+                Abort(sessions[1].Boundary,drivers[1],"unapproved guest step stops play");
+                return;
+            }
+            if(fault=="double")
+            {
+                drivers[0].ExtraStep=true;
+                Check(sessions[0].RequestTime(SessionTimeAction.Resume),"resume before simulated double dispatch");
+                Abort(sessions[0].Boundary,drivers[0],"two steps in one guarded dispatch stop play");
+                return;
+            }
+            Check(drivers.Skip(1).All(d=>d.Replica.AllowUpdate(d.World.Systems[0]) &&
+                !d.Replica.AllowUpdate(d.World.Systems[1]) && !d.World.State[2] && !d.World.State[4] &&
+                d.World.Baselines==1 && d.World.Starts==1),"guest camera only after confirmation, simulation stays disabled");
+            int count=drivers[1].World.LoadSteps;
+            drivers[1].World.State[2]=true;
+            drivers[1].World.Add(25,false,"DNO.Main","Systems.EconomySystem",true);
+            drivers[1].World.Version++;
+            poll();
+            Check(!drivers[1].World.State[2] && !drivers[1].World.State[25] &&
+                drivers[1].World.LoadSteps==count,"recheck newly enabled and new systems without reentering loader");
+            Check(!sessions[1].Submit(null) && !sessions[1].RequestTime((SessionTimeAction)99) &&
+                sessions[1].Running,"local input validation cannot close the room");
+            if(fault==null)
+            {
+                Check(sessions[1].Submit(new CommandEnvelope{Operation=Operation.Disband,Targets=new ulong[]{42}}),
+                    "valid legacy command reaches the authoritative queue");
+                Wait(()=>drivers[1].Unsupported==1,poll);
+                Check(drivers.All(d=>d.Applied==0) && drivers.Skip(2).All(d=>d.Unsupported==0),
+                    "unbound operation denied without native mutation or receipts to other players");
+            }
+            for(int i=1;i<players;++i)
+            {
+                var s=sessions[i];
+                var d=drivers[i];
+                d.CurrentBoundary=RootBoundary.None;
+                d.World.AtBoundary=false;
+                var intent=new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{42}};
+                Check(!s.Submit(new CommandEnvelope { Operation=Operation.Stop,Targets=new ulong[]{42},Sequence=900 }) &&
+                    !s.Submit(new CommandEnvelope { Operation=Operation.Stop,Targets=new ulong[]{42},Epoch=900 }) &&
+                    !s.Submit(new CommandEnvelope { Operation=Operation.Stop,Targets=new ulong[]{0} }),
+                    "reject malformed or foreign orders outside the fence");
+                Check(s.Submit(intent) && s.Running && d.Seen==0,"between-frame paused command queued without native access");
+                intent.Targets[0]=71;
+                intent.Operation=Operation.Disband;
+                d.World.AtBoundary=true;
+                d.CurrentBoundary=RootBoundary.Simulation;
+            }
+            Wait(()=>drivers.Skip(1).All(d=>d.Seen==1),poll);
+            Check(drivers[0].Applied==players-1 && drivers.Skip(1).All(d=>d.Applied==0),"only host commits, all receipts routed");
+            Check(drivers[0].LocalSteps==730 && drivers.Skip(1).All(d=>d.LocalSteps==0),
+                "paused commands do not advance either side");
+            drivers[0].Skip=true;
+            drivers.Last().CurrentBoundary=RootBoundary.None;
+            drivers.Last().World.AtBoundary=false;
+            Check(sessions.Last().RequestTime(SessionTimeAction.Double) && sessions.Last().Running &&
+                sessions.Last().TimeState.Paused,"guest speed waits for next boundary");
+            drivers.Last().World.AtBoundary=true;
+            drivers.Last().CurrentBoundary=RootBoundary.Simulation;
+            Wait(()=>sessions.All(s=>s.TimeState.Version==2),poll);
+            Check(sessions.All(s=>!s.TimeState.Paused && s.TimeState.Speed==2),"speed applied after host commit");
+            Check(drivers[0].LocalSteps==730,"network polling cannot invent a step when none is due");
+            drivers[0].Skip=false;
+            Wait(()=>drivers.Skip(1).All(d=>d.Displayed>0),poll);
+            drivers[0].Position=83;drivers[0].Hp=40;drivers[0].Sample=2;
+            Wait(()=>drivers.Skip(1).All(d=>d.Position==83 && d.Hp==40),poll);
+            Check(drivers[0].Displayed==0,"authoritative unit movement and damage delivered to every guest");
+            if(fault=="slow-pause" || fault=="omit" || fault=="tick-write" || fault=="pause-step")
+            {
+                Wait(()=>drivers[0].LocalSteps>730,poll);
+                var leader=sessions[0];
+                var stopped=drivers[0].LocalSteps;
+                drivers[0].Position=85;
+                drivers[0].OmitUnit=fault=="omit";
+                drivers[0].DriftOnPause=fault=="pause-step";
+                drivers[1].IgnoreTick=fault=="tick-write";
+                Check(leader.RequestTime(SessionTimeAction.Pause) && leader.RequestTime(SessionTimeAction.Resume),
+                    "pause and immediate resume queued together "+fault);
+                if(fault=="omit")Invalid(poll,"missing actor blocks pause publication");
+                else if(fault=="pause-step")Abort(poll,drivers[0],"host tick drift aborts pause");
+                else if(fault=="tick-write")Abort(()=>Wait(()=>drivers[1].Aligned!=0,poll),drivers[1],
+                    "replica cannot acknowledge failed presentation tick write");
+                else
+                {
+                    Action delayLast=()=>{leader.Boundary();sessions[1].Boundary();};
+                    Wait(()=>drivers[1].Aligned==1,delayLast);
+                    for(int i=0;i<18;++i){delayLast();Thread.Sleep(3);}
+                    Check(leader.AligningPause && leader.TimeState.Version==3 && drivers[0].LocalSteps==stopped &&
+                        drivers[1].Tick==stopped && drivers.Last().Aligned==0,"queued resume held for last authenticated slot");
+                    Wait(()=>sessions.All(s=>s.TimeState.Version==4 && !s.TimeState.Paused),poll);
+                    Check(drivers[0].LocalSteps>stopped && drivers.Skip(1).All(d=>d.Aligned==1 && d.Tick==stopped &&
+                        d.Position==85 && d.LocalSteps==0),"resume after exact frame on all guests without guest simulation");
+                    return;
+                }
+                Check(drivers[0].LocalSteps==stopped && drivers[1].LocalSteps==0 &&
+                    (!leader.Running || leader.AligningPause),"failed pause never reaches queued resume "+fault);
+                return;
+            }
+            var attack=new CommandEnvelope { Operation=Operation.AttackTarget,Targets=new ulong[]{42},Target=71 };
+            if(fault=="late")
+            {
+                drivers[0].Born=drivers[0].Dead=true;
+                Wait(()=>drivers[1].Removals==1,poll);
+                Check(sessions[1].Submit(attack),"attack request after same-boundary birth and death");
+                Wait(()=>drivers[1].Rejected==1,poll);
+                Check(drivers[1].Births==1 && !drivers[1].Enemy && drivers[1].EnemySamples==0 &&
+                    drivers[0].Applied==1,"late spawn acknowledgement cannot resurrect a retired ID");
+                drivers[0].Born=true;
+                Invalid(poll,"host cannot reuse terminal network ID");
+                Check(!sessions[0].Running,"recycled ID closes session");
+                return;
+            }
+            drivers[0].Born=true;
+            sessions[0].Boundary();
+            if(players>2)
+            {
+                Action exceptLast=()=>{foreach(var s in sessions.Take(players-1))s.Boundary();};
+                Wait(()=>drivers.Skip(1).Take(players-2).All(d=>d.Enemy),exceptLast);
+                Check(sessions[1].Submit(attack),"attack on partially confirmed birth requested");
+                Wait(()=>drivers[1].Rejected==1,exceptLast);
+                Check(drivers.Skip(1).All(d=>d.EnemySamples==0) && !drivers.Last().Enemy && drivers[0].EnemyHp==100,
+                    "no state stream or attacks before last sealed guest acknowledges spawn");
+            }
+            Wait(()=>drivers.Skip(1).All(d=>d.EnemySamples>0),poll);
+            Check(drivers.Skip(1).All(d=>d.Births==1 && d.EnemyHp==100),"one reliable spawn before motion");
+            int rejected=drivers[1].Rejected;
+            foreach(var invalid in new[]{new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{71}},
+                new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{42,300}},
+                new CommandEnvelope{Operation=Operation.AttackTarget,Targets=new ulong[]{42},Target=42}})
+                Check(sessions[1].Submit(invalid),"invalid faction or identity sent to host");
+            Wait(()=>drivers[1].Rejected==rejected+3,poll);
+            Check(drivers[0].Applied==players-1 && drivers[0].EnemyHp==100,"invalid target sets never reach native command");
+            drivers[0].Position=91;
+            Check(sessions[1].RequestTime(SessionTimeAction.Pause),"manual pause before attack");
+            Wait(()=>sessions.All(s=>s.TimeState.Version==3 && s.TimeState.Paused && !s.AligningPause),poll);
+            var stoppedAt=drivers[0].LocalSteps;
+            Check(drivers.All(d=>d.Tick==stoppedAt && d.Position==91) && drivers.Skip(1).All(d=>d.Aligned==1),
+                "all guests confirm absolute final positions on the same completed simulation tick");
+            Check(sessions[1].Submit(attack),"attack against confirmed enemy");
+            Wait(()=>drivers[1].Seen==2,poll);
+            Check(stoppedAt>730 && drivers[0].LocalSteps==stoppedAt && drivers[0].Strike &&
+                drivers.All(d=>d.EnemyHp==100),"attack receipt while paused cannot inflict damage");
+            Check(sessions[0].RequestTime(SessionTimeAction.Resume),"resume at next simulation boundary");
+            Wait(()=>drivers[1].Seen==2 && drivers.All(d=>d.EnemyHp==75),poll);
+            Check(drivers[0].Applied==players && drivers[0].Built==1 && drivers[0].LocalSteps>stoppedAt &&
+                drivers.Skip(1).All(d=>d.Applied==0 && d.LocalSteps==0),"host alone computes damage, all clients display result");
+            drivers[0].Dead=true;
+            Wait(()=>drivers.Skip(1).All(d=>d.Removals==1),poll);
+            Check(sessions[1].Submit(attack),"stale target after death");
+            Wait(()=>drivers[1].Rejected==rejected+4,poll);
+            Check(drivers.All(d=>!d.Enemy) && drivers[0].Applied==players,"reliable retirement prevents late attack");
+            Check(Enumerable.Range(0,64).All(i=>sessions[0].RequestTime(SessionTimeAction.Pause)) &&
+                !sessions[0].RequestTime(SessionTimeAction.Pause) && sessions[0].Running,"bounded controls do not overflow or disconnect");
+            drivers[0].Bound=false;
+            try{sessions[0].Boundary();throw new Exception("ownership loss ignored");}catch(InvalidOperationException){}
+            Check(!sessions[0].Running && drivers[0].Stopped==1 && drivers[0].TimeChanges==4,"lost world stops without another write");
+        }
+        finally
+        {
+            foreach(var s in sessions)if(s!=null)s.Dispose();
+            foreach(var r in rooms)if(r!=null)r.Dispose();
+            if(fault!=null)
+            {
+                for(int i=1;i<players;i++)
+                {
+                    var d=drivers[i];
+                    if(sessions[i]==null || d.Replica.Sequence==0)continue;
+                    if(d.WorldBinding.Root.Value==IntPtr.Zero)throw new Exception("binding lost before teardown");
+                    // Simulate a completed unload and the hooks re-entering their
+                    // boundary, even after an injected mid-flight hook failure.
+                    d.World.InputFiltered=d.World.ManagedHookReady=d.World.UnmanagedHookReady=true;
+                    d.World.Removed=d.World.SequenceNumber;
+                    d.World.IsCreated=false;
+                    d.Unloaded=true;
+                    if(!sessions[i].ReleaseAfterUnload((IntPtr)200))throw new Exception("failed unload "+fault);
+                }
+                if(Native.Pins!=0)throw new Exception("native pin leak on "+fault);
+            }
+        }
+        Check(drivers.All(d=>d.Stopped==1) && drivers.Skip(1).All(d=>!File.Exists(d.Received)) &&
+            NativeCapture.Open==0,"single cleanup and no leaked transfer");
+        Check(drivers.Skip(1).All(d=>d.TimeChanges==5),"still-bound guests freeze on exit");
+        string tag=null;
+        for(int i=0;i<players;i++)
+        {
+            Check(!sessions[i].ReleaseAfterUnload((IntPtr)200),"no early cleanup "+i);
+            if(i!=0)Check(drivers[i].WorldBinding.Root.Value!=IntPtr.Zero &&
+                drivers[i].World.UnloadSteps==1 && !drivers[i].World.State[2],
+                "advance isolated native unload before positive removal "+i);
+            drivers[i].Unloaded=true;
+            if(i!=0)drivers[i].World.Removed=drivers[i].World.SequenceNumber;
+            Check(sessions[i].ReleaseAfterUnload((IntPtr)200),"release only after native unload "+i);
+            Check(drivers[i].WorldBinding.Root.Value==IntPtr.Zero && Native.Pins==players-i-1,
+                "world released only after restoration "+i);
+            int n=0;
+            long elapsed=0;
+            var actions=new System.Collections.Generic.List<string>();
+            foreach(string line in File.ReadAllLines(sessions[i].TracePath))
+            using(var doc=JsonDocument.Parse(line))
+            {
+                var row=doc.RootElement;
+                if(row.GetProperty("line").GetInt32()!=++n || row.GetProperty("elapsedMs").GetInt64()<elapsed ||
+                    row.GetProperty("role").GetString()!=(i==0?"host":"guest") || line.Contains("127.0.0.1") ||
+                    line.Contains("peer") || line.Contains("world.json"))throw new Exception("unsafe or unordered trace");
+                elapsed=row.GetProperty("elapsedMs").GetInt64();
+                string action=row.GetProperty("action").GetString();
+                actions.Add(action);
+                if(action=="synchronized-paused")
+                {
+                    var key=row.GetProperty("epoch").GetUInt32()+"/"+row.GetProperty("pair").GetString();
+                    if(tag==null)tag=key;
+                    if(tag!=key || row.GetProperty("frozenTick").GetUInt64()!=730 ||
+                        row.GetProperty("slot").GetInt32()!=i)throw new Exception("trace correlation lost");
+                }
+                if(action=="closed" && row.GetProperty("data").GetProperty("healthDrops").GetInt64()<1)
+                    throw new Exception("missing battle counters");
+            }
+            Check(actions.First()=="opening" && actions.Last()=="closed" && actions.Contains("paused") &&
+                actions.Contains("resumed") && actions.Contains("retire") && actions.Contains("health-drop") &&
+                actions.Contains("synchronized-paused") && actions.Contains("pause-aligned") && actions.Contains(i==0?"commit":"result") &&
+                actions.Contains(i==0?"all-ready":"replica-started"),"correlated, ordered phase and combat trace for slot "+i);
+            Check(actions.Count(a=>a=="world-directory")==1 && actions.Count(a=>a=="map-rebuilt")==(i==0?0:1) &&
+                (i==0 || actions.IndexOf("map-rebuilt")<actions.IndexOf("native-load")),"verified map before load "+i);
+            Check(actions.Count(a=>a=="frozen-units-verified")==2 &&
+                actions.IndexOf("frozen-units-verified")<actions.IndexOf("hello-sent") &&
+                actions.LastIndexOf("frozen-units-verified")<actions.IndexOf(i==0?"all-ready":"ready-sent"),
+                "poses and health verified before each confirmation "+i);
+            if(i!=0)Check(actions.Count(a=>a=="loader-enter")==1 && actions.Contains("loader-finished") &&
+                actions.Contains("apply-baseline") && actions.Contains("deferred-start"),"single traced loader for slot "+i);
+        }
+    }
+    static void Invalid(Action action,string label)
+    {
+        try{action();throw new Exception("accepted "+label);}catch(InvalidDataException){Check(true,label);}
+    }
+    static void UnitFailures()
+    {
+        var units=new[]{new NativeSaveFacts.Entity(42,"units",17,false,1)};
+        var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],units);
+        var driver=new Driver(true);
+        Func<bool,BattleUnits> create=host=>new BattleUnits(host,21,facts,driver,()=>{},()=>driver.Pointer);
+        driver.Friendly=0;
+        Invalid(()=>create(true),"missing baseline binding");
+        driver.Friendly=9;
+        var hostUnits=create(true);
+        var replica=create(false);
+        foreach(var op in new[]{Operation.Pickup,Operation.HealTarget,Operation.Disband,Operation.Trade,
+            Operation.SetMarketRepeat,Operation.UseSkill,Operation.SetAutoCast,Operation.Defend,
+            Operation.DefendPriority,Operation.GlobalSpell,Operation.Sandbox,Operation.Build,(Operation)255})
+        {
+            var order=new CommandEnvelope{Operation=op,Targets=new ulong[]{42}};
+            Check(!hostUnits.ValidTargets(order) && hostUnits.Commit(order,1).Code==ResultCode.UnsupportedState,
+                "direct unit dispatch denies unbound operation "+op);
+        }
+        foreach(var op in new[]{Operation.EnterTower,Operation.LeaveTower,Operation.LeaveTowerMove,Operation.SwapTowerSlots})
+            Check(hostUnits.Commit(new CommandEnvelope{Operation=op,Targets=new ulong[]{42}},1).Code==
+                ResultCode.UnsupportedState,"tower order requires town validation "+op);
+        driver.ChangedSide=true;
+        Check(!hostUnits.ValidTargets(new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{42}}),
+            "an unchanged token cannot authorize a converted enemy");
+        driver.ChangedSide=false;
+        Check(!replica.Admits(new StateRecord{Id=71,Version=99}) &&
+            !replica.Admits(new StateRecord{Id=42,Version=1}) && replica.Admits(new StateRecord{Id=42,Version=2}),
+            "states cannot predate spawn, revive unknown IDs or reuse the birth revision");
+        driver.Friendly++;
+        try{hostUnits.UnitGeneration(42);throw new Exception("recycled unit");}
+        catch(InvalidOperationException){Check(true,"token pinned before first motion");}
+        var ack=new Packet{Kind=MessageKind.SpawnAck,Epoch=21,Id=71};
+        var deletion=new Packet{Kind=MessageKind.Delete,Epoch=21,Id=71,Version=ulong.MaxValue};
+        Invalid(()=>hostUnits.Receive(Channel.World,deletion),"guest cannot retire a unit");
+        Invalid(()=>hostUnits.Receive(Channel.World,new Packet{Kind=MessageKind.Spawn,Epoch=21}),"guest cannot spawn");
+        Invalid(()=>replica.Receive(Channel.Control,ack),"guest rejects receipt");
+        Invalid(()=>replica.Receive(Channel.State,deletion),"unreliable death");
+        deletion.Epoch=20;
+        Invalid(()=>replica.Receive(Channel.World,deletion),"wrong epoch death");
+        hostUnits.Receive(Channel.Control,ack);
+        Invalid(()=>hostUnits.Boundary(null,0),"ack with no pending birth");
+        foreach(string fault in new[]{"id","prefab","visibility","version","crew"})
+        {
+            var spawn=new SpawnRecord{ObjectId=19,State=new StateRecord{Id=71,Health=50,Version=1,Flags=4,RotationW=1}};
+            if(fault=="id")spawn.State.Id=42;
+            if(fault=="prefab")spawn.ObjectId=22;
+            if(fault=="visibility")spawn.State.Flags=0;
+            if(fault=="version")spawn.State.Version=2;
+            if(fault=="crew")spawn.CrewCount=1;
+            var receiver=create(false);
+            receiver.Receive(Channel.World,new Packet{Kind=MessageKind.Spawn,Epoch=21,Spawn=spawn});
+            Invalid(()=>receiver.Boundary(null,0),"refused before visual creation "+fault);
+        }
+    }
+    static void PauseFailures()
+    {
+        var stamp=new PauseFrame.Stamp{Clock=3,Tick=922,Revision=8,Count=9,Births=8};
+        var rows=Enumerable.Range(1,9).Select(i=>new StateRecord{Id=(ulong)i,Version=8,
+            SpeedLimited=true,RotationW=1,Health=100}).ToArray();
+        var page=PauseFrame.Encode(31,stamp,rows,0);
+        var tail=PauseFrame.Encode(31,stamp,rows,8);
+        var receipt=PauseFrame.Encode(31,stamp,null,rows.Length);
+        using(var trace=new SessionTrace(null,false,new LobbySelection{Epoch=31}))
+        {
+            Func<PauseFrame> guest=()=>new PauseFrame(false,31,1,trace,()=>{},null,null,null);
+            var receiver=guest();
+            receiver.Receive(Channel.Control,0,page);
+            receiver.Receive(Channel.Control,0,tail);
+            receiver.Pause(3,0,1);
+            Check(receiver.Pending && page.Length<=1000 && tail.Length<page.Length && PauseFrame.IsFrame(page),
+                "bounded multi-page snapshot can arrive before queued clock dispatch");
+            Invalid(()=>receiver.Receive(Channel.Control,0,tail),"duplicate pause tail");
+            Invalid(()=>guest().Receive(Channel.Control,0,tail),"pause offset gap");
+            Invalid(()=>guest().Receive(Channel.World,0,page),"pause cannot switch channels");
+            Invalid(()=>guest().Receive(Channel.Control,1,page),"non-host pause page");
+            Invalid(()=>guest().Receive(Channel.Control,0,receipt),"guest cannot receive pause receipts");
+            Invalid(()=>guest().Receive(Channel.Control,0,page.Take(49).ToArray()),"short pause envelope");
+            Invalid(()=>guest().Receive(Channel.Control,0,PauseFrame.Encode(32,stamp,rows,0)),"foreign pause epoch");
+            var bad=stamp;
+            bad.Count=100001;
+            Invalid(()=>guest().Receive(Channel.Control,0,PauseFrame.Encode(31,bad,rows,0)),"pause roster budget");
+            bad=stamp;bad.Revision++;
+            Invalid(()=>guest().Receive(Channel.Control,0,PauseFrame.Encode(31,bad,rows,0)),"wrong frozen revision");
+            var partial=guest();
+            partial.Receive(Channel.Control,0,page);
+            bad=stamp;bad.Tick++;
+            Invalid(()=>partial.Receive(Channel.Control,0,PauseFrame.Encode(31,bad,rows,8)),"mixed pause ticks");
+            var host=new PauseFrame(true,31,6,trace,()=>{},null,null,null);
+            host.Pause(3,922,2);
+            Invalid(()=>host.Receive(Channel.Control,1,receipt),"receipt before publication");
+            Invalid(()=>host.Receive(Channel.Control,3,receipt),"unsealed pause acknowledgement");
+            try{host.Boundary(null,new SessionTimeState{Version=3,Speed=0,LastSpeed=1},63);
+                throw new Exception("missing pause timeout");}
+            catch(TimeoutException){Check(host.Pending,"timeout never acts as acknowledgement");}
+        }
+    }
+    static void NativeOrders()
+    {
+        var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],new[]{
+            new NativeSaveFacts.Entity(42,"units",17,false,1),new NativeSaveFacts.Entity(71,"units",19,true,1)});
+        var attack=new CommandEnvelope{Targets=new ulong[]{42},Target=71,Operation=Operation.AttackTarget};
+        foreach(string fault in new[]{"hidden","removed","dead","late-fog","full","reused","wrong-type","invalid-hp","ok"})
+        {
+            var d=Native.Active=new Driver(true){ Enemy=true, Hidden=fault=="hidden", Missing=fault=="removed",
+                HideAfterPrepare=fault=="late-fog", Full=fault=="full", BadRaw=fault=="reused", BadBox=fault=="wrong-type",
+                EnemyHp=fault=="dead"?0:fault=="invalid-hp"?float.NaN:100 };
+            var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer);
+            if(fault=="reused" || fault=="wrong-type")
+            {
+                try{roster.Commit(attack,1);throw new Exception("unsafe typed binding");}
+                catch(InvalidOperationException){Check(true,"wrong attack entity or component "+fault);}
+            }
+            else if(fault=="invalid-hp")Invalid(()=>roster.Commit(attack,1),"non-finite target health");
+            else
+            {
+                var result=roster.Commit(attack,1);
+                Check(result.Code==(fault=="ok"?ResultCode.Committed:fault=="full"?ResultCode.QueueFull:ResultCode.InvalidTarget),
+                    "host attack decision "+fault);
+            }
+            Check(Native.Pins==0 && d.Applied==(fault=="ok"?1:0) && d.Strike==(fault=="ok") &&
+                d.Built==((fault=="ok" || fault=="late-fog")?1:0),"no premature queue write or pin leak "+fault);
+        }
+        foreach(string fault in new[]{"point","range","append","ok"})
+        {
+            var d=Native.Active=new Driver(true){TownTest=true,Enemy=true,SiegeReady=true,
+                BadPoint=fault=="point",LostSiege=fault=="range"};
+            var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer);
+            var ground=new CommandEnvelope{Operation=Operation.AttackPoint,Targets=new ulong[]{42},
+                X=-13.5f,Z=6,Append=fault=="append"};
+            if(fault=="point")
+            {
+                try{roster.Commit(ground,1);throw new Exception("changed attack point");}
+                catch(InvalidOperationException e){Check(e.Message=="Native point readback mismatch","native point exact readback");}
+            }
+            else Check(roster.Commit(ground,1).Code==(fault=="range"?ResultCode.InvalidTarget:
+                fault=="append"?ResultCode.UnsupportedState:ResultCode.Committed),"siege point "+fault);
+            Check(d.GroundCopies==(fault=="append"?0:1) && d.GroundOrders==(fault=="ok"?1:0) &&
+                Native.Pins==0,"no wrong target or native pin leak "+fault);
+        }
+        var guest=Native.Active=new Driver(false){ Enemy=true };
+        var replica=new BattleUnits(false,21,facts,guest,()=>{},()=>guest.Pointer);
+        try{replica.Commit(attack,1);throw new Exception("guest attack committed");}
+        catch(InvalidOperationException){Check(guest.Built==0 && guest.Applied==0,"guest never invokes attack factory");}
+    }
+    static void TraceSafety()
+    {
+        string dir=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Guid.NewGuid().ToString("N"))).FullName;
+        var selected=new LobbySelection { Map=12, Epoch=1,Revision=2 };
+        var trace=new SessionTrace(dir,true,selected);
+        using(trace)
+        {
+            Check(Enumerable.Range(0,5000).Count(i=>trace.Sample())==12 && trace.Sample(1) && trace.Sample(2),
+                "separate sampling budgets cap command bursts");
+            for(int i=0;i<3000;++i)trace.Event("sample",new { i });
+            trace.Stage="load-replica";
+            trace.Failure(new IOException("secret123 127.0.0.1 "+dir,new Exception("secret-inner")));
+            trace.Summary(null,true);
+        }
+        var content=File.ReadAllText(trace.FileName);
+        Check(new FileInfo(trace.FileName).Length<=512*1024 && content.Contains("failure") && content.Contains("closed") &&
+            content.Contains("load-replica") && content.Contains("IOException") && !content.Contains("127.0.0.1") &&
+            !content.Contains("secret") && !content.Contains(dir),"trace reserves failure context and excludes exception text");
+        using(var offline=new SessionTrace(trace.FileName,false,selected))
+        {
+            offline.Mark("unavailable");
+            Check(!offline.Sample(),"unavailable trace storage is non-fatal");
+        }
+    }
+
+    static void Main()
+    {
+        Console.WriteLine("Runtime "+Environment.Version);
+        UnitFailures();
+        TownFailures();
+        NativeOrders();
+        PauseFailures();
+        TraceSafety();
+        foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
+            "host-drift","host-lost","guest-lost","guest-identity","host-attach"})
+            Run(2,"schedule-"+fault);
+        var times=new double[]{0,20,20,0,20,20};
+        CoopSession.CheckLiveness(31,times,54);
+        try { CoopSession.CheckLiveness(31,times,62);throw new Exception("Missing heartbeat ignored"); }
+        catch(TimeoutException){Check(true,"one lost guest cannot be kept alive by other players");}
+        foreach(string fault in new[]{"host-start","capture","contract","zero","input","generation","raw","swap","guard","guest","pause",
+            "manager","drain","explored","terrain","unit-pair","unit-health","unit-position","mutate-visual","host-drift",
+            "schema","decoder","partial","drop","root","loader","baseline","cross-step"})Run(2,fault);
+        Run(3,"waiting"); Run(2,"advance"); Run(2,"double"); Run(2,"start"); Run(2,"late");
+        Run(3,"slow-pause"); Run(2,"omit"); Run(2,"pause-step"); Run(2,"tick-write");
+        Run(3,"town"); Run(2,"settlement"); Run(3,"production");
+        Run(2,null); Run(6,null);
+        Console.WriteLine("Checks passed "+checks);
+    }
+}

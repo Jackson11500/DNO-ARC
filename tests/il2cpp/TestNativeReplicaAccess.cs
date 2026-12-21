@@ -1,0 +1,433 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using P = System.IntPtr;
+using N = DnoCoop.Il2Cpp.Native;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Local boxed values for the production binding, inventory and adapter.
+    // Managed list order 1,2,3 differs from the full inventory 2,1,4,3.
+    internal static unsafe partial class Native
+    {
+        const string W = "Unity.Entities.World", U = "Unity.Entities.WorldUnmanaged";
+        const string B = "Unity.Entities.ComponentSystemBase", H = "Unity.Entities.SystemHandle";
+        const string A = "Unity.Collections.AllocatorManager/AllocatorHandle";
+        const string List = W + "/NoAllocReadOnlyCollection`1<" + B + ">";
+        const string Array = "Unity.Collections.NativeArray`1<" + H + ">";
+        static readonly List<string> names = new List<string>();
+        static readonly HashSet<string> declarations = new HashSet<string>();
+        internal static int Live, Jobs, Writes, Released, Reads, Version;
+        internal static bool Game, Editor;
+        internal static string Fault;
+        internal static bool[] Enabled;
+        internal const ulong High = 1UL << 40;
+        internal static readonly string[] Types = { "", "Systems.CameraControllerSystem",
+            "Systems.DeadProcessorSystem", "Systems.FoodProductionSystem", "Systems.EnemySimulation" };
+        internal static void Reset()
+        {
+            if (Live != 0) throw new Exception("Leaked roots");
+            Jobs = Writes = Released = Reads = 0;
+            Version = 23;
+            Game = true;
+            Editor = false;
+            Enabled = new[] { false, true, true, false, true };
+            Fault = "";
+        }
+        internal sealed class Ref : IDisposable
+        {
+            internal P Value;
+            internal Ref(P value)
+            {
+                if (value == P.Zero) throw new InvalidOperationException("missing reference");
+                Value = value;
+                Live++;
+            }
+            public void Dispose() { if (Value != P.Zero) { Value = P.Zero; Live--; } }
+        }
+        internal static P Class(string name)
+        {
+            if (!names.Contains(name)) names.Add(name);
+            return (P)(100 + names.IndexOf(name));
+        }
+        internal static string Text(P value) { return names[(int)value - 100]; }
+        internal static P ExactMethod(P type, string name, bool isStatic, string result, params string[] args)
+        {
+            string owner = Text(type);
+            if (owner == List || owner == Array)
+            {
+                if (name == "get_Item")
+                {
+                    if (result != (owner == List ? B : H)) throw new Exception("bad closed item type");
+                    result = "#T";
+                }
+                owner = owner.Split('<')[0];
+            }
+            declarations.Add(owner + "\t" + (isStatic ? "static method" : "method") + "\t" + name + "\t" +
+                args.Length + "\t" + result + "\t" + String.Join(", ",args));
+            if (Fault == "no-setter" && name == "set_Enabled") throw new InvalidOperationException();
+            return Class(owner + ":" + name);
+        }
+        internal static string FieldShape(string type, string field)
+        {
+            declarations.Add(type + "\tfield\t" + field + "\t\tSystem.Boolean\t");
+            return "System.Boolean";
+        }
+        internal static void Members(string path)
+        {
+            var missing = new HashSet<string>(declarations);
+            foreach (var line in File.ReadLines(path))
+            {
+                var p = line.Split('\t');
+                if (p.Length != 7) continue;
+                if (p[3] == "get_Item" && p[5].StartsWith("#")) p[5] = "#T";
+                var args = p[6].Split(new[] { ", " },StringSplitOptions.RemoveEmptyEntries);
+                missing.Remove(String.Join("\t",p.Skip(1).Take(5)) + "\t" +
+                    String.Join(", ",args.Select(a => a.Split(' ')[0])));
+            }
+            if (missing.Count > 0) throw new Exception("Missing static ABI: " + String.Join("\n",missing));
+            Console.WriteLine("PASS offline metadata " + declarations.Count + " declarations");
+        }
+        internal static P ReturnClass(P method) { return Class(Text(method) == W + ":get_Systems" ? List : Array); }
+        internal static P ParameterClass(P method, uint i) { return Class(A); }
+        internal static void ValueClass(P type) { }
+        internal static P ExactObject(P obj, P type)
+        {
+            int n = (int)obj;
+            string expected = n == 2 ? U : n == 3 ? List : n == 4 ? A : n == 5 ? "Unity.Entities.EntityManager" :
+                n == 7 || n == 8 ? Array : n >= 21 && n <= 24 ? H : null;
+            if (Text(type) != expected) throw new InvalidOperationException("wrong boxed type");
+            return obj;
+        }
+        internal static P Unbox(P value) { return value; }
+        internal static bool Alive(P value) { return value == (P)6; }
+        internal static int Int(P value) { return (int)value; }
+        internal static ulong ReadUInt64(P value) { return (ulong)(long)value; }
+        internal static bool Bool(P value) { return value != P.Zero; }
+        static P Flag(bool ok) { return ok ? (P)1 : P.Zero; }
+        internal static P Static(string type, string name)
+        {
+            if (name == "get_DefaultGameObjectInjectionWorld") return (P)(Fault == "world" ? 9 : 1);
+            if (name == "CurrentThreadIsMainThread") return Flag(Fault != "thread");
+            if (name == "get_Instance") return (P)6;
+            throw new Exception(name);
+        }
+        internal static P StaticField(string type, string name)
+        {
+            if (name != "Temp") throw new Exception(name);
+            return (P)4;
+        }
+        internal static P Field(P obj, string name)
+        {
+            if (obj != (P)6 || (name != "inGame" && name != "inMapEditor")) throw new Exception(name);
+            return Flag(name == "inGame" ? Game : Editor);
+        }
+        internal static P Call(P obj, string name, params P[] args)
+        {
+            int i = (int)obj;
+            switch (name)
+            {
+                case "get_IsCreated": return Flag(Fault != "disposed");
+                case "get_SequenceNumber": return Flag(Fault == "sequence");
+                case "get_Version": return (P)Version;
+                case "get_Unmanaged": return (P)2;
+                case "get_Systems": return (P)3;
+                case "get_EntityManager": return (P)5;
+                case "get_World": return (P)(Fault == "owner" ? 9 : 1);
+                case "get_SystemHandle": return (P)(Fault == "handle" && i == 12 ? 23 : i + 10);
+                case "GetType": return (P)(Fault == "type" && i == 12 ? 33 : i + 20);
+                case "get_Assembly": return (P)41;
+                case "get_FullName":
+                    if (i == 41) return Class(Fault == "assembly" ? "Other" : "DNO.Main, Version=1");
+                    return Class(Fault == "name" ? "Unknown" : Types[i-30]);
+            }
+            throw new Exception("unexpected method " + name);
+        }
+        internal static P ValueCall(P obj, string name, params P[] args)
+        {
+            int n = (int)obj;
+            switch (name)
+            {
+                case "get_World": return (P)(Fault == "manager" ? 9 : 1);
+                case "CompleteAllTrackedJobs":
+                    if (n != 5) throw new Exception("wrong manager");
+                    Jobs++;
+                    if (Fault == "jobs-world") Fault = "world";
+                    if (Fault == "jobs-manager") Fault = "manager";
+                    if (Fault == "jobs-version") Version++;
+                    return P.Zero;
+                case "get_IsCreated": return Flag(Fault != "uw-disposed");
+                case "get_SequenceNumber": return Flag(Fault == "uw-sequence");
+                case "get_Version": return (P)(Fault == "uw-version" ? Version+1 : Version);
+                case "get_Count": return (P)(Fault == "count" ? 2 : 3);
+                case "get_Item":
+                    int i = *(int*)args[0];
+                    if (n == 3) return (P)(i + 11);
+                    if (n == 7) return (P)24;
+                    return (P)(new[] { 22,21,24,Fault == "alias" ? 22 : 23 })[i];
+                case "IsSystemValid": return Flag(Fault != "invalid");
+                case "ToUlong": return (P)((long)(Fault == "truncated" ? 0UL : High) + n);
+                case "GetTypeOfSystem": return (P)((int)args[0]+10);
+                case "GetAllUnmanagedSystems": return (P)7;
+                case "GetAllSystems": return (P)8;
+                case "get_Length": return (P)(n == 7 ? 1 : Fault == "missing" ? 3 : 4);
+                case "Dispose": Released++; return P.Zero;
+            }
+            throw new Exception(name);
+        }
+        static P ObjectClass(P obj) { return Class(Fault == "bad-base" ? "Other" : B); }
+        static byte il2cpp_class_is_assignable_from(P wanted, P actual) { return (byte)(wanted == actual ? 1 : 0); }
+        static P il2cpp_runtime_invoke(P method, P obj, P* args, out P error)
+        {
+            error = P.Zero;
+            int i = (int)obj - 10;
+            switch (Text(method))
+            {
+                case B + ":get_World": return Call(obj,"get_World");
+                case B + ":get_SystemHandle": return Call(obj,"get_SystemHandle");
+                case B + ":get_Enabled":
+                    Reads++;
+                    if (Fault == "read-world") Fault = "world";
+                    if (Fault == "read-handle") Fault = "handle";
+                    return Flag(Enabled[i]);
+                case B + ":set_Enabled":
+                    byte value = *(byte*)args[0];
+                    if (value > 1) throw new Exception("non-Boolean flag");
+                    Writes++;
+                    if (Fault != "ignored") Enabled[i] = value == 1;
+                    if (Fault == "setter") { Fault = ""; error = (P)1; }
+                    if (Fault == "write-world") Fault = "world";
+                    return P.Zero;
+            }
+            throw new Exception(Text(method));
+        }
+    }
+
+    internal sealed class Fixture : IReplicaAccessFence, IUnmanagedReplicaAccess, IDisposable
+    {
+        public NativeWorldBinding Binding { get; set; }
+        public bool IsReplica { get; set; }
+        public bool InputFiltered { get; set; }
+        public bool ManagedHookReady { get; set; }
+        public bool HookReady { get; set; }
+        public ulong BoundaryId { get; set; }
+        internal ulong Confirmed;
+        internal int NativeWrites, Resolutions;
+        internal IReplicaWorld Access;
+        internal ReplicaGuard Guard;
+        public bool Unloaded(ulong generation) { return Confirmed == generation; }
+        internal Fixture()
+        {
+            N.Reset();
+            Binding = new NativeWorldBinding();
+            IsReplica = InputFiltered = ManagedHookReady = HookReady = true;
+            BoundaryId = 1;
+            Access = new NativeReplicaAccess(Binding,this,this);
+            Guard = new ReplicaGuard(Access);
+        }
+        void Match(ReplicaSystem system, int version, ulong boundary)
+        {
+            if (system.Managed || system.World != Binding.Generation || system.Handle != N.High + 24 ||
+                version != N.Version || boundary != BoundaryId || !HookReady) throw new Exception("unmanaged identity");
+        }
+        public N.Ref Resolve(ReplicaSystem system, int version, ulong boundary)
+        {
+            Match(system,version,boundary);
+            if (N.Fault == "bad-resolve") return new N.Ref((P)21);
+            ++Resolutions;
+            return ((NativeReplicaAccess)Access).ResolveHandle(system,version,boundary);
+        }
+        public bool ReadEnabled(ReplicaSystem system, N.Ref handle, int version, ulong boundary)
+        {
+            Match(system,version,boundary);
+            if (handle.Value != (P)24) throw new Exception("wrong native handle");
+            if (N.Fault == "late-read" && N.Writes > 0) { N.Fault = ""; throw new InvalidOperationException(); }
+            return N.Enabled[4];
+        }
+        public void WriteEnabled(ReplicaSystem system, N.Ref handle, int version, ulong boundary, bool enabled)
+        {
+            Match(system,version,boundary);
+            if (handle.Value != (P)24) throw new Exception("wrong native handle");
+            NativeWrites++;
+            N.Enabled[4] = enabled;
+            if (N.Fault == "native-setter") { N.Fault = ""; throw new InvalidOperationException(); }
+        }
+        public void Dispose()
+        {
+            Binding.Dispose();
+            if (N.Live != 0) throw new Exception("Leaked handles");
+        }
+    }
+
+    internal static class TestNativeReplicaAccess
+    {
+        static int checks;
+        static void Check(bool ok, string message)
+        {
+            if (!ok) throw new Exception(message);
+            checks++;
+        }
+        static void Reject(Action operation, string message)
+        {
+            try { operation(); }
+            catch (InvalidOperationException) { Check(N.Live == 1,"leak after " + message); return; }
+            throw new Exception("Accepted " + message);
+        }
+        static void Timeline()
+        {
+            using (var f = new Fixture())
+            {
+                var w = f.Access;
+                Check(f.Binding.RawSequence == 0 && w.SequenceNumber > 0,"zero Unity sequence");
+                Reject(() => w.Snapshot(),"inventory before job barrier");
+                f.Guard.Arm();
+                var rows = w.Snapshot();
+                Check(w.ManagedCount == 3 && w.UnmanagedCount == 1 && rows.Length == 4 &&
+                    rows[0].Handle == N.High + 22 && !rows[2].Managed,"mixed complete inventory");
+                Check(f.Guard.Armed && f.Guard.DisabledCount == 3 && N.Enabled[1] && !N.Enabled[2] &&
+                    !N.Enabled[3] && !N.Enabled[4] && N.Writes == 1 && f.NativeWrites == 1,"selective suppression");
+                Check(f.Guard.AllowUpdate(rows[1]) && !f.Guard.AllowUpdate(rows[0]) &&
+                    !f.Guard.AllowUpdate(rows[2]),"dispatch requires allowlist");
+                Reject(() => w.WriteEnabled(rows[0],true),"undo a successful suppression in the same pass");
+                rows[1] = rows[0];
+                Check(w.Snapshot()[1].Handle == N.High + 21,"snapshot copy");
+                f.BoundaryId++;
+                Reject(() => w.ReadEnabled(rows[0]),"stale boundary");
+                N.Enabled[2] = N.Enabled[3] = true;
+                f.Guard.Enforce();
+                Check(!N.Enabled[2] && !N.Enabled[3] && N.Writes == 3,"native reactivation blocked");
+                f.BoundaryId++;
+                N.Version++;
+                Check(!f.Guard.AllowUpdate(Wanted(f,21)),"version drift denies dispatch");
+                f.Guard.Enforce();
+                Reject(() => w.WriteEnabled(rows[0],true),"unsolicited enable");
+                N.Game = false;
+                f.BoundaryId++;
+                f.Confirmed = w.SequenceNumber + 1;
+                Reject(w.CompleteAllTrackedJobs,"foreign unload confirmation");
+                f.Confirmed = w.SequenceNumber;
+                f.Guard.Restore();
+                Check(!f.Guard.Armed && N.Enabled[1] && N.Enabled[2] && !N.Enabled[3] && N.Enabled[4],
+                    "restore only original enabled states after confirmed unload");
+                Check(N.Jobs == 4 && f.Resolutions > 0 && N.Released == 8 + 2 * f.Resolutions && N.Live == 1,"complete barriers and release native arrays");
+                Reject(() => w.WriteEnabled(rows[3],true),"enable originally disabled system");
+                Reject(() => w.WriteEnabled(rows[0],false),"new menu mutation");
+            }
+        }
+        static ReplicaSystem Wanted(Fixture f, int id)
+        {
+            return new ReplicaSystem(f.Binding.Generation,N.High+(ulong)id,id != 24,"DNO.Main",N.Types[id-20]);
+        }
+        static void Isolation()
+        {
+            using (var f = new Fixture())
+            {
+                var w = f.Access;
+                Reject(() => new NativeReplicaAccess(f.Binding,f,null),"no unmanaged interceptor");
+                N.Fault = "no-setter";
+                Reject(() => new NativeReplicaAccess(f.Binding,f,f),"missing managed setter");
+                N.Fault = "";
+                f.IsReplica = false; Reject(w.CompleteAllTrackedJobs,"host"); f.IsReplica = true;
+                f.HookReady = false; Reject(w.CompleteAllTrackedJobs,"missing unmanaged hook"); f.HookReady = true;
+                f.ManagedHookReady = false; Reject(w.CompleteAllTrackedJobs,"missing managed hook"); f.ManagedHookReady = true;
+                f.InputFiltered = false; Reject(w.CompleteAllTrackedJobs,"input unfiltered"); f.InputFiltered = true;
+                f.BoundaryId = 0; Reject(w.CompleteAllTrackedJobs,"no boundary"); f.BoundaryId = 7;
+                N.Game = false; Reject(w.CompleteAllTrackedJobs,"menu");
+                f.Confirmed = w.SequenceNumber; Reject(w.CompleteAllTrackedJobs,"unload before isolation");
+                f.Confirmed = 0; N.Game = true;
+                N.Editor = true; Reject(w.CompleteAllTrackedJobs,"editor"); N.Editor = false;
+                bool blocked = false;
+                var thread = new Thread(() => {
+                    try { w.CompleteAllTrackedJobs(); }
+                    catch (InvalidOperationException) { blocked = true; }
+                });
+                thread.Start(); thread.Join();
+                Check(blocked && N.Jobs == 0 && N.Writes == 0,"no jobs outside approved boundary");
+                w.CompleteAllTrackedJobs();
+                var s = Wanted(f,22);
+                Reject(() => w.WriteEnabled(new ReplicaSystem(s.World+1,s.Handle,true,s.Assembly,s.FullName),false),"foreign generation");
+                Reject(() => w.WriteEnabled(new ReplicaSystem(s.World,s.Handle,false,s.Assembly,s.FullName),false),"wrong system kind");
+                Reject(() => w.ReadEnabled(new ReplicaSystem(s.World,s.Handle,true,"Other",s.FullName)),"foreign assembly");
+                Reject(() => w.ReadEnabled(new ReplicaSystem(s.World,s.Handle,true,s.Assembly,"Other")),"foreign class");
+                Reject(() => w.ReadEnabled(new ReplicaSystem(s.World,22,true,s.Assembly,s.FullName)),"truncated handle");
+                Reject(() => w.WriteEnabled(Wanted(f,21),false),"allowlisted system");
+                Reject(() => w.WriteEnabled(Wanted(f,23),true),"enable disabled system");
+                f.InputFiltered = false;
+                Reject(() => w.WriteEnabled(s,false),"lost input filtering");
+                f.InputFiltered = true;
+                N.Game = false;
+                Reject(() => w.WriteEnabled(s,false),"back in menu");
+                N.Game = true;
+                f.BoundaryId--;
+                Reject(w.CompleteAllTrackedJobs,"replayed boundary");
+                Check(N.Writes == 0 && f.NativeWrites == 0,"no unexpected writes");
+            }
+        }
+        static void Failures()
+        {
+            foreach (var fault in new[] { "jobs-world", "jobs-manager", "jobs-version", "manager", "missing", "alias" })
+            using (var f = new Fixture())
+            {
+                N.Fault = fault;
+                Reject(f.Guard.Arm,fault);
+                Check(!f.Guard.Armed && f.Guard.Faulted && N.Writes == 0 && f.NativeWrites == 0,fault);
+            }
+            foreach (var fault in new[] { "world", "sequence", "thread", "disposed", "owner", "handle", "type",
+                "assembly", "name", "uw-disposed", "uw-sequence", "uw-version", "count", "invalid", "truncated",
+                "bad-base", "read-world", "read-handle", "bad-resolve" })
+            using (var f = new Fixture())
+            {
+                f.Access.CompleteAllTrackedJobs();
+                N.Fault = fault;
+                Reject(() => f.Access.WriteEnabled(Wanted(f,fault == "bad-resolve" ? 24 : 22),false),fault);
+                Check(N.Writes == 0 && f.NativeWrites == 0,"mutation after " + fault);
+            }
+            foreach (var fault in new[] { "ignored", "setter", "native-setter", "late-read" })
+            using (var f = new Fixture())
+            {
+                N.Fault = fault;
+                Reject(f.Guard.Arm,fault);
+                Check(f.Guard.Faulted && !f.Guard.Armed && N.Enabled[2] && !N.Enabled[3] && N.Enabled[4],
+                    "guard rollback after " + fault);
+            }
+            using (var f = new Fixture())
+            {
+                f.Guard.Arm();
+                N.Game = false;
+                f.Confirmed = f.Binding.Generation;
+                f.BoundaryId++;
+                N.Fault = "native-setter";
+                Reject(f.Guard.Restore,"interrupted restoration");
+                Check(!N.Enabled[2] && !N.Enabled[4] && !f.Guard.Armed,"restore failure returns to isolated state");
+                f.BoundaryId++;
+                f.Guard.Restore();
+                Check(N.Enabled[2] && !N.Enabled[3] && N.Enabled[4],"confirmed restore retry");
+            }
+            using (var f = new Fixture())
+            {
+                N.Fault = "write-world";
+                bool failed = false;
+                try { f.Guard.Arm(); }
+                catch (AggregateException) { failed = true; }
+                Check(failed && f.Guard.Faulted && !f.Guard.Armed && N.Writes == 1 && !N.Enabled[2],
+                    "no rollback into replacement world");
+            }
+        }
+        static int Main(string[] args)
+        {
+            Console.WriteLine("Runtime " + Environment.Version);
+            try
+            {
+                Timeline();
+                Isolation();
+                Failures();
+                if (args.Length != 0) N.Members(args[0]);
+                Console.WriteLine("Checks passed " + checks);
+                return 0;
+            }
+            catch (Exception ex) { Console.WriteLine(ex); return 1; }
+        }
+    }
+}

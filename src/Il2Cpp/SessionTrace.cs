@@ -1,0 +1,218 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using DnoCoop.Core;
+
+namespace DnoCoop.Il2Cpp
+{
+    // No free-form payloads, player names, endpoint strings, exception text,
+    // native addresses or paths. Each session owns one new bounded file.
+    internal sealed class SessionTrace : IDisposable
+    {
+        const int MaxBytes=512*1024, Reserve=8192;
+        readonly Stopwatch watch=Stopwatch.StartNew();
+        readonly bool host;
+        readonly uint epoch, revision;
+        readonly int map, difficulty;
+        int lines, bytes, skipped;
+        readonly int[] samples=new int[6];
+        long nextWindow=10000, phaseStart;
+        FileStream stream;
+        string stage="open";
+        internal string Stage
+        {
+            get { return stage; }
+            set { if(stage!=value) { stage=value; phaseStart=watch.ElapsedMilliseconds; } }
+        }
+        internal int Slot=-1;
+        internal ulong? FrozenTick, World;
+        internal ulong? PauseTick;
+        internal ulong Steps;
+        internal string Pair;
+        internal long Commands, Rejected, Results, StatePackets, StateRecords;
+        internal long TownBatches,TownRecords;
+        internal long FogRegions,SkippedFog;
+        internal string FileName { get; private set; }
+
+        internal SessionTrace(string root,bool host,LobbySelection selection)
+        {
+            this.host=host;
+            epoch=selection.Epoch;
+            revision=selection.Revision;
+            map=selection.Map;
+            difficulty=selection.Difficulty;
+            if(host) Slot=0;
+            try
+            {
+                if(!Path.IsPathFullyQualified(root)) return;
+                string dir=Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
+                if(dir==Path.GetPathRoot(dir) || !Directory.Exists(dir) || Linked(dir)) return;
+                foreach(string part in new[]{"artifacts","il2cpp","sessions"})
+                {
+                    dir=Path.Combine(dir,part);
+                    Directory.CreateDirectory(dir);
+                    if(Linked(dir)) return;
+                }
+                FileName=Path.Combine(dir,DateTime.UtcNow.ToString("yyyyMMdd-HHmmss",
+                    System.Globalization.CultureInfo.InvariantCulture)+"-"+(host?"host":"guest")+"-"+
+                    Guid.NewGuid().ToString("N")+".jsonl");
+                stream=new FileStream(FileName,FileMode.CreateNew,FileAccess.Write,FileShare.Read);
+                Mark("opening",new { map,difficulty });
+            }
+            catch { Dispose(); }
+        }
+
+        static bool Linked(string path)
+        {
+            return (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0;
+        }
+
+        internal void Mark(string name,object data=null)
+        {
+            Write(name,data,false);
+            phaseStart=watch.ElapsedMilliseconds;
+            Stage=name;
+        }
+
+        // Reserve independent budgets for clock and lifetime events. A burst
+        // of command fragments cannot obscure a pause or a reliable deletion.
+        internal bool Sample(int group=0)
+        {
+            if(stream==null) return false;
+            if(watch.ElapsedMilliseconds>=nextWindow)
+            {
+                nextWindow=watch.ElapsedMilliseconds+10000;
+                Array.Clear(samples,0,samples.Length);
+            }
+            if(samples[group]<12) { ++samples[group]; return true; }
+            ++skipped;
+            return false;
+        }
+
+        internal void Event(string name,object data)
+        {
+            Write(name,data,false);
+        }
+
+        internal void Failure(Exception error)
+        {
+            if(stream==null) return;
+            try
+            {
+                string reason;
+                switch(error.Message)
+                {
+                    case "World driver unavailable": reason="guard-lost";break;
+                    case "World changed while waiting for the party": reason="frozen-drift";break;
+                    case "Host revision changed after generation": reason="host-revision-drift";break;
+                    case "Invalid world or frozen tick": reason="wrong-frame";break;
+                    case "Lost world ownership": reason="world-or-step-changed";break;
+                    case "Capture contract unavailable": reason="capture-disabled";break;
+                    case "Replica fence lost": reason="replica-fence-lost";break;
+                    case "Replica access changed during handoff": reason="replica-access";break;
+                    case "Invalid native launch transition": reason="launch-transition";break;
+                    case "Native world replaced": reason="world-replaced";break;
+                    case "Foreign entity manager": reason="foreign-manager";break;
+                    case "Native launch schema changed": reason="schema-drift";break;
+                    case "Incomplete verified map construction": reason="incomplete-map";break;
+                    case "Missing or mistyped binary world reference": reason="map-link-type";break;
+                    case "Invalid binary world reference": reason="map-link";break;
+                    case "Frozen explored grid differs from world": reason="map-fog";break;
+                    case "Frozen unit differs from world": reason="map-unit-state";break;
+                    case "Invalid frozen unit roster": reason="map-unit-roster";break;
+                    case "Frozen unit position changed": reason="unit-position-drift";break;
+                    case "Frozen unit health changed": reason="unit-health-drift";break;
+                    case "Rebuilt map differs from verified world": reason="map-writeback";break;
+                    case "Unsupported world override": reason="map-override";break;
+                    case "Unsupported world text": reason="map-text";break;
+                    case "Native grid copy failed": reason="map-grid-copy";break;
+                    case "Inconsistent map grid dimensions": reason="map-grid-size";break;
+                    case "Missing native loader array": reason="map-loader-array";break;
+                    case "Invalid typed world record": reason="map-record";break;
+                    case "Native scheduling fence unavailable": reason="scheduler-unavailable";break;
+                    case "Stale combat component": reason="stale-combat-entity";break;
+                    case "Missing combat component": reason="missing-combat-component";break;
+                    case "Non-finite combat value": reason="invalid-combat-number";break;
+                    case "Native attack construction failed": reason="native-attack-failed";break;
+                    case "Native point construction failed": reason="ground-construction";break;
+                    case "Native point readback mismatch": reason="ground-readback";break;
+                    case "Unit changed without reliable retirement": reason="unit-replaced";break;
+                    case "Unregistered unit capture": reason="unknown-actor";break;
+                    case "Missing enemy visibility": reason="missing-fog";break;
+                    case "Pause frame mismatch": reason="pause-mismatch";break;
+                    case "Invalid pause envelope": reason="pause-envelope";break;
+                    case "Invalid pause receipt": reason="pause-receipt";break;
+                    case "Incomplete pause roster": reason="pause-roster";break;
+                    case "Invalid paused actor": reason="pause-actor";break;
+                    case "Pause acknowledgement timeout": reason="pause-timeout";break;
+                    case "Town balance mismatch": reason="stock-mismatch";break;
+                    case "Invalid town revision": reason="town-revision";break;
+                    case "Ambiguous town settlement": reason="town-settlement";break;
+                    case "Town delivery timeout": reason="town-timeout";break;
+                    case "Visibility display mismatch": reason="fog-display";break;
+                    case "Invalid visibility update": reason="fog-update";break;
+                    case "Unbound construction": reason="construction-unbound";break;
+                    case "Removal not confirmed": reason="removal-unconfirmed";break;
+                    case "Unit binding changed during handoff": reason="unit-binding-changed";break;
+                    case "Missing party infantry acknowledgement": reason="spawn-ack-timeout";break;
+                    case "Missing or stale world receipt": reason="receipt-mismatch";break;
+                    case "Invalid replica lifecycle transition": reason="replica-transition";break;
+                    case "World generation changed": reason="file-changed";break;
+                    default:
+                        reason=error is TimeoutException ? "timeout" : error is InvalidDataException ?
+                            "invalid-data" : error is IOException ? "io" : "operation-failed";
+                        break;
+                }
+                var method=error.TargetSite;
+                string site=method!=null && method.DeclaringType!=null &&
+                    method.DeclaringType.Assembly==typeof(SessionTrace).Assembly ?
+                    method.DeclaringType.Name+"."+method.Name : null;
+                Write("failure",new { reason, type=error.GetType().Name, hr=error.HResult, site,
+                    inner=error.InnerException==null ? null : error.InnerException.GetType().Name },true);
+            }
+            catch { }
+        }
+
+        void Write(string name,object data,bool terminal)
+        {
+            if(stream==null || (!terminal && bytes>=MaxBytes-Reserve)) return;
+            try
+            {
+                long elapsed=watch.ElapsedMilliseconds;
+                string json=JsonSerializer.Serialize(new {
+                    utc=DateTime.UtcNow, line=lines+1, elapsedMs=elapsed, stageMs=elapsed-phaseStart,
+                    role=host?"host":"guest", slot=Slot, epoch, revision, pair=Pair,
+                    world=World, frozenTick=FrozenTick, pauseTick=PauseTick, localSteps=Steps, stage=Stage, action=name, data
+                },(JsonSerializerOptions)null);
+                byte[] line=Encoding.UTF8.GetBytes(json+"\n");
+                if(line.Length>2048 || bytes+line.Length>MaxBytes-(terminal?0:Reserve)) return;
+                stream.Write(line,0,line.Length);
+                stream.Flush();
+                bytes+=line.Length;
+                ++lines;
+            }
+            catch { Dispose(); }
+        }
+
+        internal void Summary(BattleUnits units,bool final)
+        {
+            Write(final?"closed":"battle-summary",new {
+                commands=Commands, rejected=Rejected, results=Results, incomingStatePackets=StatePackets,
+                incomingStates=StateRecords, sampledOut=skipped, births=units==null?0:units.Births,
+                retirements=units==null?0:units.Retirements, spawnAcks=units==null?0:units.Acks,
+                captured=units==null?0:units.Captured, displayed=units==null?0:units.Displayed,
+                healthDrops=units==null?0:units.HealthDrops, townBatches=TownBatches, townRecords=TownRecords,
+                fogRegions=FogRegions, skippedFog=SkippedFog
+            },final);
+        }
+
+        public void Dispose()
+        {
+            var file=stream;
+            stream=null;
+            if(file!=null) try { file.Dispose(); } catch { }
+        }
+    }
+}

@@ -1,0 +1,301 @@
+using System;
+using System.IO;
+using System.Linq;
+using DnoCoop.Core;
+using DnoCoop.Il2Cpp;
+
+// Replace only the Unity root delegate delivery and the native readiness
+// observation. Both frame gates, session, startup and transport are real.
+namespace DnoCoop.Il2Cpp
+{
+    // Component reads and native system handles are supplied by the synthetic
+    // inventory. The adapter, frame, lifecycle and restore code are unchanged.
+    internal sealed class NativeReplicaAccess
+    {
+        readonly TestReplicaGuard.World world;
+        readonly IReplicaAccessFence fence;
+        readonly IUnmanagedReplicaAccess unmanaged;
+        internal NativeReplicaAccess(NativeWorldBinding binding,IReplicaAccessFence fence,IUnmanagedReplicaAccess native)
+        {
+            world=Native.Active.World;
+            this.fence=fence;
+            unmanaged=native;
+            if(binding!=world.Binding || binding!=fence.Binding || binding!=native.Binding)
+                throw new Exception("foreign inventory");
+        }
+        internal bool IsMainThread {get{return world.IsMainThread;}}
+        internal bool IsCreated {get{return world.IsCreated && fence.Binding.Matches();}}
+        internal bool AtBoundary {get{return world.AtBoundary && fence.BoundaryId!=0;}}
+        internal int Version {get{return world.Version;}}
+        internal int ManagedCount {get{return world.ManagedCount;}}
+        internal int UnmanagedCount {get{return world.UnmanagedCount;}}
+        internal void CompleteAllTrackedJobs(){world.CompleteAllTrackedJobs();}
+        internal ReplicaSystem[] Snapshot(){return world.Snapshot();}
+        internal Native.Ref ResolveHandle(ReplicaSystem system,int version,ulong callback)
+        {
+            if(!AtBoundary || version!=Version || callback!=fence.BoundaryId || !world.Systems.Any(s=>s.Same(system)))
+                throw new Exception("foreign handle");
+            return new Native.Ref((IntPtr)(long)system.Handle);
+        }
+        internal bool ReadEnabled(ReplicaSystem system)
+        {
+            if(system.Managed)return world.ReadEnabled(system);
+            using(var h=unmanaged.Resolve(system,Version,fence.BoundaryId))
+                return unmanaged.ReadEnabled(system,h,Version,fence.BoundaryId);
+        }
+        internal void WriteEnabled(ReplicaSystem system,bool value)
+        {
+            if(system.Managed){world.WriteEnabled(system,value);return;}
+            using(var h=unmanaged.Resolve(system,Version,fence.BoundaryId))
+                unmanaged.WriteEnabled(system,h,Version,fence.BoundaryId,value);
+        }
+    }
+
+    internal sealed class RootDispatch
+    {
+        internal enum Root { Initialization,Simulation,Presentation }
+        internal static RootDispatch Active;
+        internal bool Ready,Faulted,InSimulation,Ran,Closing;
+        internal int Initializations,Simulations,Presentations;
+        Func<Root,bool> before;
+        Action<Root,bool> after;
+        internal static RootDispatch Control(NativeWorldBinding world,Func<Root,bool> before,
+            Action<Root,bool> after,Action<string> log)
+        {
+            if(Active!=null || !world.Matches())throw new InvalidOperationException("foreign schedule");
+            return Active=new RootDispatch{before=before,after=after};
+        }
+        internal bool OriginDestroyed(){return false;}
+        internal bool RetireDestroyed(Func<bool> proof){return false;}
+        internal bool Poll(long now,bool cancel)
+        {
+            if(Active!=this)throw new Exception("stale schedule");
+            if(cancel)
+            {
+                if(Closing){Active=null;return false;}
+                Closing=true;
+                Ready=false;
+            }
+            else if(!Closing)Ready=!Faulted;
+            return true;
+        }
+        internal void RunSimulationOnce()
+        {
+            if(!Ready || !InSimulation || Ran || !Native.Active.Host)
+                throw new Exception("out of phase simulation");
+            ++Simulations;
+            Ran=true;
+            if(!Native.Active.TryAdvanceHostStep())throw new Exception("unobserved simulation");
+        }
+        internal void Fire(Root root)
+        {
+            if(!Ready)return;
+            InSimulation=root==Root.Simulation;
+            Ran=false;
+            bool allow;
+            try{allow=before(root);}
+            catch{Faulted=true;Ready=false;throw;}
+            finally{InSimulation=false;}
+            if(allow)
+            {
+                if(Ran)throw new Exception("duplicate simulation");
+                if(root==Root.Initialization)++Initializations;
+                else if(root==Root.Simulation)++Simulations;
+                else
+                {
+                    ++Presentations;
+                    var d=Native.Active;
+                    if(!d.Host)
+                    {
+                        var gate=d.Launch.GuestGate;
+                        if(!gate.AllowUpdate(d.World.Systems.Last()) || !gate.AllowUpdate(d.World.Systems[0]) ||
+                            gate.AllowUpdate(d.World.Systems[1]) || gate.AllowUpdate(d.World.Systems[4]))
+                            throw new Exception("guest presentation filter");
+                    }
+                }
+            }
+            after(root,allow || Ran);
+        }
+        internal void Frame()
+        {
+            Fire(Root.Initialization);
+            Fire(Root.Simulation);
+            Fire(Root.Presentation);
+        }
+    }
+
+    internal static class HostReadiness
+    {
+        internal static bool TryConfirmFrozen(NativeWorldBinding binding,LobbySelection selected,int version,int cells,
+            Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision)
+        {
+            var d=Native.Active;
+            if(!d.Host || d.WorldBinding!=binding || !binding.Matches() || selected.Map!=-119 ||
+                selected.Difficulty!=5 || version!=14 || cells!=4 || !frozen() || completed()!=0UL)
+                throw new Exception("unexpected generation observation");
+            tick=0;
+            revision=d.Version;
+            return d.Frozen=d.Released && d.Started==1;
+        }
+    }
+}
+
+static partial class TestReplicaGuard
+{
+    internal sealed partial class World : INativeReplicaHooks
+    {
+        internal NativeLaunch Launch;
+        public NativeWorldBinding Binding {get;set;}
+        public bool InstalledFor(ReplicaFrameGate gate){return Launch!=null && gate==Launch.GuestGate;}
+        public bool RecoveryInitialization {get{return false;}}
+        public bool NoPendingPlayerLoopWrites {get{return false;}}
+        internal int UnmanagedWrites;
+        public bool ReadUnmanaged(ReplicaSystem system,Native.Ref handle,int version,ulong boundary)
+        {
+            if(boundary==0 || boundary!=Launch.GuestGate.BoundaryId || version!=Version ||
+                handle.Value!=(IntPtr)(long)system.Handle)throw new Exception("bad native access");
+            return ReadEnabled(system);
+        }
+        public void WriteUnmanaged(ReplicaSystem system,Native.Ref handle,int version,ulong boundary,bool value)
+        {
+            ReadUnmanaged(system,handle,version,boundary);
+            if(value!=Unloaded(SequenceNumber))throw new Exception("early native restore");
+            WriteEnabled(system,value);
+            UnmanagedWrites++;
+        }
+    }
+}
+
+static partial class TestCoopSession
+{
+    static void DeniedSchedule(Action work,string message)
+    {
+        try{work();throw new Exception("accepted "+message);}
+        catch(InvalidOperationException){Check(true,message);}
+    }
+
+    static void ScheduledFailure(string fault,Driver[] drivers,Room[] rooms,string dir,SessionManifest identity)
+    {
+        bool host=fault.StartsWith("schedule-host-",StringComparison.Ordinal);
+        var d=drivers[host?0:1];
+        var room=rooms[host?0:1];
+        drivers[host?1:0].Stop();
+        Native.Active=d;
+        if(fault=="schedule-guest-identity")
+        {
+            d.World.Binding=drivers[0].WorldBinding;
+            DeniedSchedule(()=>NativeReplicaWorld.Create(room,d,d.World,null),"foreign guest binding");
+            d.Stop();
+            Check(RootDispatch.Active==null && d.Loads==0 && Native.Pins==0,"foreign inventory never registered");
+            return;
+        }
+        if(fault.EndsWith("-filter",StringComparison.Ordinal))
+        {
+            if(host)d.LostFilter=true;
+            else d.World.InputFiltered=false;
+            DeniedSchedule(()=>d.Schedule(room),"no input filter");
+            Check(d.Launch.Faulted && !d.Launch.Poll(1,true) && d.Stopped==1 && d.Started==0 &&
+                d.Loads==0 && RootDispatch.Active==null && Native.Pins==0,"failed registration released");
+            return;
+        }
+        var launch=d.Schedule(room);
+        var loop=RootDispatch.Active;
+        Check(!launch.ReadyToAttach && loop!=null && d.Started==0 && d.Loads==0,"wait for root readback");
+        DeniedSchedule(()=>launch.Attach(dir,identity),"cannot attach ahead of readback");
+        if(fault.EndsWith("-cancel",StringComparison.Ordinal))
+        {
+            Check(launch.Poll(1,true) && !launch.Poll(2,false) && !launch.Poll(3,true) &&
+                Native.Pins==0 && RootDispatch.Active==null && d.Stopped==1 && d.Started==0 &&
+                d.Loads==0,"registration cancellation needs no scene");
+            return;
+        }
+        Check(launch.Poll(1,false) && launch.ReadyToAttach,"installed roots");
+        var session=launch.Attach(dir,identity);
+        DeniedSchedule(()=>launch.Attach(dir,identity),"duplicate attachment");
+        if(fault=="schedule-host-attach")
+        {
+            var other=room.Selection.Freeze();
+            other.Revision++;
+            Check(!launch.Armed(false,room.Selection) && !launch.Armed(true,other),"role and revision must match");
+        }
+        else if(fault=="schedule-host-drift")
+        {
+            d.Released=d.DriftAtDrain=true;
+            loop.Frame();
+            Check(d.Started==1 && loop.Simulations==0 && d.Frozen,"synchronous generation holds first step");
+            DeniedSchedule(loop.Frame,"revision drift during job drain");
+            Check(File.ReadAllText(session.TracePath).Contains("host-revision-drift") &&
+                d.Captures==0 && d.Loads==0,"no capture after revision drift");
+        }
+        else
+        {
+            if(host){d.LostFilter=true;DeniedSchedule(loop.Frame,"lost host input filter");}
+            else {d.World.InputFiltered=false;loop.Frame();d.World.InputFiltered=true;}
+            Check(launch.Faulted && d.Started==0 && d.Loads==0,"filter loss fails closed");
+        }
+        Check(launch.Poll(2,true) && loop.Simulations==0,"remain frozen during teardown");
+        d.Unloaded=true;
+        if(!host)d.World.Removed=d.World.SequenceNumber;
+        loop.Frame();
+        Check(launch.Poll(3,false) && !launch.Poll(4,false) && d.Stopped==1 && Native.Pins==0 &&
+            RootDispatch.Active==null,"release after unload");
+    }
+
+    internal sealed partial class Driver
+    {
+        internal NativeLaunch Launch;
+        internal int Frames;
+        internal NativeLaunch Schedule(Room room)
+        {
+            Tick=LocalSteps=0;
+            Native.Active=this;
+            if(!Host)World.Binding=WorldBinding;
+            Launch=Host?new NativeLaunch(room,this,null,s=>Console.WriteLine(s)):
+                NativeReplicaWorld.Create(room,this,World,s=>Console.WriteLine(s));
+            if(!Host)
+            {
+                Replica=Launch.Replica;
+                World.Launch=Launch;
+                World.Add(8,false,"DNO.Main","Systems.DamageSystem",true);
+                World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
+                World.Fenced=()=>Launch.CurrentBoundary!=RootBoundary.None;
+            }
+            Launch.Arm();
+            return Launch;
+        }
+
+        internal void Frame()
+        {
+            Native.Active=this;
+            if(!Launch.Poll(++Frames,false) || Launch.Faulted)throw new Exception("lost schedule");
+            RootDispatch.Active.Frame();
+            if(Launch.Faulted)throw new Exception("launch failure: "+File.ReadAllText(Launch.Session.TracePath)
+                .Split('\n').LastOrDefault(row=>row.Contains("\"action\":\"failure\"")));
+            if(Launch.SimulatedSteps!=LocalSteps || Launch.CurrentBoundary!=RootBoundary.None)
+                throw new Exception("incorrect completed steps");
+            if(!Host && (RootDispatch.Active.Simulations!=0 || RootDispatch.Active.Initializations!=0))
+                throw new Exception("guest entered original gameplay root");
+            if(!Host && Launch.Session.Running && (World.State[2] || World.State[4] || World.State[8] ||
+                World.State[5] || World.UnmanagedWrites!=2))throw new Exception("unprotected guest systems");
+        }
+
+        internal bool ReleaseSchedule()
+        {
+            Native.Active=this;
+            var loop=RootDispatch.Active;
+            if(!Launch.Poll(++Frames,true))return false;
+            int before=loop.Simulations;
+            loop.Frame();
+            if(!Launch.Poll(++Frames,false) || before!=loop.Simulations)return false;
+            Unloaded=true;
+            if(!Host)World.Removed=World.SequenceNumber;
+            loop.Frame();
+            if(!Launch.Poll(++Frames,false) || Native.Pins==0)return false;
+            loop.Frame();
+            return !Launch.Poll(++Frames,false) && before==loop.Simulations && RootDispatch.Active==null &&
+                Stopped==1 && Native.Pins==0 && !Launch.Poll(++Frames,true) &&
+                (Host || (World.UnmanagedWrites==4 && World.State[8] && World.State[4] && World.State[2] &&
+                    !World.State[5] && World.Writes.Count(h=>h==4)==2 && World.Writes.Count(h=>h==8)==2));
+        }
+    }
+}

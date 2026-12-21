@@ -1,0 +1,221 @@
+using System;
+using System.Threading;
+using DnoCoop.Core;
+using Root = DnoCoop.Il2Cpp.RootDispatch.Root;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Owns the host's root schedule, never the World or the input interceptor.
+    // Only an armed co-op adapter may attach a committed session. A menu
+    // observation never constructs this gate or submits StartNewGame.
+    internal sealed class HostFrameGate
+    {
+        readonly NativeWorldBinding binding, schedule;
+        readonly LobbySelection selected;
+        readonly int saveVersion, fogCells;
+        readonly Func<bool> inputsBlocked, inputIntercepted;
+        readonly int owner = Thread.CurrentThread.ManagedThreadId;
+        readonly RootDispatch dispatch;
+        CoopSession session;
+        RootBoundary boundary;
+        bool entered, submitted, held, confirmed, running, stepped, advancing, failed, cancelling, detached, retiring;
+        int revision;
+        ulong steps;
+
+        internal HostFrameGate(NativeWorldBinding binding, LobbySelection selected,
+            int saveVersion, int fogCells, Func<bool> inputsBlocked, Action<string> log, Func<bool> inputIntercepted=null)
+        {
+            if (binding == null || !binding.Matches() || selected == null || inputsBlocked == null ||
+                binding.Generation == 0 || saveVersion <= 0 || fogCells <= 0 || fogCells > 4194304)
+                throw new InvalidOperationException("Incomplete host schedule");
+            selected.Validate();
+            if (selected.Kind != LobbyEntryKind.Map || selected.Rejoin || selected.Options.Sandbox != null ||
+                selected.Options.EndlessHealth == EndlessHealthRule.NotApplicable)
+                throw new InvalidOperationException("Expected a fresh endless selection");
+            this.binding = binding;
+            this.selected = selected.Freeze();
+            this.saveVersion = saveVersion;
+            this.fogCells = fogCells;
+            this.inputsBlocked = inputsBlocked;
+            this.inputIntercepted = inputIntercepted;
+            // Session shutdown can dispose its own binding before Unity has
+            // published the restored player loop. Keep a separate pin through
+            // the last readback, without changing the session's generation.
+            schedule = new NativeWorldBinding(binding.Root.Value);
+            try
+            {
+                Require(binding.Matches() && schedule.Matches() && binding.RawSequence == schedule.RawSequence &&
+                    binding.Root.Value == schedule.Root.Value);
+                dispatch = RootDispatch.Control(schedule,Before,After,log);
+                if (dispatch == null) throw new InvalidOperationException("No exclusive host dispatch");
+            }
+            catch { schedule.Dispose(); throw; }
+        }
+
+        internal bool Armed
+        {
+            get
+            {
+                return Thread.CurrentThread.ManagedThreadId == owner && !failed && !cancelling && !retiring &&
+                    dispatch != null && dispatch.Ready && !dispatch.Faulted && binding.Matches() &&
+                    schedule.Matches() && binding.Root.Value == schedule.Root.Value &&
+                    (inputIntercepted==null || inputIntercepted());
+            }
+        }
+        internal RootBoundary CurrentBoundary { get { return boundary; } }
+        internal bool Faulted { get { return failed || dispatch.Faulted; } }
+        internal int? FrozenRevision { get { return confirmed && held ? (int?)revision : null; } }
+        internal ulong CompletedTick { get { return steps; } }
+        internal ulong SimulatedSteps { get { return steps; } }
+        internal bool SchedulingFrozen
+        {
+            get
+            {
+                if (advancing || !Armed) return false;
+                if (held) return inputsBlocked();
+                // In play only simulation is held. Initialization and display
+                // must keep processing UI and pause receipts at tick zero too.
+                return running && session.Running && session.TimeState.Paused;
+            }
+        }
+
+        void Require(bool condition)
+        {
+            if (condition) return;
+            failed = true;
+            throw new InvalidOperationException("Lost host frame ownership");
+        }
+
+        internal void Attach(CoopSession value)
+        {
+            Require(Armed && !entered && value != null && session == null && inputsBlocked() &&
+                value.OwnsHostLaunch(binding,selected,saveVersion,fogCells));
+            session = value;
+        }
+
+        // The first eligible root after submission may be presentation. Hold
+        // it too, then independently recheck at the simulation boundary.
+        // Tick zero denotes the start of the authoritative co-op timeline.
+        void Probe()
+        {
+            held = true;
+            ulong tick;
+            int current;
+            bool ready = HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
+                () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
+                out tick,out current);
+            Require(SchedulingFrozen);
+            if (!ready)
+            {
+                held = false;
+                return;
+            }
+            Require(tick == steps && steps == 0);
+            revision = current;
+        }
+
+        internal bool TryFenceGeneratedHost()
+        {
+            Require(entered && boundary == RootBoundary.Simulation && submitted && !confirmed &&
+                !advancing && !running && Armed && inputsBlocked());
+            if (!held) return false;
+            ulong tick;
+            int current;
+            Require(HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
+                () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
+                out tick,out current) && SchedulingFrozen && tick == steps && current == revision);
+            confirmed = true;
+            return true;
+        }
+
+        internal bool TryAdvanceHostStep()
+        {
+            Require(entered && boundary == RootBoundary.Simulation && confirmed && !advancing &&
+                !stepped && Armed && (running || SchedulingFrozen) && steps < ulong.MaxValue &&
+                session.Running && !session.TimeState.Paused && !session.AligningPause);
+            stepped = advancing = true;
+            try
+            {
+                dispatch.RunSimulationOnce();
+                Require(Armed);
+                ++steps;
+                running = true;
+                held = false;
+                return true;
+            }
+            catch { failed = true; throw; }
+            finally { advancing = false; }
+        }
+
+        bool Before(Root root)
+        {
+            if(retiring)return false;
+            Require(Armed && !entered);
+            if (session == null) return true;
+            entered = true;
+            stepped = false;
+            try
+            {
+                Require(running || inputsBlocked());
+                if (submitted && !held && !running) Probe();
+                if (root == Root.Initialization)
+                {
+                    boundary = RootBoundary.Initialization;
+                    session.BeforeInitialization();
+                }
+                else if (root == Root.Simulation)
+                {
+                    boundary = RootBoundary.Simulation;
+                    session.Boundary();
+                    if (!submitted)
+                    {
+                        submitted = true;
+                        // StartNewGame may have completed synchronously. Do
+                        // not grant a first simulation before the first probe.
+                        Probe();
+                    }
+                    if (held && confirmed && session.Running && !session.AligningPause && session.TimeState.Paused)
+                    {
+                        Require(SchedulingFrozen);
+                        running = true;
+                        held = false;
+                    }
+                }
+                Require(Armed && (running || inputsBlocked()));
+                // A running simulation was already invoked synchronously by
+                // TryAdvanceHostStep or was intentionally skipped for pause.
+                return !held && (root != Root.Simulation || !running);
+            }
+            catch { failed = true; throw; }
+            finally { boundary = RootBoundary.None; entered = false; }
+        }
+
+        void After(Root root, bool ran)
+        {
+            if(retiring) { Require(!ran);return; }
+            if (session == null) return;
+            Require(Armed && !entered && (!held || !ran) &&
+                (root != Root.Simulation || !running || ran == stepped));
+        }
+
+        // Leave all three roots closed while the game-specific unloader
+        // retires the host. Do not restore a still-running single-player loop.
+        internal void HoldForUnload()
+        {
+            Require(Thread.CurrentThread.ManagedThreadId==owner && !entered && !advancing);
+            retiring=true;
+        }
+
+        // The caller retains the binding and keeps polling through delayed
+        // PlayerLoop removal. Cancellation is explicit, even after a fault.
+        internal bool Poll(long now, bool cancel)
+        {
+            if (Thread.CurrentThread.ManagedThreadId != owner || entered)
+                throw new InvalidOperationException("Poll outside host callbacks on the owner thread");
+            if (cancel) cancelling = true;
+            if (dispatch.Poll(now,cancelling)) return true;
+            if (!detached) { detached = true; schedule.Dispose(); }
+            return false;
+        }
+    }
+}

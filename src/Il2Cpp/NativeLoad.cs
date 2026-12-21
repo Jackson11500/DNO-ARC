@@ -1,0 +1,408 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using DnoCoop.Core;
+using N = DnoCoop.Il2Cpp.Native;
+using P = System.IntPtr;
+
+namespace DnoCoop.Il2Cpp
+{
+    internal static unsafe partial class Native
+    {
+        // The three one-argument ECS overloads are selected by ExactMethod.
+        // Never substitute a raw component write or a guessed struct layout.
+        internal static P LoadInvoke(P method, P self, P argument)
+        {
+            P error;
+            P value = il2cpp_runtime_invoke(method, self, &argument, out error);
+            if (error != P.Zero) throw new InvalidOperationException("Native ECS load operation failed");
+            return value;
+        }
+
+        internal static P LoadArray(string type, params P[] items)
+        {
+            P array = Need(il2cpp_array_new(Class(type), (UIntPtr)(uint)items.Length), type + "[]");
+            for (int i = 0; i < items.Length; ++i) Call(array, "SetValueImpl", items[i], (P)(&i));
+            return array;
+        }
+    }
+
+    // BootstrapWorkflow.BeginLoad for a freshly verified endless replica.
+    // This submits the native request only. The loader runs on later frames.
+    // The caller owns the frozen session, guest simulation guards and payload
+    // validation throughout; a successful Begin is never a ready signal.
+    internal static class NativeLoad
+    {
+        const string Menu = "UI.MainMenuScripts.MainMenu";
+        const string Open = "UI.MainMenuScripts.MissionOpenState";
+        const string Options = "Options.Options";
+        const string Raw = "Components.RawComponents.";
+        const string Load = Raw + "LoadData";
+        const string Wrapper = Load + "ManagedWrapper";
+        const string Scene = Raw + "LoadSceneData";
+        const string Mode = "UnityEngine.SceneManagement.LoadSceneMode";
+        const string Manager = "Unity.Entities.EntityManager";
+        const string Entity = "Unity.Entities.Entity";
+        const string Component = "Unity.Entities.ComponentType";
+        const string World = "Unity.Entities.World";
+        const string Loader = "Systems.GameWorldLoaderSystem";
+        const string Save = "Utility.SaveContainer";
+        const string Growth = "ScriptableObjectDefinitions.ConfigOverrides.EndlessOverrideSaveData";
+        const string Common = "ScriptableObjectDefinitions.CommonConfigurationDefinition";
+        const string Difficulty = "ScriptableObjectDefinitions.DifficultyConfiguration";
+        static bool starting;
+        static N.Ref owned, origin;
+        static ulong originSequence;
+
+        static void Require(bool condition, string reason)
+        {
+            if (!condition) throw new InvalidDataException("Native replica load: " + reason);
+        }
+
+        static unsafe P At(P array, int index)
+        {
+            return N.Call(array, "GetValueImpl", (P)(&index));
+        }
+
+        static int Count(P array, int limit)
+        {
+            int length = N.Int(N.Call(array, "get_Length"));
+            Require(length >= 0 && length <= limit, "array count");
+            return length;
+        }
+
+        static void Field(string type, string name, string expected)
+        {
+            Require(N.FieldShape(type, name) == expected, type + "." + name);
+        }
+
+        // Resolve the public generic Entity overload in the game's runtime.
+        // SystemHandle has the same arity. Require a single exact definition,
+        // then check the closed parameters before any structural change.
+        static P Setter(Contract contract)
+        {
+            P methods = contract.Keep(N.Call(N.TypeOf(Manager), "GetMethods")), found = P.Zero;
+            int length = Count(methods, 4096);
+            for (int i = 0; i < length; ++i)
+            {
+                P method = At(methods, i);
+                if (N.Text(N.Call(method, "get_Name")) != "SetComponentData" ||
+                    !N.Bool(N.Call(method, "get_IsGenericMethodDefinition")) ||
+                    N.Bool(N.Call(method, "get_IsStatic")) || N.Call(method, "get_ReturnType") != N.TypeOf("System.Void"))
+                    continue;
+                P args = N.Call(method, "GetGenericArguments"), parameters = N.Call(method, "GetParameters");
+                if (Count(args, 16) != 1 || Count(parameters, 16) != 2 ||
+                    N.Call(At(parameters, 0), "get_ParameterType") != N.TypeOf(Entity) ||
+                    N.Call(At(parameters, 1), "get_ParameterType") != At(args, 0)) continue;
+                Require(found == P.Zero, "ambiguous SetComponentData");
+                found = method;
+            }
+            return N.Need(found, "SetComponentData<T>(Entity, T)");
+        }
+
+        static P Close(P method, string type)
+        {
+            P arg = N.TypeOf(type);
+            P closed = N.Call(method, "MakeGenericMethod", N.LoadArray("System.Type", arg));
+            P parameters = N.Call(closed, "GetParameters");
+            Require(!N.Bool(N.Call(closed, "get_ContainsGenericParameters")) && Count(parameters, 2) == 2 &&
+                N.Call(At(parameters, 0), "get_ParameterType") == N.TypeOf(Entity) &&
+                N.Call(At(parameters, 1), "get_ParameterType") == arg, "unavailable setter for " + type);
+            return closed;
+        }
+
+        sealed class Contract : IDisposable
+        {
+            internal readonly N.SingletonReader Reader = new N.SingletonReader();
+            readonly P readWrite, create, destroy;
+            readonly List<N.Ref> pins = new List<N.Ref>();
+            readonly P loadSetter, sceneSetter;
+
+            internal P Keep(P value)
+            {
+                pins.Add(new N.Ref(value));
+                return value;
+            }
+
+            public void Dispose()
+            {
+                foreach (N.Ref item in pins) item.Dispose();
+                pins.Clear();
+            }
+
+            internal Contract()
+            {
+                Field(Menu, "entityManager", Manager);
+                Field(Load, "Data", "Unity.Entities.UnityObjectRef`1<" + Wrapper + ">");
+                Field(Wrapper, "LoadedData", Save);
+                Field(Loader, "_loadData", Wrapper);
+                Field(Scene, "sceneIndex", "System.Int32");
+                Field(Scene, "sceneLoadMode", Mode);
+                Field("Utility.Constants", "GameWorldLoaderSceneIndex", "System.Int32");
+                Field(Options, "currentMissionOpenState", Open);
+                Field(Common, "currentSavesVersion", "System.Int32");
+                Field(Save, "serializedMissionConfig", "System.String");
+                Field(Save, "sandboxOverrideSaveData",
+                    "System.Nullable`1<ScriptableObjectDefinitions.ConfigOverrides.SandboxOverrideSaveData>");
+                Field(Save, "endlessOverrideSaveData", "System.Nullable`1<" + Growth + ">");
+                Field(Growth, "waveUnitsHealthIncrease", "System.Boolean");
+                foreach (var member in new[] { "missionIndex", "difficultyIndex", "saveVersion", "mapSeed" })
+                    Field(Save, member, "System.Int32");
+                Field(Save, "fogMapStatic", "System.Int32[]");
+                Field(Save, "activePerks", "System.Int32[]");
+                foreach (var type in new[] { Load, Scene, Manager, Entity, Component }) N.ValueClass(N.Class(type));
+                Require(N.Bool(N.Call(N.TypeOf(Wrapper), "IsSubclassOf", N.TypeOf("UnityEngine.ScriptableObject"))),
+                    "invalid wrapper");
+                P manager = N.Class(Manager);
+                N.ExactMethod(manager, "get_World", false, World);
+                N.ExactMethod(manager, "CompleteAllJobs", false, "System.Void");
+                N.ExactMethod(manager, "Exists", false, "System.Boolean", Entity);
+                N.ExactMethod(N.Class(World), "get_DefaultGameObjectInjectionWorld", true, World);
+                N.ExactMethod(N.Class(World), "get_IsCreated", false, "System.Boolean");
+                N.ExactMethod(N.Class(World), "get_SequenceNumber", false, "System.UInt64");
+                N.ExactMethod(N.Class(Difficulty), "get_GlobalFieldSizeSqr", false, "System.Int32");
+                readWrite = N.ExactMethod(N.Class(Component), "ReadWrite", true, Component, "System.Type");
+                create = N.ExactMethod(manager, "CreateEntity", false, Entity, Component + "[]");
+                destroy = N.ExactMethod(manager, "DestroyEntity", false, "System.Void", Entity);
+                try
+                {
+                    P setter = Keep(Setter(this));
+                    loadSetter = Keep(Close(setter, Load));
+                    sceneSetter = Keep(Close(setter, Scene));
+                }
+                catch { Dispose(); throw; }
+            }
+
+            internal void Submit(P manager, string type, P data, ref P entity, Action guard)
+            {
+                P component = N.ExactObject(N.LoadInvoke(readWrite, P.Zero, N.TypeOf(type)), N.Class(Component));
+                P array = N.LoadArray(Component, component);
+                guard();
+                entity = N.LoadInvoke(create, N.Unbox(manager), array);
+                Keep(N.ExactObject(entity, N.Class(Entity)));
+                P args = N.LoadArray("System.Object", entity, N.ExactObject(data, N.Class(type)));
+                guard();
+                N.Call(type == Load ? loadSetter : sceneSetter, "Invoke", manager, args);
+                guard();
+                Require(N.Bool(N.ValueCall(manager, "Exists", N.Unbox(entity))) &&
+                    Reader.Count(manager, type) == 1, "missing or duplicate " + type);
+            }
+
+            internal void Undo(P manager, P entity, Func<bool> sameWorld)
+            {
+                if (entity == P.Zero) return;
+                Require(sameWorld(), "rollback world changed");
+                if (!N.Bool(N.ValueCall(manager, "Exists", N.Unbox(entity)))) return;
+                Require(sameWorld(), "rollback manager changed");
+                N.LoadInvoke(destroy, N.Unbox(manager), N.Unbox(entity));
+                Require(sameWorld() && !N.Bool(N.ValueCall(manager, "Exists", N.Unbox(entity))),
+                    "incomplete load rollback");
+            }
+        }
+
+        internal static void Inspect(Action<string> log)
+        {
+            try
+            {
+                using (new Contract()) { }
+                log("Native replica load signatures matched. No entities created.");
+            }
+            catch (Exception ex) { log("Native replica load unavailable: " + ex.Message); }
+        }
+
+        static void ValidateSave(P menu, P save, LobbySelection selection)
+        {
+            N.ExactObject(save, N.Class(Save));
+            P common = N.Field(N.Field(menu, "defaultSettings"), "\u0441ommonConfiguration");
+            int version = N.Int(N.Field(common, "currentSavesVersion"));
+            Require(version > 0 && N.Int(N.Field(save, "saveVersion")) == version &&
+                N.Int(N.Field(save, "missionIndex")) == selection.Map &&
+                N.Int(N.Field(save, "difficultyIndex")) == selection.Difficulty, "version or target mismatch");
+            Require(string.IsNullOrEmpty(N.Text(N.Field(save, "serializedMissionConfig"))) &&
+                N.Field(save, "sandboxOverrideSaveData") == P.Zero, "external map configuration");
+            P missions = N.Field(common, "endlessMissions"), config = P.Zero;
+            int count = Count(missions, 4096);
+            for (int i = 0; i < count; ++i)
+            {
+                P item = At(missions, i);
+                if (item == P.Zero || N.Int(N.Field(item, "missionId")) != selection.Map) continue;
+                P choices = N.Field(item, "difficulties");
+                Require(config == P.Zero && selection.Difficulty < Count(choices, 256), "missing or duplicate preset");
+                config = N.ExactObject(At(choices, selection.Difficulty), N.Class(Difficulty));
+            }
+            Require(N.Alive(config), "preset unavailable");
+            int cells = N.Int(N.Call(config, "get_GlobalFieldSizeSqr"));
+            Require(cells > 0 && Count(N.Field(save, "fogMapStatic"), cells) == cells, "visibility grid mismatch");
+            // Do not clear a shared generator's seed as the old Mono adapter did.
+            int seed = N.Int(N.Field(save, "mapSeed"));
+            int preset = N.Int(N.Field(N.Field(N.Field(config, "mapGenerator"), "data"), "seedOverride"));
+            Require(preset == 0 || preset == seed, "conflicting local seed");
+            P perks = N.Field(save, "activePerks"), rules = N.Field(save, "endlessOverrideSaveData");
+            int[] active = new int[perks == P.Zero ? 0 : Count(perks, GameStartOptions.MaxPerks)];
+            for (int i = 0; i < active.Length; ++i) active[i] = N.Int(At(perks, i));
+            bool? growth = rules == P.Zero ? (bool?)null :
+                N.Bool(N.Field(N.ExactObject(rules, N.Class(Growth)), "waveUnitsHealthIncrease"));
+            selection.Options.ValidateObserved(seed, active, growth);
+        }
+
+        // Unity can assign zero to the first world. Only compare the raw
+        // number alongside a strong reference to that exact live instance.
+        // EntityManager is boxed by value, so compare the worlds it owns.
+        static bool SameWorld(P menu, P manager, P world, ulong sequence)
+        {
+            return InMenu(menu) && world != P.Zero && N.Static(World, "get_DefaultGameObjectInjectionWorld") == world &&
+                N.Bool(N.Call(world, "get_IsCreated")) && N.ReadUInt64(N.Call(world, "get_SequenceNumber")) == sequence &&
+                N.ValueCall(manager, "get_World") == world &&
+                N.ValueCall(N.Field(menu, "entityManager"), "get_World") == world;
+        }
+
+        static bool InMenu(P menu)
+        {
+            return N.Bool(N.Static("UnityEngine.Object", "CurrentThreadIsMainThread")) &&
+                N.Alive(menu) && N.Static(Menu, "get_Instance") == menu &&
+                !N.Bool(N.Field(menu, "inGame")) && !N.Bool(N.Field(menu, "inMapEditor"));
+        }
+
+        static bool Vacant(N.SingletonReader reader, P manager)
+        {
+            foreach (string type in new[] { Load, Scene, Raw + "LoadSceneInProgress", Raw + "UnloadSceneData",
+                Raw + "UnloadSceneInProgress", "Components.SingletonComponents.GameRunningSingleton" })
+                if (reader.Count(manager, type) != 0) return false;
+            return true;
+        }
+
+        static void DestroyOwned()
+        {
+            if (owned == null) return;
+            if (N.Alive(owned.Value)) N.Static("UnityEngine.Object", "Destroy", owned.Value);
+            owned.Dispose();
+            owned = null;
+            if (origin != null) origin.Dispose();
+            origin = null;
+            originSequence = 0;
+        }
+
+        static bool LoaderUsesWrapper(P world)
+        {
+            P loader = N.Call(world, "GetExistingSystemManaged", N.TypeOf(Loader));
+            return loader != P.Zero && N.Field(loader, "_loadData") == owned.Value;
+        }
+
+        internal static bool ReleaseAfterUnload(P menu)
+        {
+            if (starting) return false;
+            if (owned == null) return true;
+            if (!InMenu(menu)) return false;
+            P world = N.Static(World, "get_DefaultGameObjectInjectionWorld");
+            if (world == P.Zero || !N.Bool(N.Call(world, "get_IsCreated"))) return false;
+            ulong sequence = N.ReadUInt64(N.Call(world, "get_SequenceNumber"));
+            // An empty replacement menu says nothing about a still-live
+            // world that may hold our LoadData or have passed it to a loader.
+            if (origin != null && N.Bool(N.Call(origin.Value, "get_IsCreated")) &&
+                (world != origin.Value || sequence != originSequence)) return false;
+            P manager = N.Field(menu, "entityManager");
+            if (!SameWorld(menu, manager, world, sequence) || !Vacant(new N.SingletonReader(), manager) ||
+                LoaderUsesWrapper(world) || !SameWorld(menu, manager, world, sequence))
+                return false;
+            DestroyOwned();
+            return true;
+        }
+
+        internal static void Begin(P menu, P verifiedContainer, LobbySelection approved, Func<bool> guestIsolatedAndOwned)
+        {
+            Require(!starting && owned == null && approved != null && verifiedContainer != P.Zero &&
+                guestIsolatedAndOwned != null, "missing or duplicate request");
+            approved.Validate();
+            var selection = approved.Freeze();
+            Require(selection.Kind == LobbyEntryKind.Map && !selection.Rejoin && selection.Options.Sandbox == null &&
+                selection.Options.EndlessHealth != EndlessHealthRule.NotApplicable, "expected a new endless map");
+            starting = true;
+            try
+            {
+                Require(InMenu(menu), "menu unavailable");
+                using (var payload = new N.Ref(verifiedContainer))
+                using (var contract = new Contract())
+                {
+                    P world = contract.Keep(N.Static(World, "get_DefaultGameObjectInjectionWorld"));
+                    Require(N.Bool(N.Call(world, "get_IsCreated")), "inactive world");
+                    ulong generation = N.ReadUInt64(N.Call(world, "get_SequenceNumber"));
+                    P manager = contract.Keep(N.ExactObject(N.Field(menu, "entityManager"), N.Class(Manager)));
+                    Func<bool> sameWorld = () => SameWorld(menu, manager, world, generation);
+                    Action guard = () => Require(guestIsolatedAndOwned() && selection.Same(approved) && sameWorld(),
+                        "guest, selection or menu world changed");
+                    guard();
+                    NativeStart.Preflight(menu, selection);
+                    ValidateSave(menu, payload.Value, selection);
+                    guard();
+                    N.ValueCall(manager, "CompleteAllJobs");
+                    guard();
+                    Require(Vacant(contract.Reader, manager), "menu world busy");
+                    P options = contract.Keep(N.StaticField(Options, "Instance")), previous = contract.Keep(N.Field(options, "currentMissionOpenState"));
+                    P state = contract.Keep(N.StaticField(Open, "Load"));
+                    Require(N.Int(previous) == N.Int(N.StaticField(Open, "Menu")) && N.Int(previous) != N.Int(state),
+                        "unexpected menu state");
+                    P scene = contract.Keep(N.EmptyBox(N.Class(Scene))), load = contract.Keep(N.EmptyBox(N.Class(Load)));
+                    int index = N.Int(N.StaticField("Utility.Constants", "GameWorldLoaderSceneIndex"));
+                    Require(index > 0, "missing loader scene");
+                    N.PutInt(scene, "sceneIndex", index);
+                    N.PutValue(scene, "sceneLoadMode", N.StaticField(Mode, "Single"));
+                    P first = P.Zero, second = P.Zero;
+                    bool changed = false;
+                    try
+                    {
+                        P wrapper = N.Static("UnityEngine.ScriptableObject", "CreateInstance", N.TypeOf(Wrapper));
+                        try { owned = new N.Ref(wrapper); }
+                        catch { if (N.Alive(wrapper)) N.Static("UnityEngine.Object", "Destroy", wrapper); throw; }
+                        Require(N.Alive(N.ExactObject(wrapper, N.Class(Wrapper))), "failed to create wrapper");
+                        N.PutReference(wrapper, "LoadedData", payload.Value);
+                        P reference = contract.Keep(N.Field(load, "Data"));
+                        N.ValueCall(reference, "set_Value", wrapper);
+                        N.PutValue(load, "Data", reference);
+                        Require(N.ValueCall(N.Field(load, "Data"), "get_Value") == wrapper &&
+                            N.Field(wrapper, "LoadedData") == payload.Value, "invalid Unity object reference");
+                        guard();
+                        Require(N.StaticField(Options, "Instance") == options &&
+                            N.Int(N.Field(options, "currentMissionOpenState")) == N.Int(previous), "session changed");
+                        Require(Vacant(contract.Reader, manager), "scene changed during preparation");
+                        origin = new N.Ref(world);
+                        originSequence = generation;
+                        Action loading = () => {
+                            guard();
+                            Require(N.StaticField(Options, "Instance") == options &&
+                                N.Int(N.Field(options, "currentMissionOpenState")) == N.Int(state), "load state changed");
+                        };
+                        changed = true;
+                        N.PutValue(options, "currentMissionOpenState", state);
+                        contract.Submit(manager, Load, load, ref first, loading);
+                        loading();
+                        Require(contract.Reader.Count(manager, Scene) == 0, "unexpected scene request");
+                        contract.Submit(manager, Scene, scene, ref second, loading);
+                        loading();
+                        Require(N.Bool(N.ValueCall(manager, "Exists", N.Unbox(first))) &&
+                            contract.Reader.Count(manager, Load) == 1, "load data lost during scene submission");
+                        loading();
+                    }
+                    catch
+                    {
+                        // No entity has seen this wrapper until submission.
+                        // Once published, never undo via a replacement manager
+                        // or release a wrapper borrowed by the native loader.
+                        if (!changed) DestroyOwned();
+                        else if (sameWorld())
+                        {
+                            contract.Undo(manager, second, sameWorld);
+                            contract.Undo(manager, first, sameWorld);
+                            if (sameWorld() && N.StaticField(Options, "Instance") == options &&
+                                N.Int(N.Field(options, "currentMissionOpenState")) == N.Int(state))
+                                N.PutValue(options, "currentMissionOpenState", previous);
+                            if (sameWorld() && contract.Reader.Count(manager, Load) == 0 &&
+                                !LoaderUsesWrapper(world) && sameWorld()) DestroyOwned();
+                        }
+                        throw;
+                    }
+                }
+            }
+            finally { starting = false; }
+        }
+    }
+}

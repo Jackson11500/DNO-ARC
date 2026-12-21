@@ -1,0 +1,12 @@
+{
+  "Schema": 1,
+  "Product": "DNO.Multiplayer",
+  "Version": "1.2.9-rebuild-preview",
+  "Il2CppTarget": "1.0.223_r",
+  "Il2CppScope": "IP lobby, official human map categories, inline difficulty, shared starting perks, endless rules, root dispatch and local typed map reconstruction with re-encoding checks and read-only checkpoint list. No live gameplay.",
+  "Protocol": 103,
+  "GameBuild": 26646303,
+  "GameVersionCheck": false,
+  "GameHash": "A97E2B7E97A751060B5CC2F0730E2D77D6B2444474D52B9A88BA9F9B39D38785",
+  "ConfigSchema": 1
+}

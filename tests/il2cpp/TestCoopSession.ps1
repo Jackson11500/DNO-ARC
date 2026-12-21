@@ -1,0 +1,198 @@
+﻿param([string]$Members='', [switch]$ProcessPair)
+$ErrorActionPreference='Stop'
+$repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
+. (Join-Path $repo 'build\Il2CppReferences.ps1')
+$out=Join-Path $repo 'artifacts\il2cpp-session'
+if ($ProcessPair) { $out+='-pair' }
+New-Item -Path $out -ItemType Directory -Force | Out-Null
+$program=Join-Path $out 'TestCoopSession.exe'
+$opts=@('/noconfig','/nostdlib','/nologo','/optimize+','/langversion:5','/codepage:65001','/platform:x64','/main:TestCoopSession',"/out:$program")
+if ($ProcessPair) {
+    $opts=$opts -replace '^/main:TestCoopSession$','/main:TestProcessPair'
+    $opts+=Join-Path $PSScriptRoot TestProcessPair.cs
+}
+$opts+=@(Get-Il2CppReferences|ForEach-Object {'/r:'+$_})
+foreach ($name in 'DnoCoop.Core.dll','DnoCoop.Transport.dll','LiteNetLib.dll'){
+    Copy-Item -LiteralPath (Join-Path $repo "artifacts\build\mod\$name") -Destination $out -Force
+    $opts+='/r:'+(Join-Path $out $name)
+}
+foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeBattle','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeWorldDriver','PauseFrame','CoopSession'){
+    $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
+}
+$opts+=Join-Path $PSScriptRoot TestWorldFiles.cs
+$opts+=Join-Path $PSScriptRoot TestSessionMap.cs
+$opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
+$opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
+foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','ReplicaAccessContracts','NativeReplicaWorld'){
+    $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
+}
+foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaCheck','WorldDirectory','WorldTransfer','WorldRecordReader'){
+    $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
+}
+$opts+=Join-Path $repo 'src\Il2Cpp\TownSession.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeTown.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownProduction.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
+$opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
+$opts+=Join-Path $PSScriptRoot TestCoopSession.cs
+$opts+=Join-Path $PSScriptRoot TestTown.cs
+$result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
+Set-Content -LiteralPath $result -Value 'Pending'
+if($Members){
+    # Exact assembly, type, field shape and overload. No Unity code runs here.
+    $math='UnityEngine.MathematicsModule'
+    $kind='Utility.EnumsStorage.UnitQueueCommandType'
+    $skill='Utility.EnumsStorage.UnitSkillType'
+    $queue='Components.RawComponents.FightComponents.UnitQueueCommand'
+    $wanted=[System.Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
+    foreach($line in @(
+        'Unity.Entities|Unity.Entities.Entity|field|m_RawData||System.UInt64',
+        'Unity.Entities|Unity.Entities.EntityManager|method|Exists|1|System.Boolean|Unity.Entities.Entity entity',
+        'DNO.Main|Components.Health|field|currentHealth||System.Single',
+        'DNO.Main|Components.RawComponents.InAttackPoint|field|targetPoint||Unity.Mathematics.float2',
+        'DNO.Main|Components.RawComponents.InAttackPoint|method|.ctor|1|System.Void|Unity.Mathematics.float2 targetPoint',
+        "$math|Unity.Mathematics.float2|method|.ctor|2|System.Void|System.Single x, System.Single y"
+        'Unity.Transforms|Unity.Transforms.LocalTransform|field|Position||Unity.Mathematics.float3',
+        'Unity.Transforms|Unity.Transforms.LocalTransform|field|Rotation||Unity.Mathematics.quaternion',
+        'Unity.Transforms|Unity.Transforms.LocalTransform|field|Scale||System.Single',
+        "$math|Unity.Mathematics.quaternion|field|value||Unity.Mathematics.float4",
+        "$math|Unity.Mathematics.float3|method|get_xz|0|Unity.Mathematics.float2",
+        "DNO.Main|$kind|field|Attack||$kind",
+        "DNO.Main|$skill|field|None||$skill",
+        "DNO.Main|$queue|static method|Create|5|$queue|System.Int32 groupId, $kind commandType, $skill sourceSkill, Unity.Entities.Entity e, Unity.Mathematics.float2 point"
+    )){$wanted.Add($line.Replace('|',"`t"),0)}
+    foreach($size in 3,4){
+        foreach($axis in @('x','y','z','w')[0..($size-1)]){
+            $wanted.Add("$math|Unity.Mathematics.float$size|field|$axis||System.Single".Replace('|',"`t"),0)
+        }
+    }
+    $combatCount=$wanted.Count
+    $raw='Components.RawComponents'
+    foreach($name in 'Food','Wood','Stone','Iron','Money','Souls'){
+        $type="$raw.Current$name"
+        $wanted.Add("DNO.Main|$type|method|CurrentAmount|0|System.Int32".Replace('|',"`t"),0)
+        $wanted.Add("DNO.Main|$type|field|value||System.Int32".Replace('|',"`t"),0)
+        $wanted.Add("DNO.Main|$type|field|valueContainer||$raw.CurrentResources".Replace('|',"`t"),0)
+    }
+    foreach($field in 'value','dailyIncrease','dailyDecrease'){
+        $wanted.Add("DNO.Main|$raw.CurrentResources|field|$field||System.Int32".Replace('|',"`t"),0)
+    }
+    foreach($field in 'food','wood','stone','iron','money','souls','bones','spirit','allowance','spreader','deathMetal','people'){
+        $wanted.Add("DNO.Main|Components.Structs.PriceBaseData|field|${field}Price||System.Int32".Replace('|',"`t"),0)
+    }
+    foreach($line in @(
+        'FogMapStatic||Unity.Collections.NativeArray`1<System.Int32>',
+        'FogMapDynamic||Unity.Collections.NativeArray`1<System.Int32>',
+        'FogMapDynamicDependency||Unity.Jobs.JobHandle',
+        'StaticFogComputeBuffer||UnityEngine.ComputeBuffer',
+        'DynamicFogComputeBuffer||UnityEngine.ComputeBuffer'
+    )){$wanted.Add("DNO.Main|Systems.FogOfWarCalculationSystem|field|$line".Replace('|',"`t"),0)}
+    foreach($line in @(
+        'DNO.Main|Components.Commands.CommandGroundPositionData|field|value||Unity.Mathematics.float2',
+        'DNO.Main|Components.Commands.CommandGroundDirectionData|field|value||Unity.Mathematics.float2',
+        'DNO.Main|Components.Commands.CommandParameterData|field|parameter||System.Int32',
+        'DNO.Main|Components.Commands.CommandModifyData|field|HasShift||System.Boolean',
+        "$math|Unity.Mathematics.float2|field|x||System.Single",
+        "$math|Unity.Mathematics.float2|field|y||System.Single",
+        'DNO.Main|Utility.EnumsStorage.TimeScaleTaskType|field|value__||System.Byte'
+    )){$wanted.Add($line.Replace('|',"`t"),0)}
+    $speed='Utility.EnumsStorage.TimeScaleTaskType'
+    foreach($field in 'Pause','TogglePause','FirstSpeed','SecondSpeed','ThirdSpeed','Increase','Decrease'){
+        $wanted.Add("DNO.Main|$speed|field|$field||$speed".Replace('|',"`t"),0)
+    }
+    $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
+    $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
+    if($tags.Count -ne 24){throw 'Check native command marker coverage'}
+    $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
+    foreach($tag in $tags){
+        $type="DNO.Main:Components.Commands.$($tag.Groups[1].Value)`tSystem.ValueType"
+        if(($parents -ceq $type).Count -ne 1){throw "Missing or ambiguous native command $type"}
+    }
+    foreach($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $Members).Path)){
+        $key=$line.TrimEnd()
+        if($wanted.ContainsKey($key)){$wanted[$key]++}
+    }
+    foreach($key in $wanted.Keys){
+        if($wanted[$key] -ne 1){throw "Missing or ambiguous game member $key"}
+    }
+    $audit="Combat metadata checks $combatCount, additional gameplay metadata checks $($wanted.Count-$combatCount), command types $($tags.Count)"
+    Write-Output $audit
+}
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" @opts
+if($LASTEXITCODE){throw 'Session compilation failed'}
+Set-Content -LiteralPath (Join-Path $out 'TestCoopSession.runtimeconfig.json') -Encoding ASCII -Value '{"runtimeOptions":{"tfm":"net8.0","rollForward":"LatestPatch","framework":{"name":"Microsoft.NETCore.App","version":"8.0.0"}}}'
+$lines=& dotnet.exe $program
+$code=$LASTEXITCODE
+$lines|Tee-Object -FilePath $result
+if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
+if($ProcessPair) {
+    if(!($lines -match '^Guest checks passed 12$') -or !($lines -match '^Checks passed 9$')){
+        throw 'Missing independent process assertions'
+    }
+    $aligned=@()
+    foreach($event in 'paused at host tick','host applied damage once at tick') {
+        $values=@($lines | ForEach-Object {if($_ -match ('^PASS '+$event+' ([0-9]+)$')){[uint64]$Matches[1]}})
+        if($values.Count -ne 2 -or $values[0] -ne $values[1]){throw "Mismatched process frames for $event"}
+        $aligned+=$values[0]
+    }
+    if($aligned[0] -le 0 -or $aligned[1] -le $aligned[0]){throw 'Invalid process frame progression'}
+    # Match only the two generated trace names returned by this process pair.
+    # Local entity generations are intentionally different on the two peers.
+    $summary=@()
+    foreach($role in 'host','guest'){
+        $stages=@($lines | Where-Object {$_ -cmatch ('^Coop launch stage=\S+ role='+$role+' ')})
+        $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
+        $expected=@('registered','attached',$middle,'stopping','detached')
+        if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
+        $elapsed=0L
+        for($i=0;$i -lt $expected.Count;$i++){
+            if($stages[$i] -cnotmatch ('^Coop launch stage='+$expected[$i]+' role='+$role+
+                ' (epoch=\d+ revision=\d+ generation=[1-9]\d*) tick=(\d+) elapsedMs=(\d+)$')){
+                throw "Missing or invalid $role launch stage $i"
+            }
+            if($i -eq 0){$binding=$Matches[1]}
+            if($binding -cne $Matches[1] -or ($i -le 2 -and [uint64]$Matches[2] -ne 0) -or
+                [long]$Matches[3] -lt $elapsed){throw "Inconsistent $role launch timing or binding"}
+            $elapsed=[long]$Matches[3]
+        }
+        $files=@($lines | Where-Object {$_ -cmatch ('^Fixture trace '+$role+' ')})
+        if($files.Count -ne 1 -or $files[0] -cnotmatch ('^Fixture trace '+$role+
+            ' ([a-f0-9]{32}) ([0-9]{8}-[0-9]{6}-'+$role+'-[a-f0-9]{32}\.jsonl$)')){
+            throw "Missing or ambiguous $role fixture trace"
+        }
+        $path=Join-Path $out ($Matches[1]+'\artifacts\il2cpp\sessions\'+$Matches[2])
+        if((Get-Item -LiteralPath $path).Length -gt 524288){throw 'Unbounded session trace'}
+        $rows=@(Get-Content -LiteralPath $path -Encoding UTF8 | ForEach-Object {ConvertFrom-Json -InputObject $_})
+        $start=@($rows|Where-Object action -eq 'synchronized-paused')
+        $checks=@($rows|Where-Object action -eq 'frozen-units-verified')
+        $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
+        $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
+        $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
+        $directory=@($rows|Where-Object action -eq 'world-directory')
+        if($start.Count -ne 1 -or $null -eq $start[0].frozenTick -or $start[0].frozenTick -ne 0 -or
+            $start[0].pair -notmatch '^[a-f0-9]{12}$' -or
+            $checks.Count -ne 2 -or $checks[0].data.phase -ne 'hello' -or $checks[1].data.phase -ne 'ready' -or
+            $checks[0].data.count -ne 1 -or $checks[1].data.count -ne 1 -or $directory.Count -ne 1 -or
+            @($rows|Where-Object {$_.role -ne $role -or $_.action -eq 'failure' -or
+                ($_.pair -and $_.pair -ne $start[0].pair) -or ($role -eq 'guest' -and $_.localSteps -ne 0)}).Count -or
+            $rows[-1].action -ne 'closed' -or $rows[-1].data.retirements -ne 1 -or
+            ($ticks -join ',') -ne ($aligned -join ',') -or $hits.Count -ne 1 -or
+            $hits[0].data.before -ne 100 -or $hits[0].data.after -ne 75 -or
+            ($role -eq 'host' -and $rebuilt.Count -ne 0) -or
+            ($role -eq 'guest' -and ($rebuilt.Count -ne 1 -or $rebuilt[0].data.Elements -ne $directory[0].data.Elements))){
+            throw "Inconsistent $role map, handoff or combat trace"
+        }
+        $summary+=[pscustomobject]@{Role=$role;Epoch=$start[0].epoch;Revision=$start[0].revision;Pair=$start[0].pair
+            MapBytes=$directory[0].data.bytes;Rebuilds=$rebuilt.Count;FrozenTick=$start[0].frozenTick
+            UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
+            Retirements=$rows[-1].data.retirements}
+    }
+    foreach($field in 'Epoch','Revision','Pair','MapBytes'){
+        if($summary[0].$field -ne $summary[1].$field){throw "Process traces disagree on $field"}
+    }
+    $summary|ConvertTo-Json -Depth 4|Set-Content -LiteralPath (Join-Path $out 'verified-pair.json') -Encoding UTF8
+    Write-Output ("Confirmed both peer ticks "+($aligned -join ','))
+}
+if($Members){Add-Content -LiteralPath $result -Value $audit}

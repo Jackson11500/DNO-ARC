@@ -1,0 +1,249 @@
+using System;
+using System.Diagnostics;
+using System.Threading;
+using DnoCoop.Core;
+
+namespace DnoCoop.Il2Cpp
+{
+    // One committed new map. The game adapter owns input/component access.
+    // This owner derives time, generation and boundaries from the actual
+    // gates. The lobby must still have an independently verified adapter.
+    internal sealed class NativeLaunch : IWorldHooks
+    {
+        readonly int owner=Thread.CurrentThread.ManagedThreadId;
+        readonly Stopwatch timer=Stopwatch.StartNew();
+        readonly Room room;
+        readonly bool host;
+        readonly LobbySelection selected;
+        readonly NativeWorldBinding binding;
+        readonly INativeMapWorld game;
+        readonly IReplicaFrameWorld filters;
+        readonly Action<string> log;
+        readonly ReplicaFrameGate guest;
+        HostFrameGate authority;
+        CoopSession session;
+        int version,cells;
+        bool attempted,installed,attaching,stopping,stopped,detached,busy,failed;
+        bool reportedStop,reportedPollError;
+
+        internal NativeLaunch(Room room,INativeMapWorld game,IReplicaFrameWorld filters,Action<string> log)
+        {
+            Require(room!=null && room.Started && room.Selection!=null && game!=null);
+            this.room=room;
+            this.game=game;
+            this.filters=filters;
+            this.log=log;
+            host=room.IsHost;
+            selected=room.Selection.Freeze();
+            selected.Validate();
+            Require(host==(filters==null) && selected.Kind==LobbyEntryKind.Map && !selected.Rejoin &&
+                selected.Options.Sandbox==null && selected.Options.EndlessHealth!=EndlessHealthRule.NotApplicable &&
+                selected.MapContentHash!=new string('0',64));
+            binding=game.WorldBinding;
+            Require(binding!=null && binding.Generation!=0 && binding.Matches());
+            if(!host)guest=new ReplicaFrameGate(binding,filters,log);
+        }
+
+        static void Require(bool value)
+        {
+            if(!value)throw new InvalidOperationException("Invalid native launch transition");
+        }
+
+        void Report(string phase,Exception error=null)
+        {
+            try
+            {
+                if(log!=null)log("Coop launch stage="+phase+" role="+(host?"host":"guest")+
+                    " epoch="+selected.Epoch+" revision="+selected.Revision+" generation="+binding.Generation+
+                    " tick="+CompletedTick+" elapsedMs="+timer.ElapsedMilliseconds+
+                    (error==null?"":" error="+error.GetType().Name));
+            }
+            catch { }
+        }
+
+        // Supply this gate and this IWorldHooks instance to the guest's
+        // independent interceptors before Arm. Identity is checked on use.
+        internal ReplicaFrameGate GuestGate {get{return guest;}}
+        internal CoopSession Session {get{return session;}}
+        internal bool Faulted {get{return failed || (host ? authority!=null && authority.Faulted : guest.Faulted);}}
+        internal bool NeedsRecoveryBoundary {get{return !host && guest.NeedsRecoveryBoundary;}}
+        internal bool ReadyToAttach {get{return session==null && !attaching && Armed(host,selected);}}
+        bool Owner {get{return Thread.CurrentThread.ManagedThreadId==owner;}}
+        public INativeMapWorld Game {get{return game;}}
+        public IntPtr Menu {get{return game.Menu;}}
+        public NativeWorldBinding WorldBinding {get{return binding;}}
+        public ulong WorldSequence {get{return binding.Generation;}}
+        public bool OwnsWorld {get{return game.WorldBinding==binding && game.OwnsWorld;}}
+        public bool DecoderVerified {get{return game.DecoderVerified;}}
+        public ReplicaLifecycle Replica {get{return host?null:guest.Replica;}}
+        public RootBoundary CurrentBoundary
+        {
+            get{return !Owner?RootBoundary.None:!host?guest.CurrentBoundary:
+                authority==null?RootBoundary.None:authority.CurrentBoundary;}
+        }
+        public ulong CompletedTick {get{return !host?guest.CompletedTick:authority==null?0:authority.CompletedTick;}}
+        public ulong SimulatedSteps {get{return host?CompletedTick:guest.SimulatedSteps;}}
+        public int? FrozenRevision {get{return host && authority!=null?authority.FrozenRevision:null;}}
+        public bool SchedulingFrozen {get{return host?authority!=null && authority.SchedulingFrozen:guest.SchedulingFrozen;}}
+
+        bool ContentReady()
+        {
+            return Owner && !stopping && !stopped && !detached && game.Armed(host,selected.Freeze()) &&
+                game.WorldBinding==binding && binding.Matches() && game.DecoderVerified && game.InputIntercepted &&
+                (host ? game.CaptureContractVerified : filters.SessionHooks==this && filters.InstalledFor(guest));
+        }
+
+        public bool Armed(bool asHost,LobbySelection choice)
+        {
+            return installed && asHost==host && choice!=null && selected.Same(choice) && ContentReady() &&
+                (host?authority.Armed:guest.Armed);
+        }
+
+        void CheckSelection()
+        {
+            Require(room.Active && room.Started && room.IsHost==host && selected.Same(room.Selection));
+        }
+
+        // Arm and attach are distinct: SetPlayerLoop may publish later.
+        internal void Arm()
+        {
+            Require(Owner && !attempted && !stopping && !busy);
+            attempted=true;
+            busy=true;
+            try
+            {
+                CheckSelection();
+                Require(ContentReady() && Menu!=IntPtr.Zero);
+                var menu=Menu;
+                var schema=NativeStart.Preflight(menu,selected.Freeze());
+                version=schema.SaveVersion;
+                cells=schema.FogCells;
+                Require(ContentReady() && Menu==menu && version>0 && cells>0 && cells<=4194304);
+                CheckSelection();
+                if(host)authority=new HostFrameGate(binding,selected,version,cells,ContentReady,log,
+                    ()=>game.WorldBinding==binding && game.InputIntercepted);
+                else guest.Arm();
+                installed=true;
+                Report("registered");
+            }
+            catch(Exception e) {failed=stopping=true;Report("arm-failed",e);throw;}
+            finally {busy=false;}
+        }
+
+        internal CoopSession Attach(string dataRoot,SessionManifest identity)
+        {
+            Require(Owner && !busy && ReadyToAttach && identity!=null);
+            busy=attaching=true;
+            try
+            {
+                CheckSelection();
+                if(host)
+                {
+                    session=new CoopSession(room,this,dataRoot,identity,version,cells);
+                    authority.Attach(session);
+                }
+                else session=guest.Attach(room,dataRoot,identity,version,cells);
+                Require(Armed(host,selected));
+                Report("attached");
+                return session;
+            }
+            catch(Exception e) {failed=stopping=true;Report("attach-failed",e);throw;}
+            finally {busy=attaching=false;}
+        }
+
+        public bool TryFenceGeneratedHost()
+        {
+            Require(host && Armed(true,selected));
+            bool held=authority.TryFenceGeneratedHost();
+            if(held)Report("generated-frozen");
+            return held;
+        }
+
+        public bool TryAdvanceHostStep()
+        {
+            Require(host && Armed(true,selected));
+            return authority.TryAdvanceHostStep();
+        }
+
+        public void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts)
+        {
+            Require(!host && Armed(false,selected) && baseline!=null && facts!=null);
+            guest.PrepareReplicaTick(tick);
+            game.PrepareReplica(tick,baseline,facts);
+            Require(Armed(false,selected) && guest.CompletedTick==tick && guest.Replica.IsolatedAtBoundary);
+            Report("replica-clock-bound");
+        }
+
+        public void SetPresentationTick(ulong tick)
+        {
+            Require(!host && Armed(false,selected));
+            guest.SetPresentationTick(tick);
+        }
+
+        public void Stop()
+        {
+            Require(Owner);
+            if(stopped)return;
+            stopping=stopped=true;
+            game.Stop();
+        }
+
+        // Called outside the roots. Returning true retains all interception
+        // and pins. The engine must report actual unload, never just a
+        // connection loss. A failed guest delegate requires a real, separate
+        // initialization fence via GuestGate.UnloadAtInitialization.
+        internal bool Poll(long now,bool cancel)
+        {
+            Require(Owner && !busy && attempted && CurrentBoundary==RootBoundary.None);
+            if(detached)return false;
+            busy=true;
+            try
+            {
+                if(cancel || Faulted)stopping=true;
+                if(!stopping)
+                {
+                    if(!ContentReady())failed=stopping=true;
+                    else
+                    {
+                        bool pending=host ? authority.Poll(now,false) : guest.Poll(now,false);
+                        if(pending && !Faulted)return true;
+                        failed=stopping=true;
+                    }
+                    Report("schedule-lost");
+                }
+                if(!reportedStop)
+                {
+                    reportedStop=true;
+                    Report(Faulted?"stopping-fault":session==null?"cancel-registration":"stopping");
+                }
+                if(!installed || host)
+                {
+                    if(authority!=null)authority.HoldForUnload();
+                    if(session!=null)session.Dispose();
+                    else room.Dispose();
+                    Stop();
+                    if(session!=null && (!game.Unloaded || !session.ReleaseAfterUnload(Menu)))return true;
+                    if(authority!=null && authority.Poll(now,true))return true;
+                }
+                else
+                {
+                    if(guest.AwaitingConfirmation && game.Unloaded)guest.ConfirmUnload();
+                    if(guest.Poll(now,true,session==null))return true;
+                    if(session==null)room.Dispose();
+                    Stop();
+                }
+                binding.Dispose();
+                detached=true;
+                Report("detached");
+                return false;
+            }
+            catch(Exception e)
+            {
+                failed=stopping=true;
+                if(!reportedPollError){reportedPollError=true;Report("poll-failed",e);}
+                throw;
+            }
+            finally {busy=false;}
+        }
+    }
+}

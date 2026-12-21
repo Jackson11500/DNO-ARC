@@ -1,0 +1,398 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using DnoCoop.Core;
+using DnoCoop.Transport;
+
+namespace DnoCoop.Il2Cpp
+{
+    internal enum UnitPart { Entity, Transform, Health }
+
+    internal interface IBattleWorld
+    {
+        ulong UnitGeneration(ulong id);
+        // Only stable, unparented world-space units. Return owned boxes from
+        // this generation, never live pointers into an archetype chunk.
+        Native.Ref ReadUnit(ulong id,ulong generation,UnitPart part);
+        IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice);
+        void DisplayUnit(StateRecord state,ulong generation,IntPtr localTransform);
+        bool Targetable(ulong id,ulong generation);
+        int FormationGroupFor(ulong id,ulong generation);
+        bool CanAttackPoint(ulong id,ulong generation,float x,float z);
+        ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group);
+        // Borrow UnitQueueCommand for AttackTarget and InAttackPoint for
+        // AttackPoint only for this call. Never retain the boxed pointer.
+        CommandResult Commit(CommandEnvelope order,byte slot,IntPtr attack);
+        // Use complete local tokens and the local prefab catalog. Never infer
+        // ownership or visibility from a client command or an arbitrary ID.
+        bool MatchesUnit(ulong id, ulong generation, int objectId, bool enemy);
+        bool InfantryPrefab(int objectId, out bool enemy);
+        void CollectChanges(Action<SpawnRecord> birth, Action<ulong,ulong> retire);
+        void ShowInfantry(SpawnRecord spawn);
+        void RemoveVisual(ulong id, ulong generation);
+    }
+
+    // Reliable p103 lifetimes around replaceable motion. One instance per
+    // sealed generation. Receive only queues decoded values, never ECS writes.
+    internal sealed class BattleUnits : IUnitMotionWorld
+    {
+        const int Limit = 100000, Backlog = 4096, Burst = 64;
+        sealed class Binding
+        {
+            internal ulong Id, Token;
+            internal int ObjectId;
+            internal bool Enemy, Published, Retired, Waiting;
+            internal double Sent;
+            internal float BornAt;
+            internal float? LastHealth;
+        }
+
+        struct Outgoing
+        {
+            internal byte[] Bytes;
+            internal Binding Birth;
+        }
+
+        readonly Dictionary<ulong,Binding> units = new Dictionary<ulong,Binding>();
+        readonly HashSet<ulong> tokens = new HashSet<ulong>();
+        internal readonly HashSet<ulong> Reserved=new HashSet<ulong>();
+        readonly Queue<Packet> inbound = new Queue<Packet>();
+        readonly Queue<Outgoing> outbound = new Queue<Outgoing>();
+        readonly Queue<Binding> awaiting = new Queue<Binding>();
+        readonly IBattleWorld world;
+        readonly NativeBattle battle;
+        readonly Action check;
+        readonly bool host;
+        readonly uint epoch;
+        ulong high;
+        bool collecting;
+        internal long Births, Retirements, Acks, Captured, Displayed, HealthDrops;
+        internal SessionTrace Trace;
+        internal int LiveCount { get { return checked(units.Count-(int)Retirements); } }
+        internal bool Settled
+        {
+            get { return inbound.Count==0 && outbound.Count==0 && awaiting.Count==0; }
+        }
+
+        internal void ValidatePause(StateRecord[] states)
+        {
+            if(!Settled || states.Length!=LiveCount) throw new InvalidDataException("Incomplete pause roster");
+            var seen=new HashSet<ulong>();
+            foreach(var state in states)
+            {
+                if(!seen.Add(state.Id) || !Admits(state) || !Live(state.Id,units[state.Id].Enemy) ||
+                    (units[state.Id].Enemy && (state.Flags & 4)==0))
+                    throw new InvalidDataException("Invalid paused actor");
+            }
+        }
+
+        void Changed(string action,Binding item)
+        {
+            if(Trace!=null && Trace.Sample(2))
+                Trace.Event(action,new { id=item.Id, prefab=item.ObjectId, enemy=item.Enemy, retired=item.Retired });
+        }
+
+        void RecordHealth(Binding item,float health)
+        {
+            if(item.LastHealth.HasValue && health<item.LastHealth.Value)
+            {
+                ++HealthDrops;
+                if(Trace!=null && Trace.Sample(2)) Trace.Event("health-drop",
+                    new { id=item.Id, before=item.LastHealth.Value, after=health });
+            }
+            item.LastHealth=health;
+        }
+
+        internal BattleUnits(bool host, uint epoch, NativeSaveFacts facts, IBattleWorld world, Action check,
+            Func<IntPtr> currentWorld)
+        {
+            this.host=host;
+            this.epoch=epoch;
+            this.world=world;
+            this.check=check;
+            check();
+            battle=new NativeBattle(host,world,check,currentWorld);
+            foreach (var item in facts.References.Values)
+            {
+                ulong id=(ulong)item.ReferenceId;
+                Reserved.Add(id);
+                high=Math.Max(high,id);
+                if (item.Kind!="units") continue;
+                if (!item.ObjectId.HasValue || !item.IsEnemy.HasValue)
+                    throw new InvalidDataException("Missing saved unit metadata");
+                Bind(id,item.ObjectId.Value,item.IsEnemy.Value,true);
+            }
+            check();
+        }
+
+        Binding Bind(ulong id, int objectId, bool enemy, bool published)
+        {
+            ulong token=world.UnitGeneration(id);
+            if (token==0 || units.Count>=Limit || units.ContainsKey(id) || !tokens.Add(token) ||
+                !world.MatchesUnit(id,token,objectId,enemy) || token!=world.UnitGeneration(id))
+                throw new InvalidDataException("Missing, mismatched or recycled unit binding");
+            var item=new Binding { Id=id, Token=token, ObjectId=objectId, Enemy=enemy, Published=published };
+            units.Add(id,item);
+            return item;
+        }
+
+        Binding Spawn(SpawnRecord value)
+        {
+            bool enemy;
+            if (value==null || value.Kind!=ReplicaEntityKind.Infantry || value.Citizen ||
+                value.Parent!=0 || value.CrewCount!=0 || value.CrewOwner!=0 ||
+                value.State.Id<=high || value.State.Id==ulong.MaxValue || value.State.Version!=1 ||
+                value.State.Health<=0 || units.Count>=Limit ||
+                !world.InfantryPrefab(value.ObjectId,out enemy) ||
+                (enemy && (value.State.Flags & 4)==0))
+                throw new InvalidDataException("Unsupported or out-of-order infantry spawn");
+            if(!Reserved.Add(value.State.Id))throw new InvalidDataException("Actor ID already used");
+            high=value.State.Id;
+            int prefab=value.ObjectId;
+            check();
+            float bornAt=value.State.HostTime;
+            if (!host) world.ShowInfantry(value);
+            check();
+            var binding=Bind(high,prefab,enemy,!host);
+            binding.BornAt=bornAt;
+            binding.LastHealth=value.State.Health;
+            ++Births;
+            Changed("spawn",binding);
+            return binding;
+        }
+
+        void Enqueue(Packet packet)
+        {
+            if (outbound.Count>=Backlog) throw new InvalidDataException("Unit send backlog");
+            outbound.Enqueue(new Outgoing { Bytes=Protocol.Encode(packet,6) });
+        }
+
+        void Born(SpawnRecord value)
+        {
+            if (!collecting) throw new InvalidOperationException("Outside host unit collection");
+            check();
+            if(value==null) throw new InvalidDataException("Missing unit spawn");
+            value.State=battle.Capture(value.State,world.UnitGeneration(value.State.Id));
+            var packet=new Packet { Epoch=epoch,Kind=MessageKind.Spawn,Spawn=value };
+            // Validate the complete p103 record before any native lookup.
+            var bytes=Protocol.Encode(packet,6);
+            if (outbound.Count>=Backlog) throw new InvalidDataException("Unit send backlog");
+            outbound.Enqueue(new Outgoing { Bytes=bytes, Birth=Spawn(Protocol.Decode(bytes,6).Spawn) });
+        }
+
+        void Retired(ulong id, ulong token)
+        {
+            if (!collecting) throw new InvalidOperationException("Outside host unit collection");
+            check();
+            Binding item;
+            if (!units.TryGetValue(id,out item) || item.Token!=token || item.Retired)
+                throw new InvalidDataException("Stale host retirement");
+            item.Retired=true;
+            ++Retirements;
+            Changed("retire",item);
+            // Terminal even when one of the previous state datagrams is late.
+            Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.Delete,Id=id,Version=ulong.MaxValue });
+        }
+
+        internal bool Receive(Channel channel, Packet packet)
+        {
+            bool ack=packet.Kind==MessageKind.SpawnAck;
+            if (!ack && packet.Kind!=MessageKind.Spawn && packet.Kind!=MessageKind.Delete) return false;
+            if (ack!=host || packet.Epoch!=epoch || channel!=PacketChannels.Expected(packet) ||
+                inbound.Count>=Backlog) throw new InvalidDataException("Invalid unit lifecycle packet");
+            inbound.Enqueue(packet);
+            return true;
+        }
+
+        void Apply(Packet packet)
+        {
+            Binding item;
+            if (host)
+            {
+                // PartyHost reduces identical acknowledgements from all sealed
+                // guests to one. A unit can retire before the last ack arrives.
+                if (!units.TryGetValue(packet.Id,out item) || !item.Waiting)
+                    throw new InvalidDataException("Unmatched infantry acknowledgement");
+                item.Waiting=false;
+                item.Published=!item.Retired;
+                ++Acks;
+                Changed("spawn-all-ack",item);
+                return;
+            }
+            if (packet.Kind==MessageKind.Spawn)
+            {
+                item=Spawn(packet.Spawn);
+                Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.SpawnAck,Id=item.Id });
+                ++Acks;
+                Changed("spawn-ack-queued",item);
+                return;
+            }
+            if (packet.Version!=ulong.MaxValue || !units.TryGetValue(packet.Id,out item) ||
+                item.Retired || UnitGeneration(item.Id)!=item.Token)
+                throw new InvalidDataException("Invalid replica retirement");
+            item.Retired=true;
+            check();
+            world.RemoveVisual(item.Id,item.Token);
+            check();
+            if (world.UnitGeneration(item.Id)!=0) throw new InvalidOperationException("Retired unit still bound");
+            ++Retirements;
+            Changed("retire",item);
+        }
+
+        internal void Boundary(UdpTransport transport, double now)
+        {
+            check();
+            int budget=Burst;
+            while (budget-- > 0 && inbound.Count!=0) Apply(inbound.Dequeue());
+            if (host)
+            {
+                while (awaiting.Count!=0 && !awaiting.Peek().Waiting) awaiting.Dequeue();
+                if (awaiting.Count!=0 && now-awaiting.Peek().Sent>30)
+                    throw new TimeoutException("Missing party infantry acknowledgement");
+                collecting=true;
+                try { world.CollectChanges(Born,Retired); }
+                finally { collecting=false; }
+            }
+            check();
+            var channel=host ? Channel.World : Channel.Control;
+            budget=Math.Min(Burst,128-transport.ReliableQueued(channel));
+            while (budget-- > 0 && outbound.Count!=0)
+            {
+                var item=outbound.Dequeue();
+                transport.Send(channel,item.Bytes);
+                if (item.Birth!=null)
+                {
+                    if (awaiting.Count>=Backlog) throw new InvalidDataException("Too many unconfirmed units");
+                    item.Birth.Waiting=true;
+                    item.Birth.Sent=now;
+                    awaiting.Enqueue(item.Birth);
+                }
+            }
+        }
+
+        internal bool Live(ulong id, bool enemy)
+        {
+            Binding unit;
+            return units.TryGetValue(id,out unit) && unit.Enemy==enemy && UnitGeneration(id)!=0 &&
+                world.MatchesUnit(id,unit.Token,unit.ObjectId,enemy) && UnitGeneration(id)==unit.Token;
+        }
+
+        internal void CheckBaseline(MapReplica.Visual[] frozen)
+        {
+            check();
+            if(frozen==null || frozen.Length!=units.Count)
+                throw new InvalidDataException("Invalid frozen unit roster");
+            foreach(var visual in frozen)
+            {
+                Binding item;
+                try
+                {
+                    if(!units.TryGetValue((ulong)visual.Id,out item) || item.ObjectId!=visual.ObjectId ||
+                        !Live(item.Id,item.Enemy))
+                        throw new InvalidOperationException("Unit binding changed during handoff");
+                    battle.VerifyFrozen(visual,item.Token);
+                    if(!Live(item.Id,item.Enemy))
+                        throw new InvalidOperationException("Unit binding changed during handoff");
+                    item.LastHealth=visual.Health;
+                }
+                catch
+                {
+                    if(Trace!=null)Trace.Event("frozen-unit-failed",new {id=visual.Id,prefab=visual.ObjectId});
+                    throw;
+                }
+            }
+            check();
+        }
+
+        internal bool Admits(StateRecord state)
+        {
+            Binding item;
+            return state.Version>1 && units.TryGetValue(state.Id,out item) && item.Published &&
+                !item.Retired && state.HostTime>=item.BornAt;
+        }
+
+        // A valid p103 command may belong to an adapter that is not installed.
+        // Only these orders can be dispatched through the direct unit path.
+        static bool DirectOrder(Operation operation)
+        {
+            switch (operation)
+            {
+                case Operation.AttackTarget:
+                case Operation.Move: case Operation.AttackMove: case Operation.Patrol: case Operation.AttackPoint:
+                case Operation.Stop: case Operation.ToggleHold: case Operation.QueueHold:
+                    return true;
+                default: return false;
+            }
+        }
+
+        internal bool ValidTargets(CommandEnvelope order)
+        {
+            // Garrison shares the unit checks. TownSession alone validates
+            // the selected tower and seats and executes the transaction.
+            if(!DirectOrder(order.Operation) && !Protocol.IsGarrison(order.Operation)) return false;
+            if(order.Operation==Operation.AttackTarget && !Live(order.Target,true)) return false;
+            HashSet<int> groups=Protocol.RequiresFormation(order.Operation)?new HashSet<int>():null;
+            foreach (ulong id in order.Targets)
+            {
+                if(!Live(id,false)) return false;
+                if(groups!=null)groups.Add(world.FormationGroupFor(id,units[id].Token));
+                if(order.Operation==Operation.AttackPoint &&
+                    !world.CanAttackPoint(id,units[id].Token,order.X,order.Z))return false;
+            }
+            if(groups!=null)
+            {
+                if(order.Formation==null || groups.Contains(0) || groups.Count!=order.Formation.Groups.Length)return false;
+                foreach(var group in order.Formation.Groups)if(!groups.Remove(group.ObjectId))return false;
+            }
+            return true;
+        }
+
+        internal CommandResult Commit(CommandEnvelope order,byte player)
+        {
+            if(!host) throw new InvalidOperationException("Replica cannot commit");
+            check();
+            if(!DirectOrder(order.Operation)) return new CommandResult { Code=ResultCode.UnsupportedState };
+            if(!ValidTargets(order)) return new CommandResult { Code=ResultCode.InvalidTarget };
+            return battle.Commit(order,player,this);
+        }
+
+        public ulong UnitGeneration(ulong id)
+        {
+            Binding item;
+            if (!units.TryGetValue(id,out item) || !item.Published || item.Retired) return 0;
+            if (world.UnitGeneration(id)!=item.Token)
+                throw new InvalidOperationException("Unit changed without reliable retirement");
+            return item.Token;
+        }
+
+        public IEnumerable<StateRecord> CaptureUnits(ActorCaptureSlice slice)
+        {
+            if (!host) throw new InvalidOperationException("Replica cannot capture");
+            foreach (var visual in world.CapturePresentation(slice))
+            {
+                var state=visual;
+                Binding item;
+                if (!units.TryGetValue(state.Id,out item) || item.Retired)
+                    throw new InvalidDataException("Unregistered unit capture");
+                if (!item.Published) continue;
+                state=battle.Capture(state,UnitGeneration(item.Id));
+                if (state.HostTime<item.BornAt) throw new InvalidDataException("Unit state predates spawn");
+                if (item.Enemy && (state.Flags & 4)==0) throw new InvalidDataException("Missing enemy visibility");
+                ++Captured;
+                RecordHealth(item,state.Health);
+                yield return state;
+            }
+        }
+
+        public void DisplayUnit(StateRecord state, ulong generation)
+        {
+            if (host || generation==0 || UnitGeneration(state.Id)!=generation ||
+                (units[state.Id].Enemy && (state.Flags & 4)==0))
+                throw new InvalidOperationException("Unsafe unit presentation");
+            check();
+            battle.Display(state,generation);
+            ++Displayed;
+            RecordHealth(units[state.Id],state.Health);
+        }
+    }
+}

@@ -1,0 +1,501 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using DnoCoop.Core;
+using P = System.IntPtr;
+
+namespace DnoCoop.Il2Cpp
+{
+    internal static class NativeStart
+    {
+        internal static void Preflight(P menu, LobbySelection selection)
+        {
+            if (Native.Fault == "catalog" || menu != Native.Menu || selection.Map != -59)
+                throw new InvalidDataException("catalog");
+        }
+    }
+
+    // The actual CLR closes and invokes these overloads. This verifies
+    // overload selection, boxing and the transaction, not IL2CPP AOT code.
+    struct Entity { internal Type Type; }
+    struct LoadData { internal Wrapper Value; }
+    struct LoadSceneData { internal int Index, Mode; }
+    sealed class Wrapper { internal P Save; }
+    struct ObjectRef { internal Wrapper Value; }
+    sealed class FakeManager
+    {
+        public void SetComponentData<T>(int system, T data) { throw new Exception("SystemHandle overload"); }
+        public void SetComponentData<T>(Entity entity, T data)
+        {
+            if (entity.Type != typeof(T) || Native.State != 4 || !Native.Fenced)
+                throw new Exception("Unexpected ECS target or time");
+            if (typeof(T) == typeof(LoadData))
+            {
+                if (((LoadData)(object)data).Value.Save != Native.Save) throw new Exception("Wrong payload");
+                Native.Events += "d";
+                Native.Boundary("payload");
+                if (Native.Fault == "first setter") throw new InvalidDataException("missing AOT");
+            }
+            else
+            {
+                var scene = (LoadSceneData)(object)data;
+                if (scene.Index != 17 || scene.Mode != 6 || Native.Events != "d")
+                    throw new Exception("Scene published before payload or with a hardcoded index");
+                Native.Events += "s";
+                Native.Boundary("scene");
+                if (Native.Fault == "scene setter") throw new InvalidDataException("missing AOT");
+            }
+        }
+    }
+
+    internal static unsafe partial class Native
+    {
+        const string Raw = "Components.RawComponents.";
+        const string WrapperName = Raw + "LoadDataManagedWrapper";
+        const string Growth = "ScriptableObjectDefinitions.ConfigOverrides.EndlessOverrideSaveData";
+        static readonly Dictionary<string, string> fields = new Dictionary<string, string>();
+        static readonly HashSet<string> methods = new HashSet<string>();
+        static readonly List<object> objects = new List<object> { null };
+        internal static readonly P Menu = Box("menu"), Save = Box("save"), World = Box("world"),
+            Options = Box("options"), Manager = Box(new FakeManager()), Loader = Box("loader"),
+            Replacement = Box("replacement"), OtherManager = Box(new FakeManager());
+        internal static P DefaultWorld, ManagerWorld, MenuManager;
+        internal static ulong Sequence;
+        internal static bool Retired;
+        internal static Action<string> Boundary;
+        internal static int Pins, State, Destroyed, Mutations;
+        internal static bool Fenced, Loading;
+        internal static string Fault, Events;
+        internal static Wrapper Wrapper;
+        internal static readonly HashSet<Type> Entities = new HashSet<Type>();
+        static P Box(object value)
+        {
+            if (value == null) return P.Zero;
+            if (value is Type || value is Wrapper)
+            {
+                int index = objects.IndexOf(value);
+                if (index >= 0) return (P)index;
+            }
+            objects.Add(value);
+            return (P)(objects.Count - 1);
+        }
+        static object Get(P value) { return objects[(int)value]; }
+        internal static void Reset(string fault)
+        {
+            if (Pins != 0 || Entities.Count != 0) throw new Exception("Leaked fixture state");
+            Fault = fault;
+            State = 8;
+            Mutations = Destroyed = 0;
+            Loading = Fenced = false;
+            DefaultWorld = ManagerWorld = World;
+            MenuManager = Manager;
+            Sequence = 1UL << 42;
+            Retired = false;
+            Boundary = phase => { };
+            Events = "";
+            Wrapper = null;
+        }
+        internal sealed class Ref : IDisposable
+        {
+            public P Value;
+            internal Ref(P value) { Value = Need(value, "reference"); ++Pins; }
+            public void Dispose() { if (Value != P.Zero) --Pins; Value = P.Zero; }
+        }
+        internal static P Need(P p, string what)
+        {
+            if (p == P.Zero) throw new InvalidDataException("No " + what);
+            return p;
+        }
+        internal static string Text(P p) { return (string)Get(p); }
+        internal static int Int(P p) { return (int)Get(p); }
+        internal static ulong ReadUInt64(P p) { return (ulong)Get(p); }
+        internal static bool Bool(P p) { return (bool)Get(p); }
+        internal static bool Alive(P p) { return p != P.Zero; }
+        internal static P Class(string name) { return Box(name); }
+        internal static P TypeOf(string name)
+        {
+            switch (name)
+            {
+                case "Unity.Entities.EntityManager": return Box(typeof(FakeManager));
+                case "Unity.Entities.Entity": return Box(typeof(Entity));
+                case Raw + "LoadData": return Box(typeof(LoadData));
+                case Raw + "LoadSceneData": return Box(typeof(LoadSceneData));
+                case "System.Void": return Box(typeof(void));
+                default: return Box(name);
+            }
+        }
+        internal static P ExactObject(P value, P type) { return Need(value, Text(type)); }
+        internal static void ValueClass(P type) { Need(type, "type"); }
+        internal static P Unbox(P value) { return value; }
+        internal static P EmptyBox(P type)
+        {
+            if (Text(type) == Raw + "LoadData") return Box(new LoadData());
+            if (Text(type) == Raw + "LoadSceneData") return Box(new LoadSceneData());
+            throw new Exception(Text(type));
+        }
+        static P il2cpp_array_new(P type, UIntPtr size)
+        {
+            int n = (int)(uint)size;
+            return Text(type) == "System.Type" ? Box(new Type[n]) : Box(new object[n]);
+        }
+        static P il2cpp_runtime_invoke(P method, P instance, P* args, out P error)
+        {
+            error = P.Zero;
+            if (Text(method) == "ReadWrite") return *args;
+            if (instance != Manager || !Fenced) throw new Exception("Invalid ECS invocation");
+            if (Text(method) == "CreateEntity")
+            {
+                Type type = (Type)((object[])Get(*args))[0];
+                if (!Entities.Add(type)) throw new Exception("Duplicate entity");
+                Boundary(type == typeof(LoadData) ? "create payload" : "create scene");
+                return Box(new Entity { Type = type });
+            }
+            if (Text(method) == "DestroyEntity")
+            {
+                Type type = ((Entity)Get(*args)).Type;
+                if (!Entities.Remove(type)) throw new Exception("Destroying a borrowed entity");
+                Events += type == typeof(LoadData) ? "D" : "S";
+                Boundary("undo");
+                return P.Zero;
+            }
+            throw new Exception(Text(method));
+        }
+        internal static P ExactMethod(P type, string name, bool isStatic, string result, params string[] args)
+        {
+            methods.Add(Text(type) + "\t" + (isStatic ? "static method" : "method") + "\t" + name + "\t" +
+                args.Length + "\t" + result + "\t" + string.Join(", ", args));
+            return Box(name);
+        }
+        internal static string FieldShape(string type, string member)
+        {
+            string result;
+            switch (member)
+            {
+                case "entityManager": result = "Unity.Entities.EntityManager"; break;
+                case "Data": result = "Unity.Entities.UnityObjectRef`1<" + WrapperName + ">"; break;
+                case "LoadedData": result = Fault == "ABI" ? "System.String" : "Utility.SaveContainer"; break;
+                case "_loadData": result = WrapperName; break;
+                case "sceneLoadMode": result = "UnityEngine.SceneManagement.LoadSceneMode"; break;
+                case "currentMissionOpenState": result = "UI.MainMenuScripts.MissionOpenState"; break;
+                case "serializedMissionConfig": result = "System.String"; break;
+                case "sandboxOverrideSaveData": result = "System.Nullable`1<ScriptableObjectDefinitions.ConfigOverrides.SandboxOverrideSaveData>"; break;
+                case "endlessOverrideSaveData": result = "System.Nullable`1<" + Growth + ">"; break;
+                case "waveUnitsHealthIncrease": result = "System.Boolean"; break;
+                case "fogMapStatic": case "activePerks": result = "System.Int32[]"; break;
+                default: result = "System.Int32"; break;
+            }
+            fields[type + "\tfield\t" + member + "\t\t"] = result;
+            return result;
+        }
+        internal static void Verify(string path)
+        {
+            var required = new HashSet<string>(methods);
+            foreach (var pair in fields) required.Add(pair.Key + pair.Value + "\t");
+            required.Add("Unity.Entities.EntityManager\tmethod\tSetComponentData\t2\tSystem.Void\tUnity.Entities.Entity, #935");
+            required.Add("Unity.Entities.UnityObjectRef`1\tmethod\tset_Value\t1\tSystem.Void\t#4344");
+            required.Add("Unity.Entities.UnityObjectRef`1\tmethod\tget_Value\t0\t#4344\t");
+            int total = required.Count;
+            foreach (string line in File.ReadLines(path))
+            {
+                string[] p = line.Split('\t');
+                if (p.Length != 7) continue;
+                var args = p[6].Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries);
+                required.Remove(string.Join("\t", p.Skip(1).Take(5)) + "\t" + string.Join(", ", args.Select(a => a.Split(' ')[0])));
+            }
+            if (required.Count != 0) throw new Exception("Missing metadata " + string.Join("\n", required));
+            Console.WriteLine("PASS offline metadata " + total + " declarations including open methods");
+        }
+
+        internal sealed class SingletonReader
+        {
+            internal int Count(P manager, string name)
+            {
+                if (manager == OtherManager && DefaultWorld == Replacement) return 0;
+                if (manager != Manager || ManagerWorld != World || DefaultWorld != World || Retired)
+                    throw new Exception("Stale manager query");
+                if (Fault == name) return 1;
+                return Entities.Contains(Get(TypeOf(name)) as Type) ? 1 : 0;
+            }
+        }
+        internal static P Static(string type, string name, params P[] args)
+        {
+            switch (name)
+            {
+                case "CurrentThreadIsMainThread": return Box(Fault != "thread");
+                case "get_Instance": return Menu;
+                case "get_DefaultGameObjectInjectionWorld": return Fault == "world" ? P.Zero : DefaultWorld;
+                case "CreateInstance": ++Mutations; Wrapper = new Wrapper(); return Box(Wrapper);
+                case "Destroy":
+                    if (Get(args[0]) != Wrapper || Entities.Count != 0 || Loading) throw new Exception("Unsafe destruction");
+                    ++Destroyed;
+                    return P.Zero;
+            }
+            throw new Exception(name);
+        }
+        internal static P StaticField(string type, string name)
+        {
+            switch (name)
+            {
+                case "Instance": return Options;
+                case "Menu": return Box(8);
+                case "Load": return Box(4);
+                case "GameWorldLoaderSceneIndex": return Box(Fault == "index" ? 0 : 17);
+                case "Single": return Box(6);
+            }
+            throw new Exception(name);
+        }
+        internal static P Field(P obj, string name)
+        {
+            switch (name)
+            {
+                case "inGame": return Box(Fault == "game");
+                case "inMapEditor": return Box(Fault == "editor");
+                case "defaultSettings": case "\u0441ommonConfiguration": case "mapGenerator": case "data": return Box(name);
+                case "missionIndex": return Box(Fault == "map" ? 12 : -59);
+                case "difficultyIndex": return Box(Fault == "difficulty" ? 0 : 1);
+                case "currentSavesVersion": return Box(31);
+                case "saveVersion": return Box(Fault == "version" ? 27 : 31);
+                case "serializedMissionConfig": return Fault == "embedded" ? Box("{}") : P.Zero;
+                case "sandboxOverrideSaveData": return Fault == "sandbox" ? Box(name) : P.Zero;
+                case "endlessMissions": return Box(new[] { "mission" });
+                case "missionId": return Box(-59);
+                case "difficulties": return Box(new[] { "easy", "selected" });
+                case "fogMapStatic": return Box(new int[Fault == "grid" ? 8 : 9]);
+                case "mapSeed": return Box(Fault == "seed" ? 12 : 17);
+                case "seedOverride": return Box(Fault == "preset" ? 5 : 0);
+                case "activePerks": return Box(new[] { Fault == "perks" ? 3 : 2 });
+                case "endlessOverrideSaveData": return Box(name);
+                case "waveUnitsHealthIncrease": return Box(Fault != "growth");
+                case "entityManager": return MenuManager;
+                case "currentMissionOpenState": return Box(State);
+                case "LoadedData": return Wrapper.Save;
+                case "Data": return Box(new ObjectRef { Value = ((LoadData)Get(obj)).Value });
+                case "_loadData": return Loading ? Box(Wrapper) : P.Zero;
+            }
+            throw new Exception(name);
+        }
+        internal static void PutInt(P obj, string name, int value)
+        {
+            if (name != "sceneIndex") throw new Exception("Unexpected scalar write");
+            objects[(int)obj] = new LoadSceneData { Index = value };
+        }
+        internal static void PutValue(P obj, string name, P value)
+        {
+            if (name == "sceneLoadMode")
+                objects[(int)obj] = new LoadSceneData { Index = ((LoadSceneData)Get(obj)).Index, Mode = Int(value) };
+            else if (name == "currentMissionOpenState" && obj == Options) State = Int(value);
+            else if (name == "Data") objects[(int)obj] = new LoadData { Value = ((ObjectRef)Get(value)).Value };
+            else throw new Exception("Unexpected write " + name);
+        }
+        internal static void PutReference(P obj, string name, P value)
+        {
+            if (Get(obj) != Wrapper || name != "LoadedData") throw new Exception(name);
+            Wrapper.Save = value;
+        }
+        internal static P ValueCall(P obj, string name, params P[] args)
+        {
+            switch (name)
+            {
+                case "get_World": return obj == OtherManager ? Replacement : ManagerWorld;
+                case "CompleteAllJobs": Fenced = true; Boundary("jobs"); return P.Zero;
+                case "set_Value": objects[(int)obj] = new ObjectRef { Value = Wrapper }; return P.Zero;
+                case "get_Value": return Fault == "reference" ? P.Zero : Box(((ObjectRef)Get(obj)).Value);
+                case "Exists":
+                    if (ManagerWorld != World || DefaultWorld != World || MenuManager != Manager || Retired)
+                        throw new Exception("Stale manager access");
+                    return Box(Entities.Contains(((Entity)Get(args[0])).Type));
+            }
+            throw new Exception(name);
+        }
+        internal static P Call(P obj, string name, params P[] args)
+        {
+            object value = Get(obj);
+            switch (name)
+            {
+                case "IsSubclassOf": return Box(true);
+                case "get_GlobalFieldSizeSqr": return Box(Text(obj) == "selected" ? 9 : 4);
+                case "get_SequenceNumber": return Box(Sequence);
+                case "get_IsCreated": return Box(obj != World || !Retired);
+                case "GetExistingSystemManaged": return Loader;
+                case "GetValueImpl": return Box(((Array)value).GetValue(*(int*)args[0]));
+                case "SetValueImpl": ((Array)value).SetValue(Get(args[0]), *(int*)args[1]); return P.Zero;
+                case "get_Length": return Box(((Array)value).Length);
+                case "GetMethods": return Box(((Type)value).GetMethods());
+                case "get_Name": return Box(((MethodInfo)value).Name);
+                case "get_IsStatic": return Box(((MethodInfo)value).IsStatic);
+                case "get_ReturnType": return Box(((MethodInfo)value).ReturnType);
+                case "get_IsGenericMethodDefinition": return Box(((MethodInfo)value).IsGenericMethodDefinition);
+                case "get_ContainsGenericParameters": return Box(((MethodInfo)value).ContainsGenericParameters);
+                case "GetParameters": return Box(((MethodInfo)value).GetParameters());
+                case "GetGenericArguments": return Box(((MethodInfo)value).GetGenericArguments());
+                case "get_ParameterType": return Box(((ParameterInfo)value).ParameterType);
+                case "MakeGenericMethod":
+                    if (Fault == "AOT") throw new InvalidDataException("AOT");
+                    return Box(((MethodInfo)value).MakeGenericMethod((Type[])Get(args[0])));
+                case "Invoke":
+                    try { return Box(((MethodInfo)value).Invoke(Get(args[0]), (object[])Get(args[1]))); }
+                    catch (TargetInvocationException ex) { throw ex.InnerException; }
+            }
+            throw new Exception(name);
+        }
+    }
+
+    static class TestNativeLoad
+    {
+        static int checks;
+        static LobbySelection Selection()
+        {
+            return new LobbySelection { Epoch = 3, Revision = 2, Kind = LobbyEntryKind.Map, Map = -59, Difficulty = 1,
+                Options = new GameStartOptions { Seed = 17, Perks = new[] { 2 }, EndlessHealth = EndlessHealthRule.Growing } };
+        }
+        static void Check(bool ok, string name)
+        {
+            if (!ok) throw new Exception(name);
+            Console.WriteLine("PASS " + name);
+            ++checks;
+        }
+        static void Reject(string fault, int lostAt = -1, string events = "", string lostAfter = null)
+        {
+            Native.Reset(fault);
+            var selection = Selection();
+            if (fault == "rejoin") { selection.Rejoin = true; selection.Options = new GameStartOptions(); }
+            int calls = 0;
+            try
+            {
+                NativeLoad.Begin(Native.Menu, Native.Save, selection, () => {
+                    ++calls;
+                    if (fault == "changed" && calls == 2) selection.Revision++;
+                    return calls != lostAt && Native.Events != lostAfter;
+                });
+            }
+            catch (InvalidDataException)
+            {
+                Check(Native.Entities.Count == 0 && Native.Pins == 0 && Native.State == 8 &&
+                    Native.Mutations == Native.Destroyed && Native.Events == events, fault);
+                return;
+            }
+            throw new Exception("Expected failure " + fault);
+        }
+        static void Drift(string phase, string cause, string expected, int entities)
+        {
+            Native.Reset(phase == "undo" ? "scene setter" : "");
+            Native.Sequence = 0;
+            Native.Boundary = at => {
+                if (at != phase) return;
+                if (cause == "sequence") Native.Sequence++;
+                else if (cause == "manager") Native.ManagerWorld = Native.Replacement;
+                else if (cause == "menu manager") Native.MenuManager = Native.OtherManager;
+                else if (cause == "replacement")
+                {
+                    Native.DefaultWorld = Native.Replacement;
+                    Native.MenuManager = Native.OtherManager;
+                }
+                else throw new Exception(cause);
+            };
+            bool failed = false;
+            try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
+            catch (InvalidDataException) { failed = true; }
+            string reason = phase + " " + cause;
+            Check(failed && Native.Events == expected && Native.Entities.Count == entities &&
+                Native.State == (entities == 0 ? 8 : 4), "reject drift without foreign rollback " + reason);
+            if (entities == 0)
+            {
+                Check(Native.Pins == 0 && Native.Mutations == 0, "no allocation after jobs drift " + reason);
+                return;
+            }
+            Check(Native.Pins == 2 && Native.Destroyed == 0 && !NativeLoad.ReleaseAfterUnload(Native.Menu),
+                "retain original world and wrapper on drift " + reason);
+            // Simulate verified engine unload. An empty replacement must not
+            // free the payload while its original world might still be alive.
+            Native.Entities.Clear();
+            Native.State = 8;
+            Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "empty scene cannot mask drift " + reason);
+            Native.DefaultWorld = Native.Replacement;
+            Native.MenuManager = Native.OtherManager;
+            Native.Retired = true;
+            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins == 0 && Native.Destroyed == 1,
+                "release once original world is disposed " + reason);
+        }
+        static void LoaderTookPayload()
+        {
+            Native.Reset("");
+            Native.Sequence = 0;
+            Native.Boundary = at => {
+                if (at != "scene") return;
+                Native.Entities.Remove(typeof(LoadData));
+                Native.Loading = true;
+            };
+            bool failed = false;
+            try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
+            catch (InvalidDataException) { failed = true; }
+            Check(failed && Native.Events == "dsS" && Native.Entities.Count == 0 && Native.State == 8,
+                "missing payload after scene submission aborts the handoff");
+            Check(Native.Pins == 2 && Native.Destroyed == 0 && !NativeLoad.ReleaseAfterUnload(Native.Menu),
+                "rollback must not destroy a loader-owned wrapper");
+            Native.Loading = false;
+            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Destroyed == 1 && Native.Pins == 0,
+                "release only after loader drops the borrowed reference");
+        }
+        static void Main(string[] args)
+        {
+            Console.WriteLine("Runtime " + Environment.Version);
+            Native.Reset("");
+            string message = null;
+            NativeLoad.Inspect(s => message = s);
+            Check(message.Contains("matched") && Native.Mutations == 0 && !Native.Fenced && Native.Pins == 0, "read-only inspection");
+            if (args.Length != 0) Native.Verify(args[0]);
+            foreach (string fault in new[] { "catalog", "rejoin", "thread", "game", "editor", "ABI", "AOT", "world",
+                "version", "map", "difficulty", "embedded", "sandbox", "grid", "seed", "preset", "growth", "perks",
+                "index", "reference", "changed", "Components.RawComponents.LoadData", "Components.RawComponents.LoadSceneData",
+                "Components.RawComponents.LoadSceneInProgress", "Components.RawComponents.UnloadSceneData",
+                "Components.RawComponents.UnloadSceneInProgress", "Components.SingletonComponents.GameRunningSingleton" })
+                Reject(fault);
+            Reject("isolation not armed", 1);
+            Reject("lost ownership during preparation", 2);
+            Reject("lost isolation after jobs", 3);
+            Reject("lost isolation before scene", -1, "dD", "d");
+            Reject("lost isolation after scene", -1, "dsSD", "ds");
+            Reject("first setter", -1, "dD");
+            Reject("scene setter", -1, "dsSD");
+            foreach (var cause in new[] { "replacement", "sequence", "manager", "menu manager" })
+                Drift("jobs", cause, "", 0);
+            Drift("create payload", "replacement", "", 1);
+            Drift("payload", "sequence", "d", 1);
+            Drift("create scene", "manager", "d", 2);
+            Drift("scene", "menu manager", "ds", 2);
+            Drift("scene", "replacement", "ds", 2);
+            Drift("undo", "replacement", "dsS", 1);
+            LoaderTookPayload();
+            Native.Reset("");
+            Native.Sequence = 0;
+            NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
+            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 2 &&
+                Native.State == 4, "first Unity world with raw sequence zero");
+            Native.Entities.Clear();
+            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins == 0, "zero sequence unload");
+            Native.Reset("");
+            NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
+            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.State == 4 &&
+                Native.Pins == 2 && Native.Destroyed == 0, "exact setter, native index and payload before scene");
+            bool duplicate = false;
+            try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
+            catch (InvalidDataException) { duplicate = true; }
+            Check(duplicate && Native.Events == "ds", "duplicate start blocked");
+            Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "live component retained");
+            Native.Entities.Clear();
+            Native.Fault = "Components.RawComponents.LoadSceneInProgress";
+            Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "wrapper retained during scene transfer");
+            Native.Fault = "Components.SingletonComponents.GameRunningSingleton";
+            Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "wrapper retained in active world");
+            Native.Fault = "";
+            Native.Loading = true;
+            Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "loader-owned wrapper retained");
+            Native.Loading = false;
+            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && NativeLoad.ReleaseAfterUnload(Native.Menu) &&
+                Native.Destroyed == 1 && Native.Pins == 0, "only release once after unload");
+            Console.WriteLine("Checks passed " + checks);
+        }
+    }
+}

@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using DnoCoop.Core;
+using DnoCoop.Transport;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Consecutive World records form a revision. Resources is its final
+    // record, even if only the buildings changed. No ECS access during Poll.
+    internal sealed partial class TownSession
+    {
+        const int Limit=32768, Window=128;
+        readonly bool host;
+        readonly uint epoch;
+        readonly ITownWorld world;
+        readonly Action check;
+        readonly NativeTown native;
+        readonly SessionTrace trace;
+        readonly HashSet<ulong> reserved;
+        readonly BattleUnits units;
+        readonly Dictionary<ulong,int> buildings=new Dictionary<ulong,int>();
+        readonly Dictionary<ulong,SectionCell> cells=new Dictionary<ulong,SectionCell>();
+        readonly Dictionary<ulong,byte> buildingFlags=new Dictionary<ulong,byte>();
+        readonly HashSet<ulong> created=new HashSet<ulong>();
+        readonly Dictionary<ulong,byte> facing=new Dictionary<ulong,byte>();
+        readonly Dictionary<ulong,ulong> tokens=new Dictionary<ulong,ulong>();
+        readonly Dictionary<ulong,int> initial=new Dictionary<ulong,int>();
+        readonly Queue<byte[]> outbound=new Queue<byte[]>();
+        readonly Queue<Packet> inbound=new Queue<Packet>();
+        readonly List<Packet> batch=new List<Packet>();
+        readonly ulong[] receipts=new ulong[6];
+        int mask;
+        int sectionBudget;
+        ulong revision,delivered,acknowledged;
+        double deadline;
+        bool granted;
+        internal bool Ready {get{return granted;}}
+        internal bool Pending {get{return !granted || (host && acknowledged!=revision);}}
+        internal ulong Revision {get{return revision;}}
+
+        internal TownSession(bool host,uint epoch,NativeSaveFacts facts,ITownWorld world,Action check,
+            SessionTrace trace,BattleUnits units)
+        {
+            this.host=host;
+            this.epoch=epoch;
+            this.world=world;
+            this.check=check;
+            this.trace=trace;
+            this.units=units;
+            this.reserved=units.Reserved;
+            native=new NativeTown(world,check);
+            foreach(var item in facts.References.Values)
+            {
+                if(item.Kind=="citizens" || item.Kind=="resourcesSourcesSaveData")
+                    saved.Add((ulong)item.ReferenceId,item.Kind);
+                if(item.Kind=="buildings")
+                {
+                    if(!item.ObjectId.HasValue)throw new InvalidDataException("Building without prefab");
+                    initial.Add((ulong)item.ReferenceId,item.ObjectId.Value);
+                }
+            }
+        }
+
+        static void Require(bool value)
+        {
+            if(!value)throw new InvalidDataException("Invalid town revision");
+        }
+
+        internal static bool Handles(Operation op)
+        {
+            return op==Operation.Build || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
+                Protocol.IsResearch(op) || op==Operation.SetRally || Protocol.IsGarrison(op) || op==Operation.SwapTowerSlots;
+        }
+
+        bool Live(ulong id)
+        {
+            int prefab;
+            ulong token;
+            return buildings.TryGetValue(id,out prefab) && tokens.TryGetValue(id,out token) && token!=0 &&
+                world.BuildingToken(id,prefab)==token;
+        }
+
+        static CommandResult Reject(ResultCode code)
+        {
+            return new CommandResult{Code=code};
+        }
+
+        internal CommandResult Commit(CommandEnvelope order,byte slot)
+        {
+            if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
+            check();
+            if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            bool build=order.Operation==Operation.Build;
+            if(Protocol.IsGarrison(order.Operation) || order.Operation==Operation.SwapTowerSlots)
+                return Garrison(order,slot);
+            if(!build && (order.Operation!=Operation.ManageBuilding || order.Management.Action!=BuildingAction.Demolish))
+                return Production(order,slot);
+            if(build)
+            {
+                if(order.Build.FreeGrant || order.Build.Fields.Length!=0 ||
+                    !world.KnownBuilding(order.Build.ObjectId))return Reject(ResultCode.InvalidTarget);
+                bool sections=order.Build.Sections.Length!=0;
+                if(world.IsSection(order.Build.ObjectId)!=sections)return Reject(ResultCode.InvalidTarget);
+                if(sections)return Sections(order,slot);
+            }
+            else
+            {
+                // Validate the entire selection before requesting one capped
+                // refund. Never recycle the first building's price for a batch.
+                foreach(ulong id in order.Targets)if(!Live(id))return Reject(ResultCode.InvalidTarget);
+            }
+            CommandResult result=native.Settle(order,slot,!build,true);
+            if(result.Code!=ResultCode.Committed)return result;
+            if(result.Applied!=(build?1:order.Targets.Length) || result.Created==null ||
+                result.Created.Length!=(build?1:0) || result.BuildItems.Length!=0)
+                throw new InvalidOperationException("Ambiguous town settlement");
+            Publish(false);
+            if(build)
+            {
+                ulong id=result.Created[0];
+                if(!created.Contains(id) || !Live(id) || buildings[id]!=order.Build.ObjectId ||
+                    facing[id]!=order.Build.Orientation)throw new InvalidOperationException("Unbound construction");
+            }
+            else foreach(ulong id in order.Targets)
+                if(buildings.ContainsKey(id))throw new InvalidOperationException("Removal not confirmed");
+            if(trace.Sample(3))trace.Event("construction",new { revision,slot,order.Sequence,build,
+                recipe=build?order.Build.ObjectId:0,orientation=build?order.Build.Orientation:0,result.Applied });
+            return result;
+        }
+
+        // The original wall route can have independent failures. Requote each
+        // cell against the now current inventory and publish one final batch.
+        // ExecuteTown returns the newly registered id in Created for one cell.
+        CommandResult Sections(CommandEnvelope order,byte slot)
+        {
+            var route=order.Build.Sections;
+            if(route.Length>sectionBudget)return Reject(ResultCode.QueueFull);
+            sectionBudget-=route.Length;
+            var reply=new CommandResult{BuildItems=new BuildItemResult[route.Length]};
+            var seen=new HashSet<ulong>();
+            for(int i=0;i<route.Length;i++)
+            {
+                var cell=new CommandEnvelope{Operation=Operation.Build,Epoch=order.Epoch,Sequence=order.Sequence,
+                    Build=new BuildRequest{ObjectId=order.Build.ObjectId,Sections=new[]{route[i]}}};
+                var result=native.Settle(cell,slot,false,true);
+                var item=new BuildItemResult{Code=result.Code};
+                if(result.Code==ResultCode.Committed)
+                {
+                    Require(result.Applied==1 && result.Created.Length==1 && result.Created[0]!=0 &&
+                        seen.Add(result.Created[0]));
+                    item.Entity=result.Created[0];
+                    ++reply.Applied;
+                }
+                reply.BuildItems[i]=item;
+            }
+            reply.Code=reply.Applied==0?reply.BuildItems[0].Code:
+                reply.Applied==route.Length?ResultCode.Committed:ResultCode.Partial;
+            if(reply.Applied!=0)
+            {
+                Publish(false);
+                for(int i=0;i<route.Length;i++)
+                {
+                    ulong id=reply.BuildItems[i].Entity;
+                    if(id==0)continue;
+                    SectionCell actual;
+                    Require(created.Contains(id) && Live(id) && buildings[id]==order.Build.ObjectId &&
+                        cells.TryGetValue(id,out actual) && actual.X==route[i].X && actual.Z==route[i].Z);
+                }
+            }
+            if(trace.Sample(3))trace.Event("wall-route",new { revision,slot,order.Sequence,
+                count=route.Length,reply.Applied,code=(int)reply.Code });
+            return reply;
+        }
+
+        static bool IsTown(Packet p)
+        {
+            return ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison || p.Kind==MessageKind.Resources || p.Kind==MessageKind.BuildingSpawn ||
+                p.Kind==MessageKind.Building || (p.Kind==MessageKind.Delete && p.Version!=ulong.MaxValue);
+        }
+
+        static ulong Version(Packet p)
+        {
+            if(p.Kind==MessageKind.Resources)return p.Resources.Version;
+            if(p.Kind==MessageKind.Delete)return p.Version;
+            if(p.Kind==MessageKind.Garrison)return p.Garrison.Version;
+            if(ProductionKind(p.Kind))return ProductionVersion(p);
+            return p.Building.State.Version;
+        }
+
+        internal bool Receive(Channel channel,Packet packet)
+        {
+            if(!IsTown(packet))return false;
+            Require(!host && channel==Channel.World && packet.Epoch==epoch && inbound.Count<Limit);
+            inbound.Enqueue(packet);
+            return true;
+        }
+
+        // Distinct Control receipts, authenticated by the actual sending
+        // slot. Byte six is outside the p103 transport's party reductions.
+        internal static byte[] Receipt(uint epoch,ulong version,bool grant)
+        {
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream))
+            {
+                writer.Write(0x41544E44u);
+                writer.Write((ushort)1);
+                writer.Write((byte)(grant?254:253));
+                writer.Write(epoch);
+                writer.Write(version);
+                return stream.ToArray();
+            }
+        }
+
+        internal bool ReceiveControl(Channel channel,int slot,byte[] data)
+        {
+            if(data.Length<4 || data[0]!='D' || data[1]!='N' || data[2]!='T' || data[3]!='A')return false;
+            Require(channel==Channel.Control && data.Length==19 && slot>=0 && slot<6 && (mask & (1<<slot))!=0);
+            using(var reader=new BinaryReader(new MemoryStream(data,false)))
+            {
+                Require(reader.ReadUInt32()==0x41544E44u && reader.ReadUInt16()==1 &&
+                    reader.ReadByte()==(host?253:254) && reader.ReadUInt32()==epoch);
+                ulong value=reader.ReadUInt64();
+                if(!host)
+                {
+                    Require(value==1 && revision>=1);
+                    if(granted)return true;
+                    granted=true;
+                    trace.Mark("town-ready");
+                }
+                else
+                {
+                    Require(value!=0 && value<=delivered);
+                    if(value<=receipts[slot])return true;
+                    Require(value==receipts[slot]+1);
+                    receipts[slot]=value;
+                }
+            }
+            return true;
+        }
+
+        void Validate(Packet[] changes,ulong next)
+        {
+            var seen=new HashSet<ulong>();
+            created.Clear();
+            foreach(var p in changes)
+            {
+                Require(p.Epoch==epoch && IsTown(p) && Version(p)==next && p.Kind!=MessageKind.Resources);
+                if(ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison)continue;
+                bool removal=p.Kind==MessageKind.Delete;
+                ulong id=removal?p.Id:p.Building.State.Id;
+                Require(id!=0 && seen.Add(id));
+                if(removal)
+                {
+                    if(residents.Remove(id))continue;
+                    Require(next>1 && buildings.Remove(id));
+                    tokens.Remove(id);
+                    cells.Remove(id);
+                    buildingFlags.Remove(id);
+                    facing.Remove(id);
+                    trainers.Remove(id);
+                    management.Remove(id);
+                    continue;
+                }
+                int prefab=p.Building.ObjectId;
+                Require(world.KnownBuilding(prefab));
+                if(p.Kind==MessageKind.BuildingSpawn)
+                {
+                    Require(!buildings.ContainsKey(id) && buildings.Count<BuildingRecord.MaxBuildings);
+                    if(next==1)Require(initial.ContainsKey(id) && initial[id]==prefab);
+                    else Require(reserved.Add(id));
+                    buildings.Add(id,prefab);
+                    created.Add(id);
+                    facing.Add(id,p.Building.Orientation);
+                }
+                else Require(buildings.ContainsKey(id) && buildings[id]==prefab && Live(id) &&
+                    facing[id]==p.Building.Orientation);
+                buildingFlags[id]=p.Building.Flags;
+                if(world.IsSection(prefab))
+                {
+                    var b=p.Building;
+                    SectionCell old;
+                    Require(b.MinX==b.MaxX && b.MinZ==b.MaxZ && (!cells.TryGetValue(id,out old) ||
+                        (old.X==b.MinX && old.Z==b.MinZ)));
+                    var cell=new SectionCell{X=b.MinX,Z=b.MinZ};
+                    cell.Validate();
+                    cells[id]=cell;
+                }
+            }
+            if(next==1)Require(buildings.Count==initial.Count);
+            ValidateProduction(changes,next);
+            ValidateGarrison(changes,next);
+        }
+
+        void Accept(Packet[] changes,ResourcesRecord stock)
+        {
+            check();
+            Require(stock.Version==revision+1 && stock.Version!=ulong.MaxValue);
+            Validate(changes,stock.Version);
+            if(!host)
+            {
+                var display=new Packet[changes.Length];
+                for(int i=0;i<changes.Length;i++)display[i]=Protocol.Decode(Protocol.Encode(changes[i],6),6);
+                world.PresentTown(display,new ResourcesRecord{Version=stock.Version,Values=(int[])stock.Values.Clone()});
+            }
+            check();
+            foreach(var p in changes)
+                if(p.Kind==MessageKind.BuildingSpawn || p.Kind==MessageKind.Building)
+                {
+                    ulong id=p.Building.State.Id;
+                    ulong token=world.BuildingToken(id,buildings[id]);
+                    Require(token!=0 && (!tokens.ContainsKey(id) || tokens[id]==token));
+                    tokens[id]=token;
+                }
+            revision=stock.Version;
+            ++trace.TownBatches;
+            trace.TownRecords+=changes.Length;
+            if(revision==1 || trace.Sample(3))
+                trace.Event(host?"town-publish":"town-apply",new { revision, count=changes.Length,
+                    buildings=buildings.Count, residents=residents.Count, sources=sources.Count, research=research.Current,
+                    trainers=trainers.Count, wood=stock.Values[5], stone=stock.Values[9], money=stock.Values[17] });
+        }
+
+        void Publish(bool baseline)
+        {
+            check();
+            ulong next=checked(revision+1);
+            var changes=new List<Packet>();
+            foreach(var p in world.CaptureTown(baseline,next))
+            {
+                Require(p!=null && IsTown(p) && p.Kind!=MessageKind.Resources && outbound.Count<Limit-1);
+                p.Epoch=epoch;
+                var bytes=Protocol.Encode(p,6);
+                changes.Add(Protocol.Decode(bytes,6));
+                outbound.Enqueue(bytes);
+            }
+            var stock=native.Stock(next,null);
+            var end=Protocol.Encode(new Packet{Kind=MessageKind.Resources,Epoch=epoch,Resources=stock},6);
+            Accept(changes.ToArray(),stock);
+            outbound.Enqueue(end);
+        }
+
+        internal void Begin(int members,double now)
+        {
+            mask=members;
+            deadline=now+60;
+            trace.Mark("town-baseline");
+        }
+
+        internal void Boundary(UdpTransport transport,double now)
+        {
+            check();
+            if(host)
+            {
+                sectionBudget=BuildRequest.MaxSections;
+                if(revision==0)Publish(true);
+                ulong complete=revision;
+                for(int i=1;i<6;i++)if((mask & (1<<i))!=0)complete=Math.Min(complete,receipts[i]);
+                if(complete>acknowledged)
+                {
+                    acknowledged=complete;
+                    deadline=now+60;
+                    if(!granted)
+                    {
+                        granted=true;
+                        transport.Send(Channel.Control,Receipt(epoch,1,true));
+                        trace.Mark("town-ready",new {mask});
+                    }
+                }
+                if(granted && world.TownChanged && revision-acknowledged<Window && outbound.Count<Limit/2)
+                    Publish(false);
+                int budget=Math.Min(64,128-transport.ReliableQueued(Channel.World));
+                while(budget-- > 0 && outbound.Count!=0)
+                {
+                    byte[] bytes=outbound.Dequeue();
+                    transport.Send(Channel.World,bytes);
+                    if(bytes[6]==(byte)MessageKind.Resources)++delivered;
+                }
+            }
+            else
+            {
+                int budget=256;
+                // A later World revision may overtake the initial Control
+                // grant. Keep it queued until everyone has the baseline.
+                while(budget-- > 0 && inbound.Count!=0 && (granted || revision==0))
+                {
+                    var p=inbound.Dequeue();
+                    ulong value=Version(p);
+                    if(value<=revision)continue;
+                    Require(value==revision+1 && batch.Count<Limit);
+                    if(batch.Count==0)deadline=now+60;
+                    if(p.Kind!=MessageKind.Resources)batch.Add(p);
+                    else
+                    {
+                        Accept(batch.ToArray(),p.Resources);
+                        batch.Clear();
+                        transport.Send(Channel.Control,Receipt(epoch,revision,false));
+                    }
+                }
+            }
+            if(!Pending && batch.Count==0)deadline=now+60;
+            if(now>deadline)throw new TimeoutException("Town delivery timeout");
+            check();
+        }
+    }
+}

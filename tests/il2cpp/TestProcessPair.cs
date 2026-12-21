@@ -1,0 +1,166 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+using DnoCoop.Core;
+using DnoCoop.Il2Cpp;
+
+// No shared static driver or exchange directory. Only the endpoint and the
+// child exit status cross the process boundary outside the real UDP stack.
+// Native game calls and the map content use the existing synthetic fixture.
+static class TestProcessPair
+{
+    public static int Main(string[] args)
+    {
+        try { TestCoopSession.ProcessPair(args); return 0; }
+        catch(Exception e) { Console.Error.WriteLine(e); return 1; }
+    }
+}
+
+static partial class TestCoopSession
+{
+    static void PairPlay(bool host, Room room, Driver d, string path, SessionManifest identity, Process guest=null)
+    {
+        Action lobby=()=>{room.Tick();if(!room.Active)throw new IOException(room.Status());};
+        Wait(()=>room.Joined && room.Selection!=null,lobby);
+        // The host only polls. Both the new revision and Start originate
+        // from the guest over UDP with the normal roster and revision gates.
+        if(!host)room.Select(-119,5,room.Selection.Revision);
+        Wait(()=>room.Selection.Revision==2 && !room.PendingEdit,lobby);
+        var selection=room.Selection;
+        Check(selection.Map==-119 && selection.Difficulty==5 && selection.Options.Seed==381,
+            "guest map and difficulty reach both processes with the expected seed");
+        if(!host)
+        {
+            room.SetReady(selection.Revision,true);
+            Wait(()=>room.CanStart,lobby);
+            room.Start(selection.Revision);
+        }
+        Wait(()=>room.Started,lobby);
+        var launch=d.Schedule(room);
+        if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
+            throw new Exception("missing controlled loop readback");
+        var session=launch.Attach(path,identity);
+        Action tick=d.Frame;
+        try
+        {
+            d.Released=true;
+            Wait(()=>session.Running,tick);
+            Check(d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
+                launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
+                (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
+                d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
+                "one frozen world transfer and party start");
+            if(!host)Check(session.RequestTime(SessionTimeAction.Double),"guest requests double speed");
+            Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
+            Check(session.TimeState.Speed==2,"authoritative speed reached peer");
+            if(host) { d.Born=true;d.Position=83;d.Hp=40;d.Sample=2; }
+            else
+            {
+                Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40,tick);
+                Check(d.Births==1 && d.LocalSteps==0 && session.RequestTime(SessionTimeAction.Pause),
+                    "spawn and movement received before guest pause");
+            }
+            Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);
+            ulong stopped=launch.CompletedTick;
+            Check(stopped>0 && d.Enemy && d.EnemyHp==100,"paused at host tick "+stopped);
+            if(!host)
+            {
+                Check(session.Submit(new CommandEnvelope{ Operation=Operation.AttackTarget,
+                    Targets=new ulong[]{42},Target=71 }),"guest attacks while paused between roots");
+                Wait(()=>d.Seen==1,tick);
+                Check(launch.CompletedTick==stopped && d.EnemyHp==100 && d.Applied==0 &&
+                    session.RequestTime(SessionTimeAction.Resume),"receipt precedes damage, then guest resumes");
+            }
+            Wait(()=>session.TimeState.Version==4 && !d.Paused && d.EnemyHp==75,tick);
+            if(!host)Check(session.RequestTime(SessionTimeAction.Pause),"guest acknowledges damage through second pause");
+            Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
+            Check(launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&
+                RootDispatch.Active.Simulations==(int)d.LocalSteps && (host? d.Applied==1 && d.LocalSteps==launch.CompletedTick :
+                d.Applied==0 && d.LocalSteps==0),"host applied damage once at tick "+launch.CompletedTick);
+            if(host)
+            {
+                d.Dead=true;
+                Wait(()=>d.Applied==2,tick);
+                Check(!d.Enemy && d.EnemyHp==75,"guest command after reliable death");
+                // Keep the transport alive through the guest's last receipt.
+                // A local commit alone cannot prove delivery to another process.
+                Check(guest.WaitForExit(8000) && guest.ExitCode==0,"guest verified the final receipt before host exit");
+            }
+            else
+            {
+                Wait(()=>d.Removals==1,tick);
+                Check(!d.Enemy && d.LocalSteps==0 && session.Submit(new CommandEnvelope {
+                    Operation=Operation.Stop,Targets=new ulong[]{42} }),"guest retires replica without simulation");
+                Wait(()=>d.Seen==2,tick);
+            }
+        }
+        finally
+        {
+            Check(d.ReleaseSchedule() && Native.Pins==0 && NativeCapture.Open==0 &&
+                !File.Exists(d.Received),"released private transfer and all world handles");
+        }
+        // Identify just this run's generated trace. Do not scan previous
+        // test directories or print the machine's full working path.
+        Console.WriteLine("Fixture trace "+(host?"host":"guest")+" "+Path.GetFileName(path)+" "+
+            Path.GetFileName(session.TracePath));
+    }
+
+    internal static void ProcessPair(string[] args)
+    {
+        Console.WriteLine("Runtime "+Environment.Version);
+        bool host=args.Length==0;
+        int port=0;
+        if(host)
+        {
+            using(var endpoint=new UdpClient(new IPEndPoint(IPAddress.Loopback,0)))
+                port=((IPEndPoint)endpoint.Client.LocalEndPoint).Port;
+        }
+        else if(args.Length!=2 || args[0]!="guest" || !int.TryParse(args[1],out port) || port<1024 || port>65535)
+            throw new ArgumentException("Expected local guest endpoint");
+        string path=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
+            Guid.NewGuid().ToString("N"))).FullName;
+        var id=new SessionManifest{GameHash=new string('A',64),AdapterHash=new string('B',64),
+            SchemaHash=new string('C',64),ContentHash=new string('D',64)};
+        using(var room=new Room(path,host?"host":"guest",id.GameHash))
+        {
+            var driver=new Driver(host,true,host?0UL:1UL<<40);
+            room.Configure((map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
+                MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}},s=>true);
+            if(host)
+            {
+                room.HostOnAddress(port,"127.0.0.1");
+                room.Select(-117,4,0);
+                var start=new ProcessStartInfo { FileName=Environment.ProcessPath,UseShellExecute=false,
+                    CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
+                start.ArgumentList.Add(typeof(TestProcessPair).Assembly.Location);
+                start.ArgumentList.Add("guest");
+                start.ArgumentList.Add(port.ToString());
+                using(var child=Process.Start(start))
+                {
+                    var output=child.StandardOutput.ReadToEndAsync();
+                    var errors=child.StandardError.ReadToEndAsync();
+                    try { PairPlay(true,room,driver,path,id,child); }
+                    finally
+                    {
+                        // Each child wait has its own deadline. Never stop a
+                        // running game, or any other process, on test failure.
+                        if(!child.WaitForExit(16000))throw new TimeoutException("guest exit");
+                        Console.Write(output.Result);
+                        if(child.ExitCode!=0)throw new Exception("Guest failure: "+errors.Result);
+                    }
+                    Check(child.Id!=Environment.ProcessId,"separate local processes");
+                }
+                Console.WriteLine("Checks passed "+checks);
+            }
+            else
+            {
+                room.Join("127.0.0.1",port,"");
+                PairPlay(false,room,driver,path,id);
+                Console.WriteLine("Guest checks passed "+checks);
+            }
+        }
+    }
+}

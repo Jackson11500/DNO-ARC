@@ -1,0 +1,295 @@
+using System;
+using System.IO;
+using System.Threading;
+using DnoCoop.Core;
+using P = System.IntPtr;
+using N = DnoCoop.Il2Cpp.Native;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Owns the native world for a single committed map. The scheduler, ECS
+    // component adapters are supplied locally. The map reader is fixed.
+    // There is deliberately no fallback to ReadGame on wire bytes.
+    internal sealed class NativeWorldDriver : IDisposable, INativeWorldReader
+    {
+        const string World="Unity.Entities.World", Manager="Unity.Entities.EntityManager";
+        readonly int owner=Thread.CurrentThread.ManagedThreadId;
+        readonly bool host;
+        readonly IWorldHooks hooks;
+        readonly ReplicaLifecycle replica;
+        readonly LobbySelection selected;
+        readonly int version, cells;
+        readonly SessionTrace trace;
+        NativeWorldBinding binding;
+        ulong sequence;
+        bool submitted, stopped, drained;
+
+        internal NativeWorldDriver(bool host,IWorldHooks hooks,LobbySelection selected,
+            int version,int cells,SessionTrace trace)
+        {
+            this.host=host;
+            this.hooks=hooks;
+            this.selected=selected.Freeze();
+            this.version=version;
+            this.cells=cells;
+            this.trace=trace;
+            replica=hooks.Replica;
+            CheckThread();
+            if(!hooks.DecoderVerified || host!=(replica==null))
+                throw new InvalidOperationException("Unverified native map contract");
+            P type=N.Class(Manager);
+            N.ExactMethod(N.Class(World),"get_EntityManager",false,Manager);
+            N.ExactMethod(type,"get_World",false,World);
+            N.ExactMethod(type,"get_Version",false,"System.Int32");
+            N.ExactMethod(type,"CompleteAllJobs",false,"System.Void");
+        }
+
+        void CheckThread()
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner ||
+                !N.Bool(N.Static("UnityEngine.Object","CurrentThreadIsMainThread")))
+                throw new InvalidOperationException("Outside native world thread");
+        }
+
+        internal void Guard(RootBoundary expected=RootBoundary.Simulation)
+        {
+            CheckThread();
+            if(stopped || !hooks.DecoderVerified || !hooks.Armed(host,selected.Freeze()) ||
+                expected==RootBoundary.None || hooks.CurrentBoundary!=expected || hooks.Replica!=replica)
+                throw new InvalidOperationException("Native scheduling fence unavailable");
+        }
+
+        P Preflight()
+        {
+            Guard();
+            var menu=hooks.Menu;
+            if(submitted || menu==P.Zero) throw new InvalidOperationException("Unexpected world submission");
+            var schema=NativeStart.Preflight(menu,selected.Freeze());
+            Guard();
+            if(menu!=hooks.Menu || schema.SaveVersion!=version || schema.FogCells!=cells)
+                throw new InvalidOperationException("Native launch schema changed");
+            return menu;
+        }
+
+        internal void BeginHost(Room room)
+        {
+            if(!host || !hooks.Game.CaptureContractVerified) throw new InvalidOperationException("Capture contract unavailable");
+            P menu=Preflight();
+            submitted=true;
+            trace.Mark("start-new-game");
+            NativeStart.BeginHost(menu,room,selected.Freeze(),()=>{
+                Guard();
+                return menu==hooks.Menu && hooks.Game.CaptureContractVerified;
+            });
+        }
+
+        internal P Handle { get { return binding==null ? P.Zero : binding.Root.Value; } }
+        internal ulong RawSequence { get { return binding.RawSequence; } }
+        internal bool MatchesWorld
+        {
+            get
+            {
+                return !stopped && binding!=null && hooks.WorldBinding==binding && hooks.OwnsWorld &&
+                    sequence!=0 && hooks.WorldSequence==sequence && binding.Generation==sequence && binding.Matches();
+            }
+        }
+
+        internal void CheckWorld(RootBoundary expected=RootBoundary.Simulation)
+        {
+            Guard(expected);
+            if(!MatchesWorld)throw new InvalidOperationException("Native world replaced");
+        }
+
+        void Pin()
+        {
+            Guard();
+            if(submitted!=host || binding!=null || hooks.WorldSequence==0)
+                throw new InvalidOperationException("Invalid native generation");
+            binding=hooks.WorldBinding;
+            sequence=hooks.WorldSequence;
+            trace.World=sequence;
+            CheckWorld();
+            trace.Mark("bind-world",new { unitySequence=binding.RawSequence });
+        }
+
+        internal void BindReplica()
+        {
+            if(host || replica.Sequence!=0)throw new InvalidOperationException("Unexpected replica binding");
+            Pin();
+        }
+
+        bool Isolated()
+        {
+            CheckWorld();
+            return !host && replica.Sequence==sequence && replica.IsolatedAtBoundary &&
+                hooks.SimulatedSteps==0;
+        }
+
+        // Never delegate parsing the received map to a game-specific reader.
+        // WorldFiles has already locked and hashed both files. The hooks
+        // still have to approve game-specific content and the load fence.
+        public NativeSaveFacts ReadVerifiedWorld(Stream input,SessionManifest manifest,int[] frozenExplored,
+            Action<int,float,float,float,float> unit)
+        {
+            if(stopped || manifest==null || manifest.Map!=selected.Map || manifest.Difficulty!=selected.Difficulty)
+                throw new InvalidDataException("Wrong binary world selection");
+            byte[] plain;
+            var facts=WorldTransfer.Read(input,out plain,frozenExplored,unit);
+            if(facts.FogCells!=cells || facts.SaveVersion!=version || facts.Map!=manifest.Map ||
+                facts.Difficulty!=manifest.Difficulty)throw new InvalidDataException("Wrong binary world selection");
+            var budget=new WorldRecordReader();
+            try { budget.CheckCapacity(plain); }
+            catch
+            {
+                trace.Event("map-preflight-failed",new {budget.Stage,budget.OwnerId,budget.Key,budget.Elements});
+                throw;
+            }
+            trace.Event("world-directory",new { bytes=input.Length,plainBytes=plain.Length,entities=facts.References.Count,
+                cells=facts.FogCells,pickups=facts.PickableCount,budget.Elements });
+            return facts;
+        }
+
+        Native.Ref ConstructReplica(Stream input, NativeSaveFacts facts,int[] explored)
+        {
+            var reader=new WorldRecordReader();
+            try
+            {
+                var result=reader.RebuildReplica(input,facts,explored,Isolated,NativeSaveCodec.RewriteReplica);
+                trace.Mark("map-rebuilt",new { reader.Objects,reader.Written,reader.Elements });
+                return result;
+            }
+            catch
+            {
+                trace.Event("map-rebuild-failed",new { reader.Stage,reader.OwnerId,reader.Key,reader.Written });
+                throw;
+            }
+        }
+
+        internal void BeginReplica(string path,ulong tick,MapReplica baseline,NativeSaveFacts facts)
+        {
+            if(host || baseline==null || facts==null || !replica.IsolatedAtBoundary)
+                throw new InvalidOperationException("Unprotected world load");
+            P menu=Preflight();
+            submitted=true;
+            trace.FrozenTick=tick;
+            if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
+            trace.Mark("materialize-verified-map");
+            // The coordinator holds both read locks across this call. The
+            // decoder constructs only the locally verified field allowlist.
+            using(var input=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            using(var container=ConstructReplica(input,facts,baseline.Explored))
+            {
+                if(container==null || container.Value==P.Zero || input.Position!=input.Length)
+                    throw new InvalidDataException("Incomplete verified map construction");
+                if(!Isolated() || hooks.Menu!=menu)
+                    throw new InvalidOperationException("Replica fence lost");
+                N.ExactObject(container.Value,N.Class("Utility.SaveContainer"));
+                hooks.PrepareReplica(tick,baseline,facts);
+                if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
+                trace.Mark("native-load");
+                NativeLoad.Begin(menu,container.Value,selected.Freeze(),Isolated);
+                if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
+            }
+        }
+
+        void CheckReplica(RootBoundary phase)
+        {
+            CheckWorld(phase);
+            if(host || !replica.IsolatedAtBoundary || replica.Sequence!=sequence || hooks.SimulatedSteps!=0)
+                throw new InvalidOperationException("Replica fence lost");
+        }
+
+        internal void PumpReplica(RootBoundary phase)
+        {
+            CheckReplica(phase);
+            if(phase==RootBoundary.Initialization)
+            {
+                if(replica.NeedsLoader)
+                {
+                    replica.LoadStep();
+                    CheckReplica(phase);
+                    if(replica.NeedsBinding) trace.Mark("loader-finished");
+                }
+                replica.BeforeInitialization();
+            }
+            else
+            {
+                if(replica.NeedsBinding) trace.Mark("apply-baseline");
+                if(replica.NeedsStart) trace.Mark("deferred-start");
+                replica.BeforeSimulation();
+            }
+            CheckReplica(phase);
+        }
+
+        internal bool TryFreezeHost()
+        {
+            Guard();
+            if(!host || !submitted || binding!=null) throw new InvalidOperationException("Unexpected host freeze");
+            if(!hooks.TryFenceGeneratedHost()) return false;
+            Pin();
+            return true;
+        }
+
+        internal FrozenFrame ReadFrozen()
+        {
+            CheckWorld();
+            if(!hooks.SchedulingFrozen || (!host && (!Isolated() || !replica.FrozenAndBound)))
+                throw new InvalidOperationException("Native world not frozen");
+            ulong tick=hooks.CompletedTick;
+            P world=Handle;
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
+            {
+                P value=manager.Value;
+                if(N.ValueCall(value,"get_World")!=world)
+                    throw new InvalidOperationException("Foreign entity manager");
+                if(!drained)
+                {
+                    trace.Mark("complete-jobs");
+                    N.ValueCall(value,"CompleteAllJobs");
+                    drained=true;
+                    CheckWorld();
+                }
+                int revision=N.Int(N.ValueCall(value,"get_Version"));
+                CheckWorld();
+                if(host && hooks.FrozenRevision!=revision)
+                    throw new InvalidOperationException("Host revision changed after generation");
+                if(!hooks.SchedulingFrozen || tick!=hooks.CompletedTick || N.ValueCall(value,"get_World")!=world)
+                    throw new InvalidOperationException("World changed while waiting for the party");
+                return new FrozenFrame(sequence,tick,revision);
+            }
+        }
+
+        // Only call after actual unload is observed, with the replacement
+        // menu. NativeStart/Load independently reject a live loader.
+        internal bool ReleaseAfterUnload(P menu)
+        {
+            CheckThread();
+            if(!stopped)return false;
+            if(replica!=null)
+            {
+                if(binding!=null && (binding!=hooks.WorldBinding || binding.Root.Value==P.Zero ||
+                    binding.Generation!=replica.Sequence))
+                    throw new InvalidOperationException("Lost original replica binding during unload");
+                if(!replica.UnloadStep())return false;
+                ReleaseBinding();
+            }
+            if(!hooks.Game.Unloaded)return false;
+            return !submitted || (host ? NativeStart.ReleaseAfterUnload(menu) : NativeLoad.ReleaseAfterUnload(menu));
+        }
+
+        void ReleaseBinding()
+        {
+            if(binding!=null)binding.Dispose();
+            binding=null;
+        }
+
+        public void Dispose()
+        {
+            if(stopped) return;
+            stopped=true;
+            // BeginUnload is a signal. UnloadStep still needs the original
+            // inventory and world reference to restore the guarded systems.
+            if(replica==null || replica.Sequence==0)ReleaseBinding();
+        }
+    }
+}

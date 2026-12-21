@@ -1,0 +1,210 @@
+using System;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using P = System.IntPtr;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Inspect closed runtime types rather than constructing a generic method
+    // or guessing the layout of ECS structs. No unmanaged buffers or offsets.
+    internal static unsafe partial class Native
+    {
+        [DllImport(Lib)] static extern uint il2cpp_method_get_flags(P method, out uint implementationFlags);
+
+        // Match the offline metadata notation. FullName alone includes assembly
+        // versions for closed types, and is null for open type parameters.
+        static string Shape(P type, int depth)
+        {
+            Need(type, "runtime type");
+            if (depth > 8 || Bool(Call(type, "get_ContainsGenericParameters")))
+                throw new InvalidOperationException("Open or recursive IL2CPP signature");
+            if (Bool(Call(type, "get_IsByRef")))
+                return Shape(Call(type, "GetElementType"), depth + 1) + "&";
+            if (!Bool(Call(type, "get_IsGenericType")))
+                return Text(Call(type, "get_FullName")).Replace('+', '/');
+            P definition = Call(type, "GetGenericTypeDefinition");
+            string name = Text(Call(definition, "get_FullName")).Replace('+', '/');
+            P arguments = Call(type, "GetGenericArguments");
+            int count = Int(Call(arguments, "get_Length"));
+            if (count < 1 || count > 16) throw new InvalidOperationException("Unexpected generic arity");
+            var names = new string[count];
+            for (int i = 0; i < count; ++i)
+                names[i] = Shape(Call(arguments, "GetValueImpl", (P)(&i)), depth + 1);
+            return name + "<" + string.Join(",", names) + ">";
+        }
+
+        static string ShapeOf(P type)
+        {
+            return Shape(il2cpp_type_get_object(Need(type, "type descriptor")), 0);
+        }
+
+        internal static string FieldShape(string type, string field)
+        {
+            P f = Need(il2cpp_class_get_field_from_name(Class(type), field), field);
+            return ShapeOf(il2cpp_field_get_type(f));
+        }
+
+        // An exact overload lookup is also needed for ReadOnly(System.Type)
+        // and CreateEntityQuery(ComponentType[]) on the current ECS runtime.
+        internal static P ExactMethod(P klass, string name, bool isStatic, string result, params string[] args)
+        {
+            for (P k = Need(klass, "method class"); k != P.Zero; k = il2cpp_class_get_parent(k))
+            {
+                P iter = P.Zero, m, match = P.Zero;
+                while ((m = il2cpp_class_get_methods(k, ref iter)) != P.Zero)
+                {
+                    uint flags;
+                    if (il2cpp_method_get_param_count(m) != args.Length || il2cpp_method_is_generic(m) != 0 ||
+                        Marshal.PtrToStringAnsi(il2cpp_method_get_name(m)) != name ||
+                        ((il2cpp_method_get_flags(m, out flags) & 16) != 0) != isStatic) continue;
+                    int i = 0;
+                    while (i < args.Length && ShapeOf(il2cpp_method_get_param(m, (uint)i)) == args[i]) ++i;
+                    if (i != args.Length || ShapeOf(il2cpp_method_get_return_type(m)) != result) continue;
+                    if (match != P.Zero) throw new AmbiguousMatchException(Name(k) + "." + name);
+                    match = m;
+                }
+                if (match != P.Zero) return match;
+            }
+            throw new MissingMethodException(Name(klass), name + "(" + string.Join(",", args) + ") -> " + result);
+        }
+
+        internal static P ParameterClass(P method, uint index)
+        {
+            if (index >= il2cpp_method_get_param_count(Need(method, "method"))) throw new ArgumentOutOfRangeException("index");
+            return Need(il2cpp_class_from_type(Need(il2cpp_method_get_param(method, index), "parameter")), "parameter class");
+        }
+
+        internal static P ReturnClass(P method)
+        {
+            return Need(il2cpp_class_from_type(Need(il2cpp_method_get_return_type(Need(method, "method")), "return type")),
+                "return class");
+        }
+
+        internal static void ValueClass(P klass)
+        {
+            if (il2cpp_class_is_valuetype(Need(klass, "value class")) == 0)
+                throw new InvalidOperationException("Not a value type: " + Name(klass));
+        }
+
+        internal static int EnumByte(string type,string member)
+        {
+            using(var field=new Ref(ExactObject(StaticField(type,member),Class(type))))
+            {
+                P raw=ExactObject(Field(field.Value,"value__"),Class("System.Byte"));
+                return Marshal.ReadByte(Unbox(raw));
+            }
+        }
+
+        internal static P ExactObject(P value, P klass)
+        {
+            if (ObjectClass(value) != Need(klass, "expected class"))
+                throw new InvalidOperationException("Expected " + Name(klass) + ", got " + Name(ObjectClass(value)));
+            return value;
+        }
+
+        internal static P EmptyBox(P klass)
+        {
+            ValueClass(klass);
+            // Only allocate storage. The caller invokes the checked native
+            // value-type constructor and must dispose the resulting value.
+            return ExactObject(Need(il2cpp_object_new(klass), "boxed value"), klass);
+        }
+
+        internal static ulong ReadUInt64(P obj)
+        {
+            return *(ulong*)Unbox(ExactObject(obj, Class("System.UInt64")));
+        }
+
+        // The two five-argument Create overloads differ in the fourth
+        // argument. Never select one by arity or manufacture an Entity.
+        internal static P CreateAttack(int group,P entity,P point)
+        {
+            const string queue="Components.RawComponents.FightComponents.UnitQueueCommand",
+                kind="Utility.EnumsStorage.UnitQueueCommandType", skill="Utility.EnumsStorage.UnitSkillType",
+                actor="Unity.Entities.Entity", vector="Unity.Mathematics.float2";
+            P type=Class(queue);
+            P method=ExactMethod(type,"Create",true,queue,"System.Int32",kind,skill,actor,vector);
+            using(var attack=new Ref(ExactObject(StaticField(kind,"Attack"),Class(kind))))
+            using(var none=new Ref(ExactObject(StaticField(skill,"None"),Class(skill))))
+            {
+                P* values=stackalloc P[5];
+                values[0]=(P)(&group);
+                values[1]=Unbox(attack.Value);
+                values[2]=Unbox(none.Value);
+                values[3]=Unbox(ExactObject(entity,Class(actor)));
+                values[4]=Unbox(ExactObject(point,Class(vector)));
+                P exception;
+                P result=il2cpp_runtime_invoke(method,P.Zero,values,out exception);
+                if(exception!=P.Zero) throw new InvalidOperationException("Native attack construction failed");
+                return ExactObject(result,type);
+            }
+        }
+
+        // Construct only a closed value copy. The caller reads the target back
+        // and rechecks the current actor generations before any ECS mutation.
+        internal static Ref CreateGroundAttack(float x,float z)
+        {
+            const string vector="Unity.Mathematics.float2",component="Components.RawComponents.InAttackPoint";
+            P pair=ExactMethod(Class(vector),".ctor",false,"System.Void","System.Single","System.Single");
+            P attack=ExactMethod(Class(component),".ctor",false,"System.Void",vector);
+            using(var point=new Ref(EmptyBox(Class(vector))))
+            {
+                P* args=stackalloc P[2];
+                args[0]=(P)(&x);args[1]=(P)(&z);
+                P exception;
+                il2cpp_runtime_invoke(pair,Unbox(point.Value),args,out exception);
+                if(exception!=P.Zero)throw new InvalidOperationException("Native point construction failed");
+                var box=new Ref(EmptyBox(Class(component)));
+                try
+                {
+                    args[0]=Unbox(point.Value);
+                    il2cpp_runtime_invoke(attack,Unbox(box.Value),args,out exception);
+                    if(exception!=P.Zero)throw new InvalidOperationException("Native point construction failed");
+                    return box;
+                }
+                catch { box.Dispose();throw; }
+            }
+        }
+
+        static P InvokeQueryMethod(P method, P self, P parameter)
+        {
+            P exception;
+            P result = il2cpp_runtime_invoke(method, self, &parameter, out exception);
+            if (exception != P.Zero)
+                throw new InvalidOperationException("ECS query threw " + Name(ObjectClass(exception)));
+            return Need(result, "query result");
+        }
+
+        // Keep the exact overloads local to the contract. No mutation of
+        // Native.Method's name/arity cache for the other overloads.
+        internal sealed class SingletonReader
+        {
+            readonly P readOnly, create, component, query, manager;
+            internal SingletonReader()
+            {
+                component = Class("Unity.Entities.ComponentType");
+                manager = Class("Unity.Entities.EntityManager");
+                query = Class("Unity.Entities.EntityQuery");
+                ValueClass(component);
+                ValueClass(manager);
+                ValueClass(query);
+                readOnly = ExactMethod(component, "ReadOnly", true, "Unity.Entities.ComponentType", "System.Type");
+                create = ExactMethod(manager, "CreateEntityQuery", false, "Unity.Entities.EntityQuery", "Unity.Entities.ComponentType[]");
+                ExactMethod(query, "CalculateEntityCount", false, "System.Int32");
+                ExactMethod(query, "Dispose", false, "System.Void");
+            }
+
+            internal int Count(P managerValue, string marker)
+            {
+                ExactObject(managerValue, manager);
+                P read = ExactObject(InvokeQueryMethod(readOnly, P.Zero, TypeOf(marker)), component);
+                P array = Need(il2cpp_array_new(component, (UIntPtr)1u), "component array");
+                int i = 0;
+                Call(array, "SetValueImpl", read, (P)(&i));
+                P value = ExactObject(InvokeQueryMethod(create, Unbox(managerValue), array), query);
+                try { return Int(ValueCall(value, "CalculateEntityCount")); }
+                finally { ValueCall(value, "Dispose"); }
+            }
+        }
+    }
+}

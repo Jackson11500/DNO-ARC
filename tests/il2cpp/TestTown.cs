@@ -1,0 +1,904 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
+using DnoCoop.Core;
+using DnoCoop.Il2Cpp;
+using P=System.IntPtr;
+
+namespace DnoCoop.Il2Cpp
+{
+    internal static partial class Native
+    {
+        static int number;
+        static int resource;
+        internal static P Number(int v){number=v;return (P)52;}
+        static readonly string[] names={"Food","Wood","Stone","Iron","Money","Souls"};
+        internal static P ObjectClass(P marker){return marker;}
+        internal static int EnumByte(string type,string name)
+        {
+            if(type!=NativeInput.TimeType)throw new Exception("wrong enum");
+            return 101+Array.IndexOf(new[]{"Pause","TogglePause","FirstSpeed","SecondSpeed","ThirdSpeed","Increase","Decrease"},name);
+        }
+        static P TownClass(string type)
+        {
+            if(type=="Components.Commands.CommandGroundPositionData")return (P)60;
+            if(type=="Components.Commands.CommandGroundDirectionData")return (P)67;
+            if(type=="Components.Commands.CommandParameterData")return (P)61;
+            if(type=="Components.Commands.CommandModifyData")return (P)62;
+            if(type=="Unity.Mathematics.float2")return (P)63;
+            if(type=="System.Boolean")return (P)64;
+            for(int i=0;i<NativeInput.Markers.Length;i++)
+                if(type==NativeInput.Prefix+NativeInput.Markers[i])return (P)(200+i);
+            for(int i=0;i<6;i++)if(type=="Components.RawComponents.Current"+names[i])return (P)(30+i);
+            if(type=="Components.RawComponents.CurrentResources")return (P)40;
+            if(type=="Components.Structs.PriceBaseData")return (P)50;
+            if(type=="System.Int32")return (P)51;
+            throw new Exception(type);
+        }
+        static P TownField(int v,string name)
+        {
+            if(v>=30 && v<36)
+            {
+                resource=v-30;
+                if(name=="valueContainer")return (P)40;
+                if(name=="value")return Number(Active.Stock[resource]);
+            }
+            if(v==40 && name=="value")return Number(Active.Stock[resource]);
+            if(v==40 && name=="dailyIncrease")return Number(Active.Income[resource]);
+            if(v==40 && name=="dailyDecrease")return Number(Active.Spent[resource]);
+            if(v==50)
+            {
+                if(name=="peoplePrice")return Number(Active.PeopleCost);
+                for(int i=0;i<6;i++)if(name==names[i].ToLowerInvariant()+"Price")return Number(Active.Quote[i]);
+                if(new[]{"bonesPrice","spiritPrice","allowancePrice","spreaderPrice","deathMetalPrice"}.Contains(name))
+                    return Number(0);
+            }
+            throw new Exception(name);
+        }
+    }
+}
+
+static partial class TestCoopSession
+{
+    internal sealed partial class Driver
+    {
+        public bool TownTest,BadCharge;
+        public ulong UiSerial,UiRevision;
+        public NativeInput? NextInput;
+        public int UiArgument;
+        public float UiX,UiZ,UiDirX,UiDirZ;
+        public bool Accepted;
+        public Func<NativeInput,bool> Callback;
+        public NativeInput Input(string key,ulong target=0,int arg=0,float x=1,float z=1)
+        {
+            UiArgument=arg;
+            UiX=x;UiZ=z;
+            return new NativeInput(++UiSerial,WorldSequence,UiRevision,Native.Class(NativeInput.Prefix+key),
+                (P)60,(P)61,P.Zero,target==0?new ulong[0]:new[]{target},0,null,null,false);
+        }
+        public void CaptureInputs(Func<NativeInput,bool> receive)
+        {
+            if(!NextInput.HasValue)return;
+            Callback=receive;
+            var value=NextInput.Value;
+            NextInput=null;
+            Accepted=receive(value);
+        }
+        public int[] Explored={1,0,1,0},Visible={0,0,1,0};
+        public int FogWrites,FogChecks;
+        public bool FailFog;
+        public void ReadVisibility(out IReadOnlyList<int> explored,out IReadOnlyList<int> visible)
+        {
+            explored=Explored; visible=Visible;
+        }
+        public void PresentVisibility(FogRecord p,bool verifyRenderer)
+        {
+            if(Host || !Bound || LocalSteps!=0)throw new Exception("unsafe visibility");
+            ++FogWrites;
+            if(verifyRenderer)++FogChecks;
+            if(FailFog)p.Visible[0]^=1;
+            Array.Copy(p.Explored,0,Explored,p.Offset,p.Explored.Length);
+            Array.Copy(p.Visible,0,Visible,p.Offset,p.Visible.Length);
+        }
+        public int[] Stock=new[]{30,50,8,4,30,1},Income=new int[6],Spent=new int[6],Quote=new int[6];
+        public int PeopleCost,People=3,TownWrites,Displays;
+        public int ActiveResearch=-1,SourceRemaining,Residents,Workers;
+        public bool Unlocked;
+        public ulong WorkPoint,Producer;
+        public int Seat=-1,GroundOrders,FormationOrders;
+        public ulong SecondTower,OccupiedTower;
+        public CommandEnvelope LastUnit,LastGarrison;
+        public CommandResult UnitOrder(CommandEnvelope command)
+        {
+            if(command.Operation==Operation.Move)
+            {
+                if(!command.Targets.SequenceEqual(new ulong[]{42,420}))throw new Exception("wrong formation");
+                ++FormationOrders;
+            }
+            else
+            {
+                if(command.Targets.Length!=1 || (command.Targets[0]!=42 && command.Targets[0]!=420))
+                    throw new Exception("wrong unit");
+                ++Applied;
+            }
+            LastUnit=command;
+            return new CommandResult{Code=ResultCode.Committed,Applied=command.Targets.Length};
+        }
+        public bool SiegeReady;
+        public float GroundX,GroundZ;
+        public bool BadPoint,LostSiege;
+        public int GroundCopies;
+        public int FormationGroupFor(ulong id,ulong generation)
+        {
+            return generation==UnitGeneration(id) && (id==42 || id==420)?17:0;
+        }
+        public bool CanAttackPoint(ulong id,ulong generation,float x,float z)
+        {
+            return SiegeReady && id==42 && generation==Friendly && Math.Abs(x)<25 && Math.Abs(z)<25;
+        }
+        public void TowerFrame(bool wrong)
+        {
+            var towers=new List<GarrisonTower>{new GarrisonTower{Id=Producer,Size=2,Slots=new GarrisonSlot[64]}};
+            if(SecondTower!=0)towers.Add(new GarrisonTower{Id=SecondTower,Size=2,Slots=new GarrisonSlot[64]});
+            if(Seat>=0)towers.Single(t=>t.Id==OccupiedTower).Slots[Seat].Unit=42;
+            var soldier=new GarrisonUnit{Id=42,View=17,Tower=OccupiedTower,
+                Inside=Seat>=0,Slot=(ushort)(wrong?12:Math.Max(0,Seat))};
+            foreach(var part in GarrisonChunk.Split(new GarrisonFrame{Version=1,Baseline=true,Towers=towers.ToArray(),Units=new[]{soldier}}))
+                changes.Add(new Packet{Kind=MessageKind.Garrison,Garrison=part});
+        }
+        public TrainingRecord Queue,SecondQueue;
+        ulong nextTicket=700,catalog;
+        public void TrainingFixture(bool create)
+        {
+            if(!Host || Queue.Entries.Length!=(create?0:TrainingRecord.MaxQueue-1))
+                throw new Exception("unexpected batch training fixture state");
+            if(create)
+            {
+                var barracks=new BuildingRecord{ObjectId=330,Children=new[]{new BuildingChildState()},
+                    State=new StateRecord{Id=999,X=15,Z=15,RotationW=1,Health=100}};
+                Buildings.Add(999,barracks);
+                changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=barracks});
+                SecondQueue=new TrainingRecord{Building=999};
+                changes.Add(new Packet{Kind=MessageKind.Training,Training=SecondQueue});
+                Queue.Entries=Enumerable.Range(0,TrainingRecord.MaxQueue-1).Select(i=>
+                    new TrainingEntry{Recipe=19,Ticket=++nextTicket,Remaining=4,Duration=4}).ToArray();
+            }
+            else
+            {
+                if(SecondQueue.Entries.Length!=0 || !Buildings.Remove(999))throw new Exception("unexpected remaining batch");
+                Queue.Entries=new TrainingEntry[0];
+                changes.Add(new Packet{Kind=MessageKind.Delete,Id=999});
+            }
+            changes.Add(new Packet{Kind=MessageKind.Training,Training=Queue});
+        }
+        public void AddProduction(ulong id)
+        {
+            Producer=id;
+            SourceRemaining=10;
+            Residents=1;
+            changes.Add(new Packet{Kind=MessageKind.ResourceSource,ResourceSource=new ResourceSourceRecord{
+                Id=310,Amount=10,Maximum=10}});
+            changes.Add(new Packet{Kind=MessageKind.Resident,Spawn=new SpawnRecord{
+                Kind=ReplicaEntityKind.Resident,Citizen=true,ViewId=11,ObjectId=21,Parent=id,
+                State=new StateRecord{Id=311,RotationW=1,Health=5}}});
+            Queue=new TrainingRecord{Building=id,OwnsProgress=false};
+            changes.Add(new Packet{Kind=MessageKind.Training,Training=Queue});
+            Tech(true);
+        }
+        public void Tech(bool includeCatalog)
+        {
+            if(includeCatalog)
+                foreach(var part in ResearchCatalogChunk.Create(1,Unlocked?new[]{91}:new int[0],new[]{330}))
+                    changes.Add(new Packet{Kind=MessageKind.ResearchCatalog,ResearchCatalog=part});
+            changes.Add(new Packet{Kind=MessageKind.ResearchProgress,ResearchProgress=new ResearchProgressRecord{
+                Current=ActiveResearch,Progress=ActiveResearch==-1?0:.25f,Speed=1}});
+        }
+        public void UpdateWorkers()
+        {
+            changes.Add(new Packet{Kind=MessageKind.BuildingManagement,Management=new BuildingManagementRecord{
+                Building=Producer,Flags=1,WorkerCapacity=3,WorkerLimit=Workers,Workers=Workers==1?new ulong[]{311}:new ulong[0],
+                ResourceSource=WorkPoint,SourceEmpty=WorkPoint!=0 && SourceRemaining==0,
+                WorkTarget=new WorkTargetState{Target=WorkPoint}}});
+        }
+        public void Harvest()
+        {
+            if(!Host || Paused || Workers!=1 || WorkPoint!=310 || SourceRemaining!=10)throw new Exception("bad harvest");
+            Stock[1]+=SourceRemaining;
+            Income[1]+=SourceRemaining;
+            SourceRemaining=0;
+            changes.Add(new Packet{Kind=MessageKind.ResourceSource,ResourceSource=new ResourceSourceRecord{
+                Id=310,Amount=0,Maximum=10,Flags=1}});
+            UpdateWorkers();
+        }
+        public void CompleteTraining()
+        {
+            if(!Host || Paused || Queue.Entries.Length!=1)throw new Exception("unexpected training completion");
+            Queue.Entries=new TrainingEntry[0];
+            changes.Add(new Packet{Kind=MessageKind.Training,Training=Queue});
+            Trained=true;
+        }
+        public int FreePeople {get{return People;}}
+        public readonly List<CommandResult> Results=new List<CommandResult>();
+        public readonly Dictionary<ulong,BuildingRecord> Buildings=new Dictionary<ulong,BuildingRecord>();
+        readonly List<Packet> changes=new List<Packet>();
+        ulong nextBuilding=150;
+        public bool TownChanged {get{return changes.Count>0;}}
+        public Native.Ref ReadStock(int i)
+        {
+            if(!Host || CurrentBoundary!=RootBoundary.Simulation)throw new Exception("guest or unfenced stock");
+            return new Native.Ref((P)(30+i));
+        }
+        public bool KnownBuilding(int prefab){return prefab==330 || prefab==331 || IsSection(prefab);}
+        public bool IsSection(int prefab){return prefab==332;}
+        public ulong BuildingToken(ulong id,int prefab)
+        {
+            BuildingRecord b;
+            return Buildings.TryGetValue(id,out b) && b.ObjectId==prefab?id+(Host?1000UL:2000UL):0;
+        }
+        public ResultCode QuoteTown(CommandEnvelope c,byte player,out Native.Ref price)
+        {
+            price=null;
+            if(!Host || !Bound || !TownTest)throw new Exception("unauthorized quote");
+            Quote=new int[6];
+            PeopleCost=0;
+            if(c.Operation==Operation.Build && IsSection(c.Build.ObjectId))
+            {
+                var cell=c.Build.Sections.Single();
+                if(cell.Z==0 || Buildings.Values.Any(b=>b.MinX==cell.X && b.MinZ==cell.Z))return ResultCode.InvalidPosition;
+                Quote[1]=12;
+            }
+            else if(c.Operation==Operation.Build)
+            {
+                if(c.X<0 || Buildings.Values.Any(b=>b.State.X==c.X && b.State.Z==c.Z))
+                    return ResultCode.InvalidPosition;
+                if(c.Build.ObjectId==331)return ResultCode.ResearchLocked;
+                PeopleCost=1;
+                Quote[1]=30;
+                Quote[2]=2;
+            }
+            else if(c.Operation==Operation.ManageBuilding && c.Management.Action==BuildingAction.Demolish)
+            {
+                foreach(ulong id in c.Targets)
+                {
+                    bool unfinished=(Buildings[id].Flags&1)!=0;
+                    if(IsSection(Buildings[id].ObjectId))Quote[1]+=unfinished?12:6;
+                    else{Quote[1]+=unfinished?30:15;Quote[2]+=unfinished?2:1;}
+                }
+            }
+            else if(Protocol.IsResearch(c.Operation))
+            {
+                if(c.Research.Id!=91)return ResultCode.InvalidTarget;
+                Quote[4]=c.Operation==Operation.StartResearch?6:4;
+            }
+            else if(Protocol.IsTraining(c.Operation))
+            {
+                if(c.Training.Count!=1 || c.Targets.Length!=1)throw new Exception("must quote one order at a time");
+                if(!Unlocked)return ResultCode.ResearchLocked;
+                if(c.Training.Recipe!=17)return ResultCode.InvalidTarget;
+                Quote[4]=2;
+            }
+            else if(c.Operation==Operation.SetRally || c.Operation==Operation.ManageBuilding ||
+                Protocol.IsGarrison(c.Operation) || c.Operation==Operation.SwapTowerSlots)
+                return ResultCode.Committed;
+            else return ResultCode.UnsupportedState;
+            price=new Native.Ref((P)50);
+            return ResultCode.Committed;
+        }
+        void ChangeStock(bool refund)
+        {
+            for(int i=0;i<6;i++)
+            {
+                Stock[i]+=refund?Quote[i]:-Quote[i];
+                (refund?Income:Spent)[i]+=Quote[i];
+            }
+            if(BadCharge)Stock[1]--;
+        }
+        public CommandResult ExecuteTown(CommandEnvelope c,byte player)
+        {
+            if(!Host || !TownTest)throw new Exception("non-host execution");
+            ++TownWrites;
+            var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
+            if(c.Operation==Operation.Build)
+            {
+                ChangeStock(false);
+                ulong id=++nextBuilding;
+                var b=new BuildingRecord{ObjectId=c.Build.ObjectId,Orientation=c.Build.Orientation,
+                    Flags=1,Children=new[]{new BuildingChildState()},
+                    State=new StateRecord{Id=id,X=c.X,Z=c.Z,RotationW=1,Health=50}};
+                if(IsSection(b.ObjectId))
+                {
+                    var cell=c.Build.Sections.Single();
+                    b.MinX=b.MaxX=cell.X;b.MinZ=b.MaxZ=cell.Z;
+                    b.State.X=cell.X;b.State.Z=cell.Z;
+                }
+                Buildings.Add(id,b);
+                changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=b});
+                result.Created=new[]{id};
+            }
+            else if(Protocol.IsResearch(c.Operation))
+            {
+                bool cancel=c.Operation==Operation.CancelResearch;
+                ChangeStock(cancel);
+                ActiveResearch=cancel?-1:c.Research.Id;
+                Tech(false);
+            }
+            else if(Protocol.IsTraining(c.Operation) || c.Operation==Operation.SetRally)
+            {
+                var queue=c.Targets.Single()==Producer?Queue:SecondQueue;
+                if(queue.Building!=c.Targets[0])throw new Exception("wrong trainer");
+                if(c.Operation==Operation.SetRally){queue.RallyX=c.X;queue.RallyZ=c.Z;queue.HasRally=true;}
+                else
+                {
+                    bool cancel=c.Operation==Operation.CancelTraining;
+                    ChangeStock(cancel);
+                    if(cancel)
+                    {
+                        if(!queue.Entries.Any(e=>e.Recipe==c.Training.Recipe && e.Ticket==c.Training.Ticket))
+                            throw new Exception("wrong cancellation ticket");
+                        queue.Entries=queue.Entries.Where(e=>e.Ticket!=c.Training.Ticket).ToArray();
+                    }
+                    else
+                    {
+                        ulong ticket=++nextTicket;
+                        var entry=new TrainingEntry{Recipe=c.Training.Recipe,Ticket=ticket,Remaining=5,Duration=5};
+                        queue.Entries=queue.Entries.Concat(new[]{entry}).ToArray();
+                        result.Orders=new[]{new OrderResult{Building=queue.Building,Ticket=ticket,Code=ResultCode.Committed}};
+                    }
+                }
+                if(!changes.Any(p=>p.Training==queue))changes.Add(new Packet{Kind=MessageKind.Training,Training=queue});
+            }
+            else if(Protocol.IsGarrison(c.Operation) || c.Operation==Operation.SwapTowerSlots)
+            {
+                LastGarrison=c;
+                Seat=c.Operation==Operation.EnterTower?0:c.Operation==Operation.SwapTowerSlots?1:-1;
+                OccupiedTower=Seat<0?0:Seat==0?c.Target:c.Targets[0];
+                TowerFrame(false);
+            }
+            else if(c.Management.Action!=BuildingAction.Demolish)
+            {
+                if(c.Management.Action==BuildingAction.WorkTarget)WorkPoint=c.Management.WorkTarget.Target;
+                else Workers=c.Management.Value;
+                UpdateWorkers();
+            }
+            else
+            {
+                ChangeStock(true);
+                foreach(ulong id in c.Targets)
+                {
+                    Buildings.Remove(id);
+                    changes.Add(new Packet{Kind=MessageKind.Delete,Id=id});
+                }
+                result.Applied=c.Targets.Length;
+            }
+            return result;
+        }
+        public void Finish(ulong id)
+        {
+            Buildings[id].Flags=0;
+            changes.Add(new Packet{Kind=MessageKind.Building,Building=Buildings[id]});
+        }
+        public IEnumerable<Packet> CaptureTown(bool initial,ulong version)
+        {
+            if(!Host)throw new Exception("guest town capture");
+            UiRevision=version;
+            var assembler=new GarrisonAssembler();
+            foreach(var p in changes)
+            {
+                if(p.Garrison!=null)
+                {
+                    var frame=assembler.Add(p.Garrison);
+                    if(frame!=null)
+                    {
+                        frame.Version=version;
+                        foreach(var chunk in GarrisonChunk.Split(frame))yield return new Packet{Kind=MessageKind.Garrison,Garrison=chunk};
+                    }
+                    continue;
+                }
+                if(p.Building!=null)p.Building.State.Version=version;
+                else if(p.ResourceSource!=null)p.ResourceSource.Version=version;
+                else if(p.Management!=null)p.Management.Version=version;
+                else if(p.Spawn!=null)p.Spawn.State.Version=version;
+                else if(p.Training!=null)p.Training.Version=version;
+                else if(p.ResearchCatalog!=null)p.ResearchCatalog.Version=catalog=version;
+                else if(p.Kind==MessageKind.ResearchProgress)
+                {
+                    p.ResearchProgress.Version=version;
+                    p.ResearchProgress.CatalogVersion=catalog;
+                }
+                else p.Version=version;
+                yield return p;
+            }
+            changes.Clear();
+        }
+        public void PresentTown(Packet[] packets,ResourcesRecord totals)
+        {
+            if(Host || !Replica.FrozenAndBound || LocalSteps!=0)throw new Exception("unsafe town apply");
+            UiRevision=totals.Version;
+            var assembler=new GarrisonAssembler();
+            foreach(var p in packets)
+            {
+                if(p.Kind==MessageKind.Delete)Buildings.Remove(p.Id);
+                else if(p.Garrison!=null)
+                {
+                    var frame=assembler.Add(p.Garrison);
+                    if(frame!=null)
+                    {
+                        OccupiedTower=frame.Units[0].Tower;
+                        Seat=OccupiedTower==0?-1:frame.Units[0].Slot;
+                    }
+                }
+                else if(p.ResourceSource!=null)SourceRemaining=p.ResourceSource.Amount;
+                else if(p.Spawn!=null)++Residents;
+                else if(p.Management!=null){Workers=p.Management.Workers.Length;WorkPoint=p.Management.ResourceSource;}
+                else if(p.Training!=null)
+                {
+                    if(p.Training.Building==999)SecondQueue=p.Training;
+                    else Queue=p.Training;
+                }
+                else if(p.ResearchCatalog!=null)Unlocked=p.ResearchCatalog.Items.Any(item=>!item.Building && item.Id==91);
+                else if(p.Kind==MessageKind.ResearchProgress)ActiveResearch=p.ResearchProgress.Current;
+                else Buildings[p.Building.State.Id]=p.Building;
+            }
+            for(int i=0;i<6;i++)
+            {
+                Stock[i]=totals.Values[4*i+1];Income[i]=totals.Values[4*i+2];Spent[i]=totals.Values[4*i+3];
+            }
+            ++Displays;
+        }
+    }
+
+    static void TownFailures()
+    {
+        var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],
+            new[]{new NativeSaveFacts.Entity(42,"units",17,false,1)});
+        var driver=Native.Active=new Driver(false);
+        using(var log=new SessionTrace(null,false,new LobbySelection{Epoch=31}))
+        {
+            Func<bool,TownSession> create=host=>{
+                var units=new BattleUnits(host,31,facts,driver,()=>{},()=>driver.Pointer);
+                var town=new TownSession(host,31,facts,driver,()=>{},log,units);
+                town.Begin(host?6:1,0);
+                return town;
+            };
+            var hostSession=create(true);
+            var guest=create(false);
+            byte[] receipt=TownSession.Receipt(31,1,false);
+            Invalid(()=>hostSession.ReceiveControl(Channel.Control,1,receipt),"town receipt before publication");
+            Invalid(()=>hostSession.ReceiveControl(Channel.Control,3,receipt),"town receipt outside party");
+            Invalid(()=>hostSession.ReceiveControl(Channel.Control,2,TownSession.Receipt(30,1,false)),"foreign receipt epoch");
+            Invalid(()=>guest.ReceiveControl(Channel.Control,0,TownSession.Receipt(31,1,true)),"grant before baseline");
+            Invalid(()=>guest.ReceiveControl(Channel.Control,0,receipt),"receipt sent to guest");
+            var stock=new Packet{Kind=MessageKind.Resources,Epoch=31,Resources=new ResourcesRecord{Version=2}};
+            Invalid(()=>hostSession.Receive(Channel.World,stock),"client cannot replace shared stock");
+            Invalid(()=>guest.Receive(Channel.State,stock),"no unordered stock");
+            guest.Receive(Channel.World,stock);
+            Invalid(()=>guest.Boundary(null,0),"missing stock revision");
+            Check(driver.Displays==0 && driver.TownWrites==0,"invalid batches never reach presenter");
+            var shifted=driver.Input("UnitTrainCommand",1,17);
+            shifted.Modifiers=(P)62;
+            var training=guest.Translate(shifted.Key(),shifted);
+            Check(training.Training.Count==5 && training.Training.Recipe==17,"native shift requests five recruits");
+            var attack=driver.Input("UnitCommands.UnitAttackCommand",42,1);
+            attack.Target=71;
+            var attackOrder=guest.Translate(attack.Key(),attack);
+            Check(attackOrder.Operation==Operation.AttackTarget && attackOrder.Target==71 && attackOrder.Append,
+                "resolved attack mode survives releasing shift");
+            foreach(string key in new[]{"UnitCommands.UnitMoveAttackCommand","UnitCommands.UnitPatrolCommand"})
+            {
+                var path=driver.Input(key,42,0,11,15);
+                path.Modifiers=(P)62;
+                path.Direction=(P)67;
+                driver.UiDirX=.6f;driver.UiDirZ=-.8f;
+                var order=guest.Translate(path.Key(),path);
+                Check(order.Mode==CommandMode.Replace && order.X==11 && order.Z==15 &&
+                    order.DirectionX==.6f && order.DirectionZ==-.8f,"resolved command and facing "+key);
+                driver.UiDirZ=float.NaN;
+                Invalid(()=>guest.Translate(path.Key(),path),"non-finite facing "+key);
+                driver.UiDirZ=1.1f;
+                Invalid(()=>guest.Translate(path.Key(),path),"invalid facing "+key);
+            }
+            foreach(var speed in new byte[]{0,1,2,4})
+            {
+                var state=new SessionTimeState{Version=3,Speed=speed,LastSpeed=2};
+                Check(driver.Input("TimeControlCommand",0,102).Time(state)==(speed==0?SessionTimeAction.Resume:SessionTimeAction.Pause)
+                    && driver.Input("TimeControlCommand",0,106).Time(state)==(speed==0?SessionTimeAction.Normal:
+                        speed==1?SessionTimeAction.Double:SessionTimeAction.Quadruple)
+                    && driver.Input("TimeControlCommand",0,107).Time(state)==(speed>2?SessionTimeAction.Double:
+                        speed>1?SessionTimeAction.Normal:SessionTimeAction.Pause),"native time keys at speed "+speed);
+            }
+            var baseline=WorldFixture.Baseline();
+            var receiver=new VisibilitySession(false,31,baseline,driver,()=>{},log);
+            var sender=new VisibilitySession(true,31,baseline,driver,()=>{},log);
+            Func<ulong,Packet> region=v=>new Packet{Kind=MessageKind.Fog,Epoch=31,Fog=new FogRecord{
+                TotalCells=4,Version=v,Explored=new[]{1,1,1,0},Visible=new[]{0,1,1,0}}};
+            Invalid(()=>sender.Receive(Channel.Bootstrap,region(1)),"guest cannot publish vision");
+            Invalid(()=>receiver.Receive(Channel.World,region(1)),"visibility on wrong channel");
+            var bad=region(1);bad.Fog.TotalCells=5;
+            Invalid(()=>receiver.Receive(Channel.Bootstrap,bad),"grid size drift");
+            bad=region(1);bad.Epoch=32;
+            Invalid(()=>receiver.Receive(Channel.Bootstrap,bad),"foreign visibility epoch");
+            receiver.Receive(Channel.Bootstrap,region(2));
+            receiver.Receive(Channel.Bootstrap,region(2));
+            receiver.Receive(Channel.Bootstrap,region(1));
+            Check(driver.FogWrites==0,"no visibility updates inside packet callback");
+            receiver.Boundary(null);
+            Check(driver.FogWrites==1 && log.SkippedFog==2 && driver.Visible[1]==1,"late or duplicate vision ignored");
+            driver.FailFog=true;
+            receiver.Receive(Channel.Bootstrap,region(3));
+            try{receiver.Boundary(null);throw new Exception("fog readback");}
+            catch(InvalidOperationException e){Check(e.Message=="Visibility display mismatch","verify copied fog after presentation");}
+        }
+    }
+    static CommandEnvelope Build(float x,byte facing)
+    {
+        return new CommandEnvelope{Operation=Operation.Build,X=x,Z=3,Build=new BuildRequest{ObjectId=330,Orientation=facing}};
+    }
+    static CommandEnvelope Remove(ulong id)
+    {
+        return new CommandEnvelope{Operation=Operation.ManageBuilding,Targets=new[]{id},
+            Management=new BuildingManagementRequest{Action=BuildingAction.Demolish}};
+    }
+    static CommandResult Issue(CoopSession[] sessions,Driver[] drivers,Action poll,int slot,CommandEnvelope c,ResultCode expected)
+    {
+        int index=drivers[slot].Results.Count;
+        Check(sessions[slot].Submit(c),"accepted "+c.Operation+" slot "+slot);
+        Wait(()=>drivers[slot].Results.Count>index,poll);
+        var result=drivers[slot].Results[index];
+        Check(result.Code==expected && result.Player==slot,"settled "+c.Operation+" "+expected+" slot "+slot);
+        return result;
+    }
+    static CommandResult Click(Driver player,NativeInput input,Action poll,ResultCode code=ResultCode.Committed)
+    {
+        int index=player.Results.Count;
+        player.NextInput=input;
+        poll();
+        Check(player.Accepted,"native event entered shared command stream "+input.Key());
+        Wait(()=>player.Results.Count>index,poll);
+        var result=player.Results[index];
+        Check(result.Code==code,"native event acknowledged "+input.Key()+" "+code);
+        return result;
+    }
+    static void NoClick(Driver player,NativeInput input,Action poll,string label)
+    {
+        int index=player.Results.Count;
+        player.NextInput=input;
+        poll();
+        Check(!player.Accepted && player.Results.Count==index,label);
+    }
+    static void TrainingPlay(CoopSession[] s,Driver[] d,Action poll)
+    {
+        Driver h=d[0];
+        ulong id=h.Producer;
+        int writes=h.TownWrites;
+        h.TrainingFixture(true);
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==39 && v.SecondQueue!=null),poll);
+        var shift=d[1].Input("UnitTrainCommand",id,17);
+        shift.Modifiers=(P)62;
+        var one=Click(d[1],shift,poll,ResultCode.Partial);
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==40 && v.Stock[4]==18),poll);
+        Check(one.Orders.Length==5 && one.Applied==1 && one.Orders[0].Ticket==h.Queue.Entries[39].Ticket &&
+            one.Orders.Skip(1).All(v=>v.Code==ResultCode.QueueFull && v.Ticket==0) && h.TownWrites==writes+1,
+            "shift recruits into final queue slot without rejecting the batch");
+        var both=new CommandEnvelope{Operation=Operation.Train,Targets=new[]{id,999UL},
+            Training=new TrainingRequest{Recipe=17,Count=1}};
+        var mixed=Issue(s,d,poll,2,both,ResultCode.Partial);
+        Wait(()=>d.All(v=>v.SecondQueue.Entries.Length==1 && v.Stock[4]==16),poll);
+        Check(mixed.Applied==1 && mixed.Orders[0].Code==ResultCode.QueueFull && mixed.Orders[0].Building==id &&
+            mixed.Orders[1].Building==999 && mixed.Orders[1].Ticket==h.SecondQueue.Entries[0].Ticket,
+            "full first trainer does not block second trainer");
+        var cancel=d[2].Input("UnitTrainCancelCommand",id,39);
+        cancel.Modifiers=(P)62;
+        var refunded=Click(d[2],cancel,poll);
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==39 && v.Stock[4]==18),poll);
+        Check(refunded.Orders.Length==1 && refunded.Orders[0].Ticket==one.Orders[0].Ticket &&
+            h.Queue.Entries.All(e=>e.Recipe==19),"shift cancellation leaves other recipes untouched");
+        shift=h.Input("UnitTrainCommand",999,17);
+        shift.Modifiers=(P)62;
+        var five=Click(h,shift,poll);
+        Check(five.Applied==5 && five.Orders.Select(e=>e.Ticket).Distinct().Count()==5,"five purchases have distinct tickets");
+        var batch=new CommandEnvelope{Operation=Operation.Train,Targets=new[]{999UL},
+            Training=new TrainingRequest{Recipe=17,Count=3}};
+        Issue(s,d,poll,1,batch,ResultCode.Committed);
+        Wait(()=>d.All(v=>v.Stock[4]==2 && v.SecondQueue.Entries.Length==9),poll);
+        writes=h.TownWrites;
+        var last=Issue(s,d,poll,2,both,ResultCode.Partial);
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==40 && v.Stock[4]==0 && v.SecondQueue.Entries.Length==9),poll);
+        Check(last.Applied==1 && last.Orders.Length==2 && last.Orders[0].Ticket==h.Queue.Entries[39].Ticket &&
+            last.Orders[1].Code==ResultCode.InsufficientResources && h.TownWrites==writes+1,
+            "two trainers compete for one remaining purchase without double charging");
+        var failed=Issue(s,d,poll,1,both,ResultCode.QueueFull);
+        Check(failed.Applied==0 && failed.Orders[1].Code==ResultCode.InsufficientResources &&
+            h.TownWrites==writes+1 && s.All(v=>v.Running),"all refused batch preserves both reasons and session");
+        var prior=h.SecondQueue.Entries;
+        cancel=d[1].Input("UnitTrainCancelCommand",999,0);
+        cancel.Modifiers=(P)62;
+        var back=Click(d[1],cancel,poll);
+        Wait(()=>d.All(v=>v.Stock[4]==10 && v.SecondQueue.Entries.Length==4),poll);
+        Check(back.Orders.Select(e=>e.Ticket).SequenceEqual(new[]{0,8,7,6,5}.Select(i=>prior[i].Ticket)) &&
+            h.SecondQueue.Entries.SequenceEqual(prior.Skip(1).Take(4)),"cancel selected ticket, then newest four matching tickets");
+        var retry=new CommandEnvelope{Operation=Operation.CancelTraining,Targets=new[]{999UL},
+            Training=new TrainingRequest{Recipe=17,Ticket=prior[0].Ticket,Count=5}};
+        Issue(s,d,poll,2,retry,ResultCode.StaleOrder);
+        retry.Training.Ticket=prior[2].Ticket;
+        Check(Issue(s,d,poll,0,retry,ResultCode.Committed).Applied==4,"short batch refunds only remaining tickets");
+        Wait(()=>d.All(v=>v.Stock[4]==18 && v.SecondQueue.Entries.Length==0),poll);
+        Click(h,h.Input("UnitTrainCancelCommand",id,39),poll);
+        Wait(()=>d.All(v=>v.Stock[4]==20 && v.Queue.Entries.Length==39),poll);
+        h.TrainingFixture(false);
+        Wait(()=>d.All(v=>!v.Buildings.ContainsKey(999) && v.Queue.Entries.Length==0),poll);
+        Check(s.All(v=>v.Running) && d.Skip(1).All(v=>v.TownWrites==0),"mixed training results never run guest economy or drop session");
+    }
+    static void ProductionPlay(CoopSession[] s,Driver[] d,Action poll)
+    {
+        Driver h=d[0];
+        h.Explored[3]=h.Visible[3]=1;
+        Wait(()=>d.All(v=>v.Visible[3]==1 && v.Explored[3]==1),poll);
+        Check(d.Skip(1).All(v=>v.FogWrites==1 && v.FogChecks==1 && v.Paused),"initial fog delta during pause");
+        var build=d[1].Input("ConstructionCommands.ConstructionBuildCommand",0,0,6,3);
+        build.Preview=Build(6,1).Build;
+        build.ViewUpdate=true;
+        NoClick(d[1],build,poll,"preview cannot spend resources");
+        Check(!d[1].Callback(build),"dispatcher cannot submit outside the capture boundary");
+        build.ViewUpdate=false;build.Serial=++d[1].UiSerial;
+        ulong id=Click(d[1],build,poll).Created[0];
+        NoClick(d[1],build,poll,"duplicate native command not applied twice");
+        Wait(()=>d.All(v=>v.Buildings.ContainsKey(id)),poll);
+        h.AddProduction(id);
+        Wait(()=>d.All(v=>v.Residents==1 && v.SourceRemaining==10 && v.Queue!=null),poll);
+        Click(d[2],d[2].Input("UnitTrainerFlagSetCommand",id,0,9,8),poll);
+        Wait(()=>d.All(v=>v.Queue.HasRally && v.Queue.RallyX==9),poll);
+        var train=new CommandEnvelope{Operation=Operation.Train,Targets=new[]{id},Training=new TrainingRequest{Count=1,Recipe=17}};
+        Issue(s,d,poll,0,train,ResultCode.UnsupportedState);
+        h.Finish(id);
+        Wait(()=>d.All(v=>v.Buildings[id].Flags==0),poll);
+        Issue(s,d,poll,1,train,ResultCode.ResearchLocked);
+        var target=new CommandEnvelope{Operation=Operation.ManageBuilding,Targets=new[]{id},
+            Management=new BuildingManagementRequest{Action=BuildingAction.WorkTarget,WorkTarget=new WorkTargetState{Target=310}}};
+        Click(d[2],d[2].Input("WorkersDistributionLimitChangeCommand",id,1),poll);
+        var work=h.Input("WorkLinkSetCommand",id);
+        work.Target=310;
+        Click(h,work,poll);
+        Wait(()=>d.All(v=>v.Workers==1 && v.WorkPoint==310),poll);
+        var start=new CommandEnvelope{Operation=Operation.StartResearch,Research=new ResearchRequest{Id=91}};
+        var cancel=new CommandEnvelope{Operation=Operation.CancelResearch,Research=new ResearchRequest{Id=91}};
+        Click(d[1],d[1].Input("ResearchCommands.RunResearchCommand",0,91),poll);
+        Wait(()=>d.All(v=>v.ActiveResearch==91 && v.Stock[4]==24),poll);
+        Issue(s,d,poll,0,start,ResultCode.UnsupportedState);
+        Click(d[2],d[2].Input("ResearchCommands.CloseResearchCommand"),poll);
+        Wait(()=>d.All(v=>v.ActiveResearch==-1 && v.Stock[4]==28),poll);
+        Issue(s,d,poll,1,cancel,ResultCode.StaleOrder);
+        Issue(s,d,poll,0,start,ResultCode.Committed);
+        Check(d.All(v=>v.Paused && v.Stock[1]==20 && v.SourceRemaining==10),"assign workers in pause without collecting");
+        d[2].NextInput=d[2].Input("TimeControlCommand",0,102);
+        poll();
+        Check(d[2].Accepted,"other guest resumes production with original toggle marker");
+        Wait(()=>d.All(v=>!v.Paused),poll);
+        h.Harvest();
+        h.Visible[3]=0;
+        Wait(()=>d.All(v=>v.Visible[3]==0 && v.Explored[3]==1),poll);
+        Check(d.Skip(1).All(v=>v.FogWrites==2 && v.FogChecks==1 && v.LocalSteps==0) && h.FogWrites==0,
+            "shared vision can recede without leaking or recomputing fog");
+        h.Unlocked=true;h.ActiveResearch=-1;h.Tech(true);
+        Wait(()=>d.All(v=>v.Stock[1]==30 && v.SourceRemaining==0 && v.Unlocked && v.ActiveResearch==-1),poll);
+        Issue(s,d,poll,2,target,ResultCode.InvalidTarget);
+        Issue(s,d,poll,1,start,ResultCode.ResearchLocked);
+        ulong ticket=Click(d[1],d[1].Input("UnitTrainCommand",id,17),poll).Orders[0].Ticket;
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==1 && v.Queue.Entries[0].Ticket==ticket && v.Stock[4]==20),poll);
+        var undo=new CommandEnvelope{Operation=Operation.CancelTraining,Targets=new[]{id},
+            Training=new TrainingRequest{Count=1,Recipe=17,Ticket=ticket}};
+        var outdated=d[2].Input("UnitTrainCancelCommand",id,0);
+        Click(h,h.Input("UnitTrainCancelCommand",id,0),poll);
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==0 && v.Stock[4]==22),poll);
+        Issue(s,d,poll,2,train,ResultCode.Committed);
+        Wait(()=>d.All(v=>v.Queue.Entries.Length==1),poll);
+        NoClick(d[2],outdated,poll,"old queue index cannot cancel replacement ticket");
+        Issue(s,d,poll,1,undo,ResultCode.StaleOrder);
+        h.CompleteTraining();
+        Wait(()=>d.Skip(1).All(v=>v.SawTrained && v.Queue.Entries.Length==0),poll);
+        foreach(int i in new[]{1,0,2})
+            Issue(s,d,poll,i,new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{420}},ResultCode.Committed);
+        Check(d.All(v=>v.Stock[4]==20 && v.Stock[1]==30 && v.Queue.RallyX==9) &&
+            d.Skip(1).All(v=>v.TownWrites==0 && v.LocalSteps==0),"harvest, training, research and rally on all players");
+        TrainingPlay(s,d,poll);
+        var move=new CommandEnvelope{Operation=Operation.Move,Targets=new ulong[]{42,420},X=32,Z=3,
+            Formation=new FormationPlan{Width=2,ReferenceCount=2,Density=.5f,Groups=new[]{new FormationGroup{ObjectId=17}}}};
+        NoClick(d[1],d[1].Input("UnitCommands.UnitSwitchStateCommand",42,1),poll,"unhandled defense state");
+        NoClick(h,h.Input("UnitCommands.UnitToggleHoldCommand",42,3),poll,"invalid queue mode");
+        Click(d[1],d[1].Input("UnitCommands.UnitSwitchStateCommand",42,2),poll);
+        Check(h.LastUnit.Operation==Operation.Stop && h.LastUnit.Mode==CommandMode.Replace,"stop replaces immediately");
+        Click(h,h.Input("UnitCommands.UnitSwitchStateCommand",42,3),poll);
+        Check(h.LastUnit.Operation==Operation.ToggleHold && h.LastUnit.Mode==CommandMode.Replace,"immediate hold");
+        Click(d[2],d[2].Input("UnitCommands.UnitToggleHoldCommand",42,1),poll);
+        Check(h.LastUnit.Operation==Operation.QueueHold && h.LastUnit.Append,"queued hold from guest");
+        var marching=d[1].Input("UnitCommands.UnitMoveCommand",0,2,32,3);
+        marching.Selection=new ulong[]{420,42};
+        marching.Formation=move.Formation;
+        marching.Direction=(P)67;
+        d[1].UiDirX=-.6f;d[1].UiDirZ=.8f;
+        Click(d[1],marching,poll);
+        Check(h.LastUnit.Mode==CommandMode.Limited && h.LastUnit.DirectionX==-.6f && h.LastUnit.DirectionZ==.8f &&
+            h.LastUnit.X==32 && h.LastUnit.Z==3,"limited formation preserves drag facing over UDP");
+        Issue(s,d,poll,0,move,ResultCode.Committed);
+        move.Formation.Groups[0].ObjectId=19;
+        Issue(s,d,poll,2,move,ResultCode.InvalidTarget);
+        Check(h.FormationOrders==2,"formation group must match all selected friendly types");
+        var ground=new CommandEnvelope{Operation=Operation.AttackPoint,Targets=new ulong[]{42},X=15,Z=6};
+        Issue(s,d,poll,1,ground,ResultCode.InvalidTarget);
+        h.SiegeReady=true;
+        Issue(s,d,poll,0,ground,ResultCode.Committed);
+        var point=d[2].Input("UnitCommands.UnitAttackPointCommand",42,0,15,6);
+        point.Modifiers=(P)62;
+        Click(d[2],point,poll);
+        ground.X=999;
+        Issue(s,d,poll,1,ground,ResultCode.InvalidTarget);
+        Check(h.GroundOrders==2,"host and guest use same native ground attack eligibility");
+        h.SecondTower=Issue(s,d,poll,1,Build(15,0),ResultCode.Committed).Created.Single();
+        h.Finish(h.SecondTower);
+        h.TowerFrame(false);
+        poll();
+        var enter=d[1].Input("UnitCommands.UnitToTowerCommand",42,1);
+        enter.Target=id;
+        Click(d[1],enter,poll);
+        Wait(()=>d.All(v=>v.Seat==0),poll);
+        Check(h.LastGarrison.Append,"native tower entry retains command mode");
+        var staleSlot=d[1].Input("UnitCommands.UnitOutTowerCommand",id,0);
+        staleSlot.Ground=P.Zero;
+        var swap=new CommandEnvelope{Operation=Operation.SwapTowerSlots,Targets=new[]{id},
+            TowerSwap=new TowerSwapRequest{First=0,Second=1,FirstUnit=42}};
+        Click(d[2],d[2].Input("BuildingCommands.TowerSwitchPlaceCommand",id,1),poll);
+        Wait(()=>d.All(v=>v.Seat==1),poll);
+        Issue(s,d,poll,0,swap,ResultCode.StaleOrder);
+        NoClick(d[1],staleSlot,poll,"stale garrison panel revision");
+        NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",id,0),poll,"empty seat");
+        NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",id,64),poll,"out of range seat");
+        NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",42,1),poll,"unit id is not a tower");
+        var leave=new CommandEnvelope{Operation=Operation.LeaveTower,Targets=new ulong[]{42}};
+        var selected=h.Input("UnitCommands.UnitOutTowerCommand",id,1);
+        selected.Ground=P.Zero;
+        Click(h,selected,poll);
+        Wait(()=>d.All(v=>v.Seat==-1),poll);
+        Check(h.LastGarrison.Operation==Operation.LeaveTower && h.LastGarrison.Targets.Single()==42,
+            "host panel targets the selected seat occupant");
+        Issue(s,d,poll,2,leave,ResultCode.StaleOrder);
+        enter=d[1].Input("UnitCommands.UnitToTowerCommand",42);
+        enter.Target=id;
+        Click(d[1],enter,poll);
+        Wait(()=>d.All(v=>v.OccupiedTower==id),poll);
+        var transfer=d[2].Input("UnitCommands.UnitOutTowerCommand",id,-1);
+        transfer.Target=h.SecondTower;
+        Click(d[2],transfer,poll);
+        Wait(()=>d.All(v=>v.OccupiedTower==h.SecondTower),poll);
+        Check(h.LastGarrison.Operation==Operation.EnterTower && h.LastGarrison.Targets.Single()==42 &&
+            h.LastGarrison.Target==h.SecondTower,"transfer occupants to a second tower");
+        var exit=d[1].Input("UnitCommands.UnitOutTowerCommand",h.SecondTower,0,22,11);
+        exit.Parameter=P.Zero;
+        exit.Direction=(P)67;
+        d[1].UiDirX=0;d[1].UiDirZ=-1;
+        exit.Formation=new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,Groups=new[]{new FormationGroup{ObjectId=17}}};
+        Click(d[1],exit,poll);
+        Wait(()=>d.All(v=>v.Seat==-1),poll);
+        Check(h.LastGarrison.Operation==Operation.LeaveTowerMove && h.LastGarrison.Targets.Single()==42 &&
+            h.LastGarrison.X==22 && h.LastGarrison.Z==11 && h.LastGarrison.DirectionZ==-1 &&
+            h.LastGarrison.Formation.Groups[0].ObjectId==17,"panel exit with destination and formation facing");
+        Check(d.Skip(1).All(v=>v.TownWrites==0 && v.LocalSteps==0),"same tower, shared commands, no replica writes to gameplay");
+        h.Seat=0;h.OccupiedTower=id;
+        h.TowerFrame(true);
+        Invalid(poll,"inconsistent tower occupancy cannot publish");
+        Check(!s[0].Running && d.Skip(1).All(v=>v.Seat==-1),"no partial tower applied after failed validation");
+    }
+    static NativeInput Wall(Driver player,params int[] xs)
+    {
+        var raw=player.Input("ConstructionCommands.ConstructionBuildCommand");
+        raw.Ground=P.Zero;
+        raw.Preview=new BuildRequest{ObjectId=332,
+            Sections=xs.Select(x=>new SectionCell{X=x,Z=x==0?0:9}).ToArray()};
+        return raw;
+    }
+    static void WallPlay(CoopSession[] s,Driver[] d,Action poll)
+    {
+        var h=d[0];
+        int writes=h.TownWrites;
+        var route=Wall(d[1],2,0,3,4);
+        var built=Click(d[1],route,poll,ResultCode.Partial);
+        Wait(()=>d.All(v=>v.Buildings.Count==2 && v.Stock[1]==11),poll);
+        var items=built.BuildItems;
+        Check(items.Length==4 && built.Applied==2 && items[0].Entity!=0 && items[1].Code==ResultCode.InvalidPosition &&
+            items[2].Entity!=0 && items[3].Code==ResultCode.InsufficientResources && h.TownWrites==writes+2,
+            "only valid affordable wall cells paid for, route results in input order");
+        NoClick(d[1],route,poll,"duplicate route event suppressed");
+        NoClick(d[1],Wall(d[1],4,4),poll,"repeated cell rejected before dispatch");
+        NoClick(h,Wall(h,Enumerable.Range(1,97).ToArray()),poll,"wall route over protocol limit");
+        var wrong=Wall(h,9);
+        wrong.Preview.ObjectId=330;
+        Click(h,wrong,poll,ResultCode.InvalidTarget);
+        var stale=Remove(items[0].Entity);
+        stale.Targets=new[]{items[0].Entity,9999UL};
+        Issue(s,d,poll,2,stale,ResultCode.InvalidTarget);
+        Check(h.Stock[1]==11 && h.Buildings.Count==2,"stale demolition must not remove valid subset");
+        var remove=d[2].Input("BuildingDestroyCommand");
+        remove.Selection=new[]{items[2].Entity,items[0].Entity};
+        var refund=Click(d[2],remove,poll);
+        Wait(()=>d.All(v=>v.Buildings.Count==0 && v.Stock[1]==35),poll);
+        Check(refund.Applied==2 && h.TownWrites==writes+3,"batch cancellation has one aggregate refund");
+        NoClick(d[2],remove,poll,"batch cancellation cannot refund twice");
+        var full=Click(h,Wall(h,2,3),poll);
+        Wait(()=>d.All(v=>v.Buildings.Count==2 && v.Stock[1]==11),poll);
+        Check(full.BuildItems.All(v=>v.Code==ResultCode.Committed) && full.Applied==2,
+            "same wall route possible from host after teammate removal");
+        var conflict=Click(d[2],Wall(d[2],2,3),poll,ResultCode.InvalidPosition);
+        Check(conflict.Applied==0 && conflict.BuildItems.All(v=>v.Entity==0) && d.All(v=>v.Stock[1]==11),
+            "another player cannot spend twice at same wall location");
+    }
+    static void TownPlay(CoopSession[] s,Driver[] d,Action poll,string fault)
+    {
+        foreach(var item in d)item.TownTest=true;
+        var h=d[0];
+        Check(d.Skip(1).All(v=>v.Displays==1 && v.Stock.SequenceEqual(h.Stock)),"initial stock before shared input");
+        if(fault=="production"){ProductionPlay(s,d,poll);return;}
+        if(fault=="settlement")
+        {
+            h.BadCharge=true;
+            Check(s[1].Submit(Build(2,2)),"request before injected double debit");
+            Abort(()=>Wait(()=>h.TownWrites>0,poll),h,"mismatched native debit stops play without retry");
+            Check(h.TownWrites==1 && d[1].Results.Count==0 && d[1].Buildings.Count==0,"no success reply or leaked partial build");
+            return;
+        }
+        var free=Build(3,1);free.Build.FreeGrant=true;
+        Issue(s,d,poll,1,free,ResultCode.InvalidTarget);
+        Issue(s,d,poll,0,free,ResultCode.InvalidTarget);
+        var locked=Build(2,1);locked.Build.ObjectId=331;
+        Issue(s,d,poll,1,locked,ResultCode.ResearchLocked);
+        h.People=0;
+        Issue(s,d,poll,0,Build(2,0),ResultCode.InsufficientPopulation);
+        h.People=3;
+        Check(!s[1].Submit(Build(3,4)) && h.TownWrites==0,"invalid orientation never reaches game");
+        for(byte facing=0;facing<4;++facing)
+        {
+            int builder=facing%2;
+            var request=Build(7,facing);
+            var confirmed=d[builder].Input("ConstructionCommands.ConstructionBuildCommand",0,0,7,3);
+            confirmed.Preview=request.Build;
+            var result=Click(d[builder],confirmed,poll);
+            Check(result.Player==builder,"host and guest original building control "+facing);
+            ulong id=result.Created.Single();
+            request.Sequence=result.Sequence;
+            Check(!s[builder].Submit(request),"same request not debited twice");
+            Wait(()=>d.All(v=>v.Buildings.ContainsKey(id)),poll);
+            Check(d.All(v=>v.Buildings[id].Orientation==facing && v.Stock[1]==20 && v.Stock[2]==6),
+                "shared rotation and price "+facing);
+            Issue(s,d,poll,1-builder,Build(7,0),ResultCode.InvalidPosition);
+            Issue(s,d,poll,2,Build(9,1),ResultCode.InsufficientResources);
+            Click(d[2],d[2].Input("BuildingDestroyCommand",id),poll);
+            Wait(()=>d.All(v=>v.Buildings.Count==0 && v.Stock[1]==50),poll);
+            Issue(s,d,poll,builder,Remove(id),ResultCode.InvalidTarget);
+            Check(h.TownWrites==(facing+1)*2 && d.All(v=>v.Stock[2]==8),"cross-player cancellation refunds once");
+        }
+        ulong built=Issue(s,d,poll,1,Build(3,2),ResultCode.Committed).Created[0];
+        Wait(()=>d.All(v=>v.Buildings.ContainsKey(built)),poll);
+        h.Finish(built);
+        Wait(()=>d.All(v=>v.Buildings[built].Flags==0),poll);
+        Click(h,h.Input("BuildingDestroyCommand",built),poll);
+        Wait(()=>d.All(v=>!v.Buildings.ContainsKey(built) && v.Stock[1]==35 && v.Stock[2]==7),poll);
+        Check(d.All(v=>v.Income[1]==135 && v.Spent[1]==150) && d.Skip(1).All(v=>v.TownWrites==0),
+            "finished building uses actual smaller return and consistent daily totals");
+        foreach(int slot in new[]{0,1,2})
+            Issue(s,d,poll,slot,new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{42}},ResultCode.Committed);
+        Check(h.Applied==3 && h.LocalSteps==730 && d.Skip(1).All(v=>v.LocalSteps==0),
+            "all players direct the same unit in pause");
+        WallPlay(s,d,poll);
+        var foreign=d[1].Input("TimeControlCommand",0,104);
+        foreign.World++;
+        NoClick(d[1],foreign,poll,"stale input after world change");
+        NoClick(d[2],d[2].Input("TimeControlCommand",0,-123),poll,"unsupported speed value");
+        NoClick(h,h.Input("UnitTrainerFlagSetCommand",built,0,float.NaN),poll,"non-finite original point");
+        foreach(int actor in new[]{1,0})
+        {
+            d[actor].NextInput=d[actor].Input("TimeControlCommand",0,104);
+            Wait(()=>s.All(v=>v.TimeState.Speed==2),poll);
+            d[2].NextInput=d[2].Input("TimeControlCommand",0,101);
+            Wait(()=>s.All(v=>v.TimeState.Paused && !v.AligningPause),poll);
+            Check(d.All(v=>v.Paused) && d.Skip(1).All(v=>v.LocalSteps==0),"same speed and pause via native controls "+actor);
+        }
+    }
+}

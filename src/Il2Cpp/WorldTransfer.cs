@@ -1,0 +1,194 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Independent precondition on both ends. This cannot replace the
+    // verified reader, native materializer, file hashes or replica isolation.
+    internal static class WorldTransfer
+    {
+        // Both peers use the same closed v112 projection. Building the table
+        // first allows forward references without keeping a second graph.
+        static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null)
+        {
+            WorldSchemaCheck.Verify(plain);
+            var facts=WorldDirectory.ReadPlain(plain);
+            new Links(facts,unit).Validate(plain,explored);
+            return facts;
+        }
+
+        internal static void Check(byte[] frame, NativeSaveFacts expected)
+        {
+            if (expected == null) throw new InvalidDataException("Missing expected world identity");
+            byte[] plain = WorldEnvelope.Unpack(frame);
+            if (!expected.Same(Inspect(plain,null)))
+                throw new InvalidDataException("World identity does not match the captured directory");
+        }
+
+        static byte[] Unpack(Stream input)
+        {
+            if (input == null || !input.CanRead || input.CanWrite || !input.CanSeek ||
+                input.Position != 0)
+                throw new InvalidDataException("Expected the original read-only world");
+            long size = input.Length;
+            if (size <= 0 || size > WorldPackLimits.MaxBytes)
+                throw new InvalidDataException("Invalid world transfer size");
+            byte[] frame = new byte[(int)size];
+            int at = 0;
+            while (at < frame.Length)
+            {
+                int n = input.Read(frame,at,frame.Length-at);
+                if (n <= 0 || n > frame.Length-at)
+                    throw new InvalidDataException("Incomplete world transfer");
+                at += n;
+            }
+            if (input.Position != size || input.Length != size)
+                throw new InvalidDataException("World changed during preflight");
+            return WorldEnvelope.Unpack(frame);
+        }
+
+        internal static NativeSaveFacts Read(Stream input)
+        {
+            byte[] plain;
+            return Read(input,out plain);
+        }
+
+        internal static NativeSaveFacts Read(Stream input,out byte[] plain,int[] explored=null,
+            Action<int,float,float,float,float> unit=null)
+        {
+            plain=Unpack(input);
+            return Inspect(plain,explored,unit);
+        }
+
+        internal static byte[] VerifiedPlain(Stream input,NativeSaveFacts expected,int[] explored)
+        {
+            if(expected==null)throw new InvalidDataException("Missing expected world identity");
+            byte[] plain=Unpack(input);
+            if(!expected.Same(Inspect(plain,explored)))
+                throw new InvalidDataException("World identity does not match the captured directory");
+            return plain;
+        }
+
+        internal static void Check(Stream input, NativeSaveFacts expected)
+        {
+            VerifiedPlain(input,expected,null);
+            input.Position = 0;
+        }
+
+        sealed class Links
+        {
+            readonly NativeSaveFacts facts;
+            readonly HashSet<int> queues=new HashSet<int>(), overrides=new HashSet<int>(), crew=new HashSet<int>();
+            readonly Dictionary<int,int> counts=new Dictionary<int,int>();
+            WorldPackLimits.Scanner input;
+
+            readonly Action<int,float,float,float,float> unit;
+            internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit)
+            {this.facts=facts;this.unit=unit;}
+
+            static void Require(bool ok)
+            {
+                if(!ok)throw new InvalidDataException("Invalid binary world reference");
+            }
+
+            NativeSaveFacts.Entity Lookup(int id,string kind,string other=null)
+            {
+                NativeSaveFacts.Entity e;
+                if(!facts.References.TryGetValue(id,out e) || (e.Kind!=kind && e.Kind!=other))
+                    throw new InvalidDataException("Missing or mistyped binary world reference");
+                return e;
+            }
+
+            void Crew(int holder,int member)
+            {
+                var owner=Lookup(holder,"units","buildings");
+                var passenger=Lookup(member,"units","citizens");
+                Require(holder!=member && crew.Add(member));
+                if(owner.Kind!="units")return;
+                int n;
+                counts.TryGetValue(holder,out n);
+                Require(n<7 && (passenger.Kind!="citizens" || (passenger.IsGhostCitizen==true &&
+                    (passenger.RootUnitId<=0 || passenger.RootUnitId==holder))));
+                counts[holder]=n+1;
+            }
+
+            void Record(int key)
+            {
+                var type=WorldContract.Root[key].Type.Element;
+                Require(input.ArrayLength(3,type.Count)==type.Count);
+                int holder=0,actor=0;
+                float x=0,y=0,z=0,health=0;
+                for(int i=0;i<type.Count;i++)
+                {
+                    string field=type[i].Name;
+                    if(key==15 && unit!=null && field=="referenceId")actor=input.Integer(4);
+                    else if(key==15 && unit!=null && field=="position")
+                    {
+                        Require(input.ArrayLength(4,3)==3);
+                        x=input.Single(5);
+                        y=input.Single(5);
+                        z=input.Single(5);
+                    }
+                    else if(key==15 && unit!=null && field=="health")health=input.Single(4);
+                    else if(key==52 && field=="HolderReferenceId")holder=input.Integer(4);
+                    else if(key==52 && field=="CitizenReferenceId")Crew(holder,input.Integer(4));
+                    else if(key==39 && field=="ReferenceId")Lookup(input.Integer(4),"buildings");
+                    else if(key==39 && field=="CitizenEntityReferenceId")
+                    {
+                        int id=input.Integer(4);
+                        if(id!=-1)Lookup(id,"units","citizens");
+                    }
+                    else if(key==35 && (field=="buildingReferenceId" || field=="wallReferenceId"))
+                        Lookup(input.Integer(4),"buildings");
+                    else if(key==17 && field=="parentReferenceId")Lookup(input.Integer(4),"buildings");
+                    else if(key==77 && field=="referenceId")
+                        Require(overrides.Add(Lookup(input.Integer(4),"units","buildings").ReferenceId));
+                    else if(key==50 && field=="referenceId")
+                        Require(queues.Add(Lookup(input.Integer(4),"units").ReferenceId));
+                    else if(key==50 && field=="commands")
+                    {
+                        int n=input.ArrayLength(4,128);
+                        for(int j=0;j<n;j++)input.Skip(5);
+                    }
+                    else if((key==15 || key==16) && (field=="parentReferenceId" || field=="placeReferenceId" ||
+                        field=="workerPlaceReference" || field=="waveReferenceId"))
+                    {
+                        int id=input.Integer(4);
+                        if(id>0)Lookup(id,field=="waveReferenceId"?"waveHolderSaveData":"buildings");
+                    }
+                    else input.Skip(4);
+                }
+                if(key==15 && unit!=null)unit(actor,x,y,z,health);
+            }
+
+            internal void Validate(byte[] plain,int[] explored)
+            {
+                foreach(var e in facts.References.Values)
+                    if(e.Kind=="citizens" && e.IsGhostCitizen==true && e.RootUnitId>0)
+                        Lookup(e.RootUnitId.Value,"units","buildings");
+                input=new WorldPackLimits.Scanner(plain,0,plain.Length);
+                Require(input.ArrayLength(1,83)==83);
+                for(int key=0;key<83;key++)
+                {
+                    if(key==9 && explored!=null)
+                    {
+                        Require(explored.Length==facts.FogCells && input.ArrayLength(2,explored.Length)==explored.Length);
+                        foreach(int sample in explored)
+                            if(input.Integer(3)!=sample)throw new InvalidDataException("Frozen explored grid differs from world");
+                    }
+                    else if(key==10 || key==15 || key==16 || key==17 || key==35 || key==39 || key==50 || key==52 || key==77)
+                    {
+                        if(input.Nil(2))continue;
+                        int count=input.ArrayLength(2,500000);
+                        for(int i=0;i<count;i++)
+                            if(key==10)Lookup(input.Integer(3),"buildings");
+                            else Record(key);
+                    }
+                    else input.Skip(2);
+                }
+                input.Finish();
+            }
+        }
+    }
+}

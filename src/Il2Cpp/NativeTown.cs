@@ -1,0 +1,157 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using DnoCoop.Core;
+using P=System.IntPtr;
+using N=DnoCoop.Il2Cpp.Native;
+
+namespace DnoCoop.Il2Cpp
+{
+    // All callbacks run on the fenced owner. Resolve the original, locally
+    // unlocked recipe, snapped footprint, ownership, limits and actual price
+    // in QuoteTown. Only ExecuteTown may mutate the authoritative simulation.
+    internal interface ITownWorld
+    {
+        Native.Ref ReadStock(int index);
+        int FreePeople { get; }
+        bool TownChanged { get; }
+        ulong BuildingToken(ulong id,int prefab);
+        bool KnownBuilding(int prefab);
+        bool IsSection(int prefab);
+        ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);
+        CommandResult ExecuteTown(CommandEnvelope order,byte player);
+        IEnumerable<Packet> CaptureTown(bool initial,ulong version);
+        void PresentTown(Packet[] changes,ResourcesRecord totals);
+    }
+
+    internal sealed class NativeTown
+    {
+        const string Raw="Components.RawComponents.", Price="Components.Structs.PriceBaseData";
+        static readonly string[] Names={"Food","Wood","Stone","Iron","Money","Souls"};
+        static readonly string[] Costs={"foodPrice","woodPrice","stonePrice","ironPrice","moneyPrice","soulsPrice"};
+        static readonly string[] Other={"bonesPrice","spiritPrice","allowancePrice","spreaderPrice","deathMetalPrice"};
+        readonly ITownWorld world;
+        readonly Action check;
+
+        internal NativeTown(ITownWorld world,Action check)
+        {
+            this.world=world;
+            this.check=check;
+            foreach(var name in Names)
+                N.ExactMethod(N.Class(Raw+"Current"+name),"CurrentAmount",false,"System.Int32");
+        }
+
+        static int Integer(P value,string name)
+        {
+            return N.Int(N.ExactObject(N.Field(value,name),N.Class("System.Int32")));
+        }
+
+        // Keep both native representations plus the daily counters. Do not
+        // derive current stock by summing changes, or trust a peer's balances.
+        internal ResourcesRecord Stock(ulong version,int[] available)
+        {
+            check();
+            var result=new ResourcesRecord{Version=version};
+            for(int i=0;i<Names.Length;i++)
+            using(var copy=world.ReadStock(i))
+            {
+                if(copy==null)throw new InvalidOperationException("Missing native stock");
+                P raw=N.ExactObject(copy.Value,N.Class(Raw+"Current"+Names[i]));
+                using(var box=new N.Ref(N.ExactObject(N.Field(raw,"valueContainer"),N.Class(Raw+"CurrentResources"))))
+                {
+                    int n=4*i;
+                    result.Values[n]=Integer(raw,"value");
+                    result.Values[n+1]=Integer(box.Value,"value");
+                    result.Values[n+2]=Integer(box.Value,"dailyIncrease");
+                    result.Values[n+3]=Integer(box.Value,"dailyDecrease");
+                }
+                if(available!=null)
+                    available[i]=N.Int(N.ExactObject(N.ValueCall(raw,"CurrentAmount"),N.Class("System.Int32")));
+            }
+            check();
+            return result;
+        }
+
+        static CommandResult Refuse(ResultCode code)
+        {
+            if(code==ResultCode.Committed || code==ResultCode.Partial)
+                throw new InvalidOperationException("Invalid town refusal");
+            return new CommandResult { Code=code };
+        }
+
+        // Native settlement has exactly one outcome. Partial belongs to the
+        // outer command, never to an individual purchase or ticket refund.
+        internal OrderResult SettleTraining(CommandEnvelope batch,byte slot,ulong id,ulong ticket)
+        {
+            bool refund=batch.Operation==Operation.CancelTraining;
+            var single=new CommandEnvelope { Epoch=batch.Epoch, Sequence=batch.Sequence, Operation=batch.Operation,
+                Targets=new[]{id}, Training=new TrainingRequest{Recipe=batch.Training.Recipe,Count=1,Ticket=ticket} };
+            single.Training.Validate(single.Operation,1);
+            var result=Settle(single,slot,refund,true);
+            bool paid=result.Code==ResultCode.Committed;
+            if((byte)result.Code>=(byte)ResultCode.Partial || result.Applied!=(paid?1:0) ||
+                result.Created.Length!=0 || result.BuildItems.Length!=0 || result.Orders.Length>1)
+                throw new InvalidOperationException("Ambiguous single training settlement");
+            if(result.Orders.Length==1)
+            {
+                var item=result.Orders[0];
+                if(item.Building!=id || item.Code!=result.Code ||
+                    (refund?item.Ticket!=ticket:(item.Ticket!=0)!=paid))
+                    throw new InvalidOperationException("Training ticket mismatch");
+                return item;
+            }
+            if(paid && !refund)throw new InvalidOperationException("Missing new training ticket");
+            return new OrderResult{Code=result.Code,Building=id,Ticket=ticket};
+        }
+
+        // The quote is the exact aggregate amount the original action will
+        // consume or return, including multipliers, rounding and storage caps.
+        // Never debit a second time or manufacture a percentage refund.
+        internal CommandResult Settle(CommandEnvelope request,byte slot,bool refund,bool priced)
+        {
+            check();
+            N.Ref quote;
+            var decision=world.QuoteTown(request.Freeze(),slot,out quote);
+            var due=new int[Names.Length];
+            using(quote)
+            {
+                check();
+                if(decision!=ResultCode.Committed) return Refuse(decision);
+                if(priced!=(quote!=null))throw new InvalidOperationException("Missing or unexpected town price");
+                if(priced)
+                {
+                    P price=N.ExactObject(quote.Value,N.Class(Price));
+                    foreach(string name in Other) if(Integer(price,name)!=0) return Refuse(ResultCode.UnsupportedState);
+                    int people=Integer(price,"peoplePrice");
+                    if(people<0)throw new InvalidDataException("Invalid town price");
+                    if(!refund && people>0 && people>world.FreePeople) return Refuse(ResultCode.InsufficientPopulation);
+                    for(int i=0;i<due.Length;i++)
+                    {
+                        int cost=Integer(price,Costs[i]);
+                        if(cost<0)throw new InvalidDataException("Invalid town price");
+                        due[i]=refund ? cost : -cost;
+                    }
+                }
+            }
+            var before=new int[Names.Length];
+            var after=new int[Names.Length];
+            Stock(1,before);
+            for(int i=0;i<due.Length;i++)
+            {
+                if(due[i]<0 && (long)before[i]+due[i]<0)return Refuse(ResultCode.InsufficientResources);
+                if((long)before[i]+due[i]>int.MaxValue)return Refuse(ResultCode.UnsupportedState);
+            }
+            check();
+            var reply=world.ExecuteTown(request.Freeze(),slot);
+            check();
+            if(reply==null || reply.Code==ResultCode.Partial ||
+                (reply.Code==ResultCode.Committed ? reply.Applied<=0 : reply.Applied!=0))
+                throw new InvalidOperationException("Ambiguous town settlement");
+            Stock(1,after);
+            for(int i=0;i<due.Length;i++)
+                if((long)after[i]-before[i]!=(reply.Code==ResultCode.Committed?due[i]:0))
+                    throw new InvalidOperationException("Town balance mismatch");
+            return reply;
+        }
+    }
+}

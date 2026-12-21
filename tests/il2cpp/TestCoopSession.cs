@@ -762,14 +762,17 @@ static partial class TestCoopSession
                     foreach(var peer in drivers)
                     {
                         foreach(var issue in new[]{"missing-tag","disabled","prefab","recycled","retired",
-                            "unknown","ambiguous","retired-target","unbound"})
+                            "unknown","ambiguous","retired-target","unbound","stale-selection"})
                         {
                             var raw=peer.Input("UnitCommands.UnitAttackCommand",42);
-                            raw.Target=71;
+                            raw.Target=42;
                             peer.CommandFault=issue;
                             NoClick(peer,raw,poll,"ignore "+issue+" on "+(peer.Host?"host":"guest"));
                         }
                         peer.CommandFault=null;
+                        var duplicate=peer.Input("UnitCommands.UnitSwitchStateCommand",42,2);
+                        duplicate.Selection=new ulong[]{42,42};
+                        NoClick(peer,duplicate,poll,"duplicate original selection");
                         var order=peer.Input("TimeControlCommand",0,104);
                         order.World++;
                         NoClick(peer,order,poll,"ignore foreign command generation");
@@ -785,7 +788,7 @@ static partial class TestCoopSession
                 {
                     guest.CommandFault=fault.Substring("command-".Length);
                     var raw=guest.Input("UnitCommands.UnitAttackCommand",42);
-                    raw.Target=71;
+                    raw.Target=42;
                     guest.NextInput=raw;
                     Abort(poll,guest,"invalid native reads stop the guest "+fault);
                     var log=File.ReadAllText(sessions[1].TracePath);
@@ -1048,6 +1051,9 @@ static partial class TestCoopSession
         driver.Friendly=9;
         var hostUnits=create(true);
         var replica=create(false);
+        replica.Reserved.Add(99);
+        try{replica.BindTownToken(driver.Friendly,99);throw new Exception("actor token alias");}
+        catch(InvalidOperationException){Check(replica.LocalId(driver.Friendly)==42,"town binding cannot steal unit token");}
         foreach(var op in new[]{Operation.Pickup,Operation.HealTarget,Operation.Disband,Operation.Trade,
             Operation.SetMarketRepeat,Operation.UseSkill,Operation.SetAutoCast,Operation.Defend,
             Operation.DefendPriority,Operation.GlobalSpell,Operation.Sandbox,Operation.Build,(Operation)255})

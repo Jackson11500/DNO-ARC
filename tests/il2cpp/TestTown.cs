@@ -76,13 +76,21 @@ static partial class TestCoopSession
         public NativeCommand LastEvent;
         public string CommandFault;
         NativeInput? current;
-        public ulong CommandToken {get{return (1UL<<42)+current.Value.Serial;}}
-        public ulong CommandTargetToken {get{return (Host?1UL<<33:1UL<<44)+current.Value.Target;}}
-        public ulong ResolveInputTarget(ulong token)
+        public ulong CommandToken {get{return (1UL<<50)+current.Value.Serial;}}
+        public ulong ResourceToken(ulong id)
         {
-            if(token!=CommandTargetToken)throw new Exception("truncated target token");
-            if(CommandFault=="version")++Version;
-            return CommandFault=="unbound"?0:current.Value.Target;
+            return id==310?(Host?1UL<<33:1UL<<44)+id:0;
+        }
+        ulong LocalToken(ulong id)
+        {
+            if(id==310)return ResourceToken(id);
+            if(id==71)return EnemyToken;
+            if(id==42 || id==420)return UnitGeneration(id);
+            return id+(Host?1000UL:2000UL);
+        }
+        public ulong CommandTargetToken
+        {
+            get{return LocalToken(current.Value.Target)^(CommandFault=="unbound"?1UL<<32:0UL);}
         }
         public P CommandComponent(P receiver,int k)
         {
@@ -97,6 +105,7 @@ static partial class TestCoopSession
             if(receiver==(P)2)return (P)(present?6401:6400);
             if(receiver!=(P)81 || !present || k>=200 || k==92)
                 throw new Exception("invalid command data read");
+            if(CommandFault=="version" && k==61)++Version;
             return (P)(CommandFault=="wrong-box" && k==61?60:k);
         }
         public NativeInput Input(string key,ulong target=0,int arg=0,float x=1,float z=1)
@@ -115,8 +124,10 @@ static partial class TestCoopSession
             current=value;
             try
             {
+                var local=value.Selection.Select(LocalToken).ToArray();
+                if(CommandFault=="stale-selection")local[0]^=1UL<<32;
                 LastEvent=new NativeCommand(value.Serial,value.World,value.TownRevision,(P)703,
-                    CommandFault=="recycled"?CommandToken^(1UL<<32):CommandToken,value.Selection,
+                    CommandFault=="recycled"?CommandToken^(1UL<<32):CommandToken,local,
                     value.Preview,value.Formation,value.ViewUpdate);
                 Accepted=receive(LastEvent);
             }
@@ -745,6 +756,9 @@ static partial class TestCoopSession
             "shared vision can recede without leaking or recomputing fog");
         h.Unlocked=true;h.ActiveResearch=-1;h.Tech(true);
         Wait(()=>d.All(v=>v.Stock[1]==30 && v.SourceRemaining==0 && v.Unlocked && v.ActiveResearch==-1),poll);
+        var empty=d[1].Input("WorkLinkSetCommand",id);
+        empty.Target=310;
+        NoClick(d[1],empty,poll,"exhausted resource cannot redirect a worker");
         Issue(s,d,poll,2,target,ResultCode.InvalidTarget);
         Issue(s,d,poll,1,start,ResultCode.ResearchLocked);
         ulong ticket=Click(d[1],d[1].Input("UnitTrainCommand",id,17),poll).Orders[0].Ticket;
@@ -935,6 +949,7 @@ static partial class TestCoopSession
             Issue(s,d,poll,2,Build(9,1),ResultCode.InsufficientResources);
             Click(d[2],d[2].Input("BuildingDestroyCommand",id),poll);
             Wait(()=>d.All(v=>v.Buildings.Count==0 && v.Stock[1]==50),poll);
+            NoClick(d[builder],d[builder].Input("BuildingDestroyCommand",id),poll,"late UI event cannot refund a removed teammate building");
             Issue(s,d,poll,builder,Remove(id),ResultCode.InvalidTarget);
             Check(h.TownWrites==(facing+1)*2 && d.All(v=>v.Stock[2]==8),"cross-player cancellation refunds once");
         }
@@ -955,7 +970,7 @@ static partial class TestCoopSession
         foreign.World++;
         NoClick(d[1],foreign,poll,"stale input after world change");
         NoClick(d[2],d[2].Input("TimeControlCommand",0,-123),poll,"unsupported speed value");
-        NoClick(h,h.Input("UnitTrainerFlagSetCommand",built,0,float.NaN),poll,"non-finite original point");
+        NoClick(h,h.Input("UnitTrainerFlagSetCommand",h.Buildings.Keys.First(),0,float.NaN),poll,"non-finite original point");
         foreach(int actor in new[]{1,0})
         {
             d[actor].NextInput=d[actor].Input("TimeControlCommand",0,104);

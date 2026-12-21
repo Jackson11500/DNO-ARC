@@ -126,6 +126,19 @@ namespace DnoCoop.Il2Cpp
                 Protocol.IsResearch(op) || op==Operation.SetRally || Protocol.IsGarrison(op) || op==Operation.SwapTowerSlots;
         }
 
+        // Local command targets and selected objects use the complete raw
+        // Entity (index and generation). Only stable map ids leave this scope.
+        internal ulong ResolveInput(ulong token)
+        {
+            ulong id=units.LocalId(token);
+            if(id==0)return 0;
+            if(buildings.ContainsKey(id))return Live(id)?id:0;
+            ResourceSourceRecord source;
+            if(sources.TryGetValue(id,out source))
+                return !source.Empty && world.ResourceToken(id)==token?id:0;
+            return units.UnitGeneration(id)==token?id:0;
+        }
+
         bool Live(ulong id)
         {
             int prefab;
@@ -364,8 +377,22 @@ namespace DnoCoop.Il2Cpp
                     ulong id=p.Building.State.Id;
                     ulong token=world.BuildingToken(id,buildings[id]);
                     Require(token!=0 && (!tokens.ContainsKey(id) || tokens[id]==token));
+                    if(p.Kind==MessageKind.BuildingSpawn)units.BindTownToken(token,id);
                     tokens[id]=token;
                 }
+                else if(p.Kind==MessageKind.ResourceSource)
+                {
+                    ulong id=p.ResourceSource.Id,old;
+                    if(p.ResourceSource.Deleted){tokens.Remove(id);continue;}
+                    ulong token=world.ResourceToken(id);
+                    if(tokens.TryGetValue(id,out old))Require(token==old);
+                    else
+                    {
+                        units.BindTownToken(token,id);
+                        tokens.Add(id,token);
+                    }
+                }
+            check();
             revision=stock.Version;
             if(revision==1){initial=null;opening=null;}
             ++trace.TownBatches;

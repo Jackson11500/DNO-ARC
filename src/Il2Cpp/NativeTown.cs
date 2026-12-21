@@ -16,6 +16,7 @@ namespace DnoCoop.Il2Cpp
         int FreePeople { get; }
         bool TownChanged { get; }
         ulong BuildingToken(ulong id,int prefab);
+        ulong ResourceToken(ulong id);
         bool KnownBuilding(int prefab);
         bool IsSection(int prefab);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);

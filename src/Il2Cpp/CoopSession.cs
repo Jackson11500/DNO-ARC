@@ -46,9 +46,6 @@ namespace DnoCoop.Il2Cpp
         // Consume confirmed UI events once, with the revision displayed to the
         // player. A false result requests local feedback, never local execution.
         void CaptureInputs(Func<NativeCommand,bool> receive);
-        // Use the complete local Entity token. Return zero for an unbound
-        // or retired object. Local indices never travel over the network.
-        ulong ResolveInputTarget(ulong token);
         void ApplyTime(SessionTimeState state, bool host);
         void Result(CommandResult result);
         // Freeze and stop input. Leave an armed replica binding alive until UnloadStep completes.
@@ -496,7 +493,7 @@ namespace DnoCoop.Il2Cpp
                 if(input.ViewUpdate){reason="preview";return false;}
                 if(!CanControl())return false;
                 if(inputReader==null)inputReader=new NativeCommandReader(driver.WorldBinding);
-                accepted=inputReader.Read(input,game.ResolveInputTarget,decoded=>{
+                accepted=inputReader.Read(input,town.ResolveInput,decoded=>{
                     CheckOwnership();
                     if(!CanControl())return false;
                     key=decoded.Key();

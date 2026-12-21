@@ -54,7 +54,9 @@ namespace DnoCoop.Il2Cpp
         }
 
         readonly Dictionary<ulong,Binding> units = new Dictionary<ulong,Binding>();
-        readonly HashSet<ulong> tokens = new HashSet<ulong>();
+        // The same local token must never identify two actors, including across
+        // town and battle. Retain retired entries for the lifetime of this map.
+        readonly Dictionary<ulong,ulong> localIds=new Dictionary<ulong,ulong>();
         internal readonly HashSet<ulong> Reserved=new HashSet<ulong>();
         readonly Queue<Packet> inbound = new Queue<Packet>();
         readonly Queue<Outgoing> outbound = new Queue<Outgoing>();
@@ -128,12 +130,24 @@ namespace DnoCoop.Il2Cpp
         Binding Bind(ulong id, int objectId, bool enemy, bool published)
         {
             ulong token=world.UnitGeneration(id);
-            if (token==0 || units.Count>=Limit || units.ContainsKey(id) || !tokens.Add(token) ||
+            if (token==0 || units.Count>=Limit || units.ContainsKey(id) || !localIds.TryAdd(token,id) ||
                 !world.MatchesUnit(id,token,objectId,enemy) || token!=world.UnitGeneration(id))
                 throw new InvalidDataException("Missing, mismatched or recycled unit binding");
             var item=new Binding { Id=id, Token=token, ObjectId=objectId, Enemy=enemy, Published=published };
             units.Add(id,item);
             return item;
+        }
+
+        internal void BindTownToken(ulong token,ulong id)
+        {
+            if(token==0 || !Reserved.Contains(id) || !localIds.TryAdd(token,id))
+                throw new InvalidOperationException("Conflicting local entity token");
+        }
+
+        internal ulong LocalId(ulong token)
+        {
+            ulong id;
+            return localIds.TryGetValue(token,out id)?id:0;
         }
 
         Binding Spawn(SpawnRecord value)

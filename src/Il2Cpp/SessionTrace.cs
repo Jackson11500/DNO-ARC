@@ -129,6 +129,7 @@ namespace DnoCoop.Il2Cpp
                     case "ECS component invocation failed": reason=stage=="ui-input"?"input-read":"opening-read";break;
                     case "Unexpected command component type":
                     case "Unexpected command target type": reason="input-component-type";break;
+                    case "Conflicting local entity token": reason="local-entity-conflict";break;
                     case "Command world changed": reason="input-world-drift";break;
                     case "Opening entity kind changed": reason="opening-kind";break;
                     case "Parented opening entity": reason="opening-parent";break;

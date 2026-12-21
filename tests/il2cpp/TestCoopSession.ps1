@@ -160,7 +160,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 21$') -or !($lines -match '^Checks passed 16$')){
+    if(!($lines -match '^Guest checks passed 22$') -or !($lines -match '^Checks passed 16$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -216,6 +216,7 @@ if($ProcessPair) {
         $accepted=@($ui|Where-Object {$_.data.accepted})
         if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
             $accepted.Count -ne $(if($role -eq 'guest'){9}else{2}) -or
+            @($ui|Where-Object {$_.data.reason -eq 'stale-target'}).Count -ne $(if($role -eq 'guest'){1}else{0}) -or
             ($role -eq 'guest' -and (@($accepted|Where-Object {$_.data.key -eq 'TimeControlCommand'}).Count -ne 4 -or
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitAttackCommand' -and $_.data.sequence -gt 0}).Count -ne 1 -or
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'}).Count -ne 1))){

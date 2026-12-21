@@ -13,7 +13,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal readonly ulong Serial,World,TownRevision,Token;
         internal readonly P Entity;
-        internal readonly ulong[] Selection;
+        internal readonly ulong[] SelectionTokens;
         internal readonly BuildRequest Preview;
         internal readonly FormationPlan Formation;
         internal readonly bool ViewUpdate;
@@ -22,7 +22,7 @@ namespace DnoCoop.Il2Cpp
             ulong[] selection,BuildRequest preview,FormationPlan formation,bool viewUpdate)
         {
             Serial=serial;World=world;TownRevision=revision;Entity=entity;Token=token;
-            Selection=selection;Preview=preview;Formation=formation;ViewUpdate=viewUpdate;
+            SelectionTokens=selection;Preview=preview;Formation=formation;ViewUpdate=viewUpdate;
         }
     }
 
@@ -92,6 +92,16 @@ namespace DnoCoop.Il2Cpp
                 using(var modifiers=Optional(m,debug.Value,e,Modifiers))
                 using(var target=Optional(m,debug.Value,e,Target))
                 {
+                    reason="stale-selection";
+                    var selected=cmd.SelectionTokens;
+                    if(selected!=null && selected.Length>100000)return false;
+                    var ids=new ulong[selected==null?0:selected.Length];
+                    var seen=ids.Length>1?new HashSet<ulong>():null;
+                    for(int i=0;i<ids.Length;i++)
+                    {
+                        ids[i]=resolve(selected[i]);
+                        if(ids[i]==0 || (seen!=null && !seen.Add(ids[i])))return false;
+                    }
                     ulong id=0;
                     if(target!=null)
                     {
@@ -109,7 +119,7 @@ namespace DnoCoop.Il2Cpp
                         throw new InvalidOperationException("Command world changed");
                     reason=null;
                     return submit(new NativeInput(cmd.Serial,cmd.World,cmd.TownRevision,marker,Box(point),
-                        Box(parameter),Box(modifiers),cmd.Selection,id,cmd.Preview,cmd.Formation,false,Box(direction)));
+                        Box(parameter),Box(modifiers),ids,id,cmd.Preview,cmd.Formation,false,Box(direction)));
                 }
             }
         }

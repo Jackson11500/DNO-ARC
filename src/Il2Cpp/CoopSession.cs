@@ -767,6 +767,7 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 if(inputReader!=null)inputReader.Dispose();
+                if(units!=null)units.Dispose();
                 if(motion!=null) motion.Freeze();
                 if(orders!=null) orders.Freeze();
                 if(clock!=null) clock.Freeze();

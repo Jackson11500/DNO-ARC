@@ -47,6 +47,21 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)11 && method==receiver)
+            {
+                int type=(int)component-1000;
+                string issue=Active.CombatFault;
+                if(receiver==(P)2)
+                {
+                    bool present=type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
+                        type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp":type==13;
+                    return (P)(present?6401:6400);
+                }
+                if(receiver!=(P)81 || (type!=13 && (type!=12 || !Active.Host)))
+                    throw new Exception("unsafe combat copy");
+                if(type==12 && issue=="changed")++Active.Version;
+                return (P)(type==12 && issue=="wrong-copy"?13:type);
+            }
             if(entity==(P)703 && method==receiver)return Active.CommandComponent(receiver,(int)component-1000);
             if(method!=receiver || (entity!=(P)701 && entity!=(P)702) ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen || !Active.Paused ||

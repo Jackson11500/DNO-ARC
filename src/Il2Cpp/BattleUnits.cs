@@ -6,14 +6,12 @@ using DnoCoop.Transport;
 
 namespace DnoCoop.Il2Cpp
 {
-    internal enum UnitPart { Entity, Transform, Health }
-
     internal interface IBattleWorld
     {
         ulong UnitGeneration(ulong id);
-        // Only stable, unparented world-space units. Return owned boxes from
-        // this generation, never live pointers into an archetype chunk.
-        Native.Ref ReadUnit(ulong id,ulong generation,UnitPart part);
+        // Transfer an owned box of the locally registered Entity. The session
+        // verifies the token and reads components with this world's manager.
+        Native.Ref ReadUnitEntity(ulong id,ulong generation);
         IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice);
         void DisplayUnit(StateRecord state,ulong generation,IntPtr localTransform);
         bool Targetable(ulong id,ulong generation);
@@ -34,7 +32,7 @@ namespace DnoCoop.Il2Cpp
 
     // Reliable p103 lifetimes around replaceable motion. One instance per
     // sealed generation. Receive only queues decoded values, never ECS writes.
-    internal sealed class BattleUnits : IUnitMotionWorld
+    internal sealed class BattleUnits : IUnitMotionWorld, IDisposable
     {
         const int Limit = 100000, Backlog = 4096, Burst = 64;
         sealed class Binding
@@ -137,6 +135,8 @@ namespace DnoCoop.Il2Cpp
             units.Add(id,item);
             return item;
         }
+
+        public void Dispose() { battle.Dispose(); }
 
         internal void BindTownToken(ulong token,ulong id)
         {

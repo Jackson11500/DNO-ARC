@@ -6,9 +6,9 @@ using N = DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
-    // Single-world adapter. ReadUnit supplies closed component copies from
-    // the current slice. Nothing borrowed here survives the calling boundary.
-    internal sealed class NativeBattle
+    // Bind only a local unit entity. Read its actual components in the
+    // current world and release all copies at the end of each operation.
+    internal sealed class NativeBattle : IDisposable
     {
         const string Entity="Unity.Entities.Entity", Transform="Unity.Transforms.LocalTransform",
             Health="Components.Health", Vector="Unity.Mathematics.float3",
@@ -35,19 +35,84 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidOperationException("Stale combat component");
         }
 
-        N.Ref Get(ulong id,ulong token,UnitPart part)
+        const string Debug=Manager+"/EntityManagerDebug", Unit="Components.Unit",
+            Prefab="Unity.Entities.Prefab", Parent="Unity.Transforms.Parent", Enemy="Components.Enemy";
+        NativeComponents components;
+        bool disposed;
+
+        public void Dispose()
         {
-            Verify(id,token);
-            var box=world.ReadUnit(id,token,part);
-            if(box==null)throw new InvalidOperationException("Missing combat component");
-            try
+            disposed=true;
+            if(components!=null)components.Dispose();
+        }
+
+        // A new read scope owns exactly one Entity, its manager and the
+        // component accessor. Never combine copies from two unit lookups.
+        sealed class Actor : IDisposable
+        {
+            readonly NativeBattle battle;
+            readonly ulong id,token;
+            readonly P owner;
+            readonly int version;
+            N.Ref manager,entity,debug;
+            internal P Value {get{return entity.Value;}}
+            internal bool Exists {get;private set;}
+
+            internal Actor(NativeBattle battle,ulong id,ulong token)
             {
-                N.ExactObject(box.Value,N.Class(part==UnitPart.Entity ? Entity :
-                    part==UnitPart.Health ? Health : Transform));
-                Verify(id,token);
-                return box;
+                this.battle=battle;
+                this.id=id;
+                this.token=token;
+                if(battle.disposed)throw new ObjectDisposedException("NativeBattle");
+                battle.Verify(id,token);
+                try
+                {
+                    if(battle.components==null)
+                        battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform});
+                    owner=battle.currentWorld();
+                    manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager)));
+                    version=N.Int(N.ValueCall(manager.Value,"get_Version"));
+                    entity=battle.world.ReadUnitEntity(id,token);
+                    if(entity==null)throw new InvalidOperationException("Missing combat component");
+                    N.ExactObject(Value,N.Class(Entity));
+                    Exists=Current();
+                    if(!Exists)return;
+                    if(!Has(Unit) || Has(Prefab) || Has(Parent))
+                        throw new InvalidOperationException("Invalid combat unit root");
+                    debug=new N.Ref(N.ExactObject(N.ValueCall(manager.Value,"get_Debug"),N.Class(Debug)));
+                }
+                catch { Dispose();throw; }
             }
-            catch { box.Dispose(); throw; }
+
+            internal bool Current()
+            {
+                battle.Verify(id,token);
+                if(battle.currentWorld()!=owner || N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")!=owner ||
+                    N.ValueCall(manager.Value,"get_World")!=owner ||
+                    N.Int(N.ValueCall(manager.Value,"get_Version"))!=version ||
+                    N.ReadUInt64(N.Field(Value,"m_RawData"))!=token)
+                    throw new InvalidOperationException("Stale combat component");
+                return N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value)));
+            }
+
+            internal bool Has(string name)
+            {
+                return Exists && battle.components.Has(manager.Value,Value,name);
+            }
+
+            internal N.Ref Copy(string name)
+            {
+                if((!battle.host && name!=Transform) || !Has(name))
+                    throw new InvalidOperationException("Missing combat component");
+                return battle.components.Read(debug.Value,Value,name,"Missing combat component");
+            }
+
+            public void Dispose()
+            {
+                if(debug!=null)debug.Dispose();
+                if(entity!=null)entity.Dispose();
+                if(manager!=null)manager.Dispose();
+            }
         }
 
         static N.Ref Field(P box,string name,string type)
@@ -65,11 +130,12 @@ namespace DnoCoop.Il2Cpp
         internal StateRecord Capture(StateRecord state,ulong token)
         {
             if(!host) throw new InvalidOperationException("Replica cannot capture");
-            using(var transform=Get(state.Id,token,UnitPart.Transform))
+            using(var actor=new Actor(this,state.Id,token))
+            using(var transform=actor.Copy(Transform))
             using(var position=Field(transform.Value,"Position",Vector))
             using(var rotation=Field(transform.Value,"Rotation",Quaternion))
             using(var v=Field(rotation.Value,"value",Rotation))
-            using(var hp=Get(state.Id,token,UnitPart.Health))
+            using(var hp=actor.Copy(Health))
             {
                 state.X=Read(position.Value,"x");
                 state.Y=Read(position.Value,"y");
@@ -79,7 +145,7 @@ namespace DnoCoop.Il2Cpp
                 state.RotationZ=Read(v.Value,"z");
                 state.RotationW=Read(v.Value,"w");
                 state.Health=Math.Max(0,Read(hp.Value,"currentHealth"));
-                Verify(state.Id,token);
+                if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 return state;
             }
         }
@@ -89,7 +155,8 @@ namespace DnoCoop.Il2Cpp
         internal void Display(StateRecord state,ulong token)
         {
             if(host) throw new InvalidOperationException("Host cannot apply replica transform");
-            using(var transform=Get(state.Id,token,UnitPart.Transform))
+            using(var actor=new Actor(this,state.Id,token))
+            using(var transform=actor.Copy(Transform))
             using(var position=Field(transform.Value,"Position",Vector))
             using(var rotation=Field(transform.Value,"Rotation",Quaternion))
             using(var v=Field(rotation.Value,"value",Rotation))
@@ -105,9 +172,9 @@ namespace DnoCoop.Il2Cpp
                 N.PutValue(transform.Value,"Rotation",rotation.Value);
                 N.PutValue(transform.Value,"Position",position.Value);
                 check();
-                Verify(state.Id,token);
+                if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 world.DisplayUnit(state,token,transform.Value);
-                Verify(state.Id,token);
+                if(!actor.Current())throw new InvalidOperationException("Stale combat component");
             }
         }
 
@@ -148,27 +215,30 @@ namespace DnoCoop.Il2Cpp
             var status=world.PrepareAttack(order.Freeze(),slot,out group);
             if(status!=ResultCode.Committed) return Reject(status);
             check();
-            P owner=currentWorld();
-            using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
-            using(var entity=Get(id,token,UnitPart.Entity))
-            using(var hp=Get(id,token,UnitPart.Health))
-            using(var transform=Get(id,token,UnitPart.Transform))
+            using(var actor=new Actor(this,id,token))
+            {
+                if(!actor.Exists || !actor.Has(Enemy))return Reject(ResultCode.InvalidTarget);
+                return Attack(order,slot,roster,group,actor);
+            }
+        }
+
+        CommandResult Attack(CommandEnvelope order,byte slot,BattleUnits roster,int group,Actor actor)
+        {
+            using(var hp=actor.Copy(Health))
+            using(var transform=actor.Copy(Transform))
             using(var position=Field(transform.Value,"Position",Vector))
             {
-                if(N.ValueCall(manager.Value,"get_World")!=owner ||
-                    N.ReadUInt64(N.Field(entity.Value,"m_RawData"))!=token)
-                    throw new InvalidOperationException("Stale combat component");
-                if(!N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(entity.Value))) ||
-                    Read(hp.Value,"currentHealth")<=0) return Reject(ResultCode.InvalidTarget);
+                if(Read(hp.Value,"currentHealth")<=0)return Reject(ResultCode.InvalidTarget);
                 if(Math.Abs(Read(position.Value,"x"))>10000 || Math.Abs(Read(position.Value,"z"))>10000)
                     return Reject(ResultCode.InvalidPosition);
+                if(!actor.Current())return Reject(ResultCode.InvalidTarget);
                 using(var point=new N.Ref(N.ValueCall(position.Value,"get_xz")))
-                using(var attack=new N.Ref(N.CreateAttack(group,entity.Value,point.Value)))
+                using(var attack=new N.Ref(N.CreateAttack(group,actor.Value,point.Value)))
                 {
                     check();
-                    if(currentWorld()!=owner || !roster.ValidTargets(order) || !world.Targetable(id,token))
+                    if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
+                        !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))
                         return Reject(ResultCode.InvalidTarget);
-                    Verify(id,token);
                     return world.Commit(order,slot,attack.Value);
                 }
             }

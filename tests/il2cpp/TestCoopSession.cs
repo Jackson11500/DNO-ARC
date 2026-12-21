@@ -16,12 +16,28 @@ namespace DnoCoop.Il2Cpp
     internal static partial class Native
     {
         internal static TestCoopSession.Driver Active;
-        internal static int Pins;
+        internal static int Pins,ComponentPins;
         internal sealed class Ref : IDisposable
         {
             internal IntPtr Value;
-            internal Ref(IntPtr p){if(p==IntPtr.Zero)throw new Exception("null pin");Value=p;++Pins;}
-            public void Dispose(){if(Value==IntPtr.Zero)throw new Exception("double release");Value=IntPtr.Zero;--Pins;}
+            readonly bool component;
+            internal Ref(IntPtr p)
+            {
+                if(p==IntPtr.Zero)throw new Exception("null pin");
+                Value=p;
+                ++Pins;
+                // Synthetic read-only ComponentType boxes are the only
+                // descriptors cached by the live command and battle readers.
+                component=(long)p>=1000 && (long)p<=1223;
+                if(component)++ComponentPins;
+            }
+            public void Dispose()
+            {
+                if(Value==IntPtr.Zero)throw new Exception("double release");
+                Value=IntPtr.Zero;
+                --Pins;
+                if(component)--ComponentPins;
+            }
         }
         internal static IntPtr Class(string type)
         {
@@ -118,7 +134,7 @@ namespace DnoCoop.Il2Cpp
             if(v==62 && name=="HasShift")return (IntPtr)64;
             if(v==63 && (name=="x" || name=="y")){scalar=name=="x"?Active.UiX:Active.UiZ;return (IntPtr)17;}
             if(v>=30 && v<=50)return TownField(v,name);
-            if(v==11 && name=="m_RawData")return (IntPtr)(long)(Active.EnemyToken+(Active.BadRaw?1UL:0UL));
+            if(v==11 && name=="m_RawData")return (IntPtr)(long)(Active.UnitGeneration(Active.Subject)+(Active.BadRaw?1UL:0UL));
             if(v==13 && name=="Position")return (IntPtr)14;
             if(v==13 && name=="Rotation")return (IntPtr)15;
             if(v==15 && name=="value")return (IntPtr)16;
@@ -158,6 +174,9 @@ namespace DnoCoop.Il2Cpp
             if(!Active.Host || Active.Subject!=71 || entity!=(IntPtr)11 || point!=(IntPtr)18 || group!=52)
                 throw new Exception("wrong attack factory arguments");
             ++Active.Built;
+            if(Active.CombatFault=="despawn")Active.Missing=true;
+            if(Active.CombatFault=="convert")Active.CombatFault="friendly";
+            if(Active.CombatFault=="factory-change")Active.Version++;
             return (IntPtr)19;
         }
         internal static bool Bool(IntPtr value){return value!=IntPtr.Zero && value!=(IntPtr)6400;}
@@ -385,14 +404,13 @@ static partial class TestCoopSession
         public int Writes,Built;
         public float ShownX;
         public bool Missing,BadRaw,Hidden,Full,HideAfterPrepare,BadBox;
-        public Native.Ref ReadUnit(ulong id,ulong generation,UnitPart part)
+        public string CombatFault;
+        public Native.Ref ReadUnitEntity(ulong id,ulong generation)
         {
-            bool readOnlyHealth=part==UnitPart.Health && Frozen && Paused && LocalSteps==0 &&
-                Replica!=null && Replica.FrozenAndBound && Replica.IsolatedAtBoundary;
-            if(generation!=UnitGeneration(id) || (!Host && part!=UnitPart.Transform && !readOnlyHealth))
-                throw new Exception("unit copy outside authority");
+            if(generation!=UnitGeneration(id) || (!Host && (!Replica.FrozenAndBound ||
+                !Replica.IsolatedAtBoundary || LocalSteps!=0)))throw new Exception("unit entity outside authority");
             Subject=id;
-            return new Native.Ref((IntPtr)(BadBox?33:part==UnitPart.Entity?11:part==UnitPart.Health?12:13));
+            return new Native.Ref((IntPtr)(BadBox?33:11));
         }
         public bool Targetable(ulong id,ulong generation)
         {
@@ -751,7 +769,9 @@ static partial class TestCoopSession
             }
             Wait(()=>sessions.All(s=>s.Running),poll);
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
-            Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) && Native.Pins==players,
+            Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
+                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
+                Native.ComponentPins<=players*6,
                 "one world pin and job drain per participant, one native load per guest");
             if(fault!=null && fault.StartsWith("command-",StringComparison.Ordinal))
             {
@@ -981,7 +1001,7 @@ static partial class TestCoopSession
                     d.Unloaded=true;
                     if(!sessions[i].ReleaseAfterUnload((IntPtr)200))throw new Exception("failed unload "+fault);
                 }
-                if(Native.Pins!=0)throw new Exception("native pin leak on "+fault);
+                if(Native.Pins!=0 || Native.ComponentPins!=0)throw new Exception("native pin leak on "+fault);
             }
         }
         Check(drivers.All(d=>d.Stopped==1) && drivers.Skip(1).All(d=>!File.Exists(d.Received)) &&
@@ -1145,13 +1165,15 @@ static partial class TestCoopSession
         var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],new[]{
             new NativeSaveFacts.Entity(42,"units",17,false,1),new NativeSaveFacts.Entity(71,"units",19,true,1)});
         var attack=new CommandEnvelope{Targets=new ulong[]{42},Target=71,Operation=Operation.AttackTarget};
-        foreach(string fault in new[]{"hidden","removed","dead","late-fog","full","reused","wrong-type","invalid-hp","ok"})
+        foreach(string fault in new[]{"hidden","removed","dead","late-fog","full","reused","wrong-type","invalid-hp","ok",
+            "missing-hp","wrong-copy","parent","prefab","not-unit","changed","factory-change","friendly","convert","despawn"})
         {
-            var d=Native.Active=new Driver(true){ Enemy=true, Hidden=fault=="hidden", Missing=fault=="removed",
+            var d=Native.Active=new Driver(true){ Enemy=true, CombatFault=fault, Hidden=fault=="hidden", Missing=fault=="removed",
                 HideAfterPrepare=fault=="late-fog", Full=fault=="full", BadRaw=fault=="reused", BadBox=fault=="wrong-type",
                 EnemyHp=fault=="dead"?0:fault=="invalid-hp"?float.NaN:100 };
             var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer);
-            if(fault=="reused" || fault=="wrong-type")
+            if(fault=="reused" || fault=="wrong-type" || fault=="missing-hp" || fault=="wrong-copy" ||
+                fault=="parent" || fault=="prefab" || fault=="not-unit" || fault=="changed" || fault=="factory-change")
             {
                 try{roster.Commit(attack,1);throw new Exception("unsafe typed binding");}
                 catch(InvalidOperationException){Check(true,"wrong attack entity or component "+fault);}
@@ -1163,8 +1185,10 @@ static partial class TestCoopSession
                 Check(result.Code==(fault=="ok"?ResultCode.Committed:fault=="full"?ResultCode.QueueFull:ResultCode.InvalidTarget),
                     "host attack decision "+fault);
             }
+            roster.Dispose();
             Check(Native.Pins==0 && d.Applied==(fault=="ok"?1:0) && d.Strike==(fault=="ok") &&
-                d.Built==((fault=="ok" || fault=="late-fog")?1:0),"no premature queue write or pin leak "+fault);
+                d.Built==((fault=="ok" || fault=="late-fog" || fault=="factory-change" ||
+                    fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
         }
         foreach(string fault in new[]{"point","range","append","ok"})
         {
@@ -1180,6 +1204,7 @@ static partial class TestCoopSession
             }
             else Check(roster.Commit(ground,1).Code==(fault=="range"?ResultCode.InvalidTarget:
                 fault=="append"?ResultCode.UnsupportedState:ResultCode.Committed),"siege point "+fault);
+            roster.Dispose();
             Check(d.GroundCopies==(fault=="append"?0:1) && d.GroundOrders==(fault=="ok"?1:0) &&
                 Native.Pins==0,"no wrong target or native pin leak "+fault);
         }
@@ -1224,6 +1249,7 @@ static partial class TestCoopSession
             Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");
             if(commands)
             {
+                NativeOrders();
                 Run(3,"production");
                 Console.WriteLine("Checks passed "+checks);
                 return;

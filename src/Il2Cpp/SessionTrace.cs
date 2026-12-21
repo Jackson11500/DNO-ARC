@@ -126,7 +126,10 @@ namespace DnoCoop.Il2Cpp
                     case "Outside replica mapping window": reason="opening-window";break;
                     case "Missing loaded entity": reason="opening-missing";break;
                     case "Missing opening component": reason="opening-component";break;
-                    case "ECS component invocation failed": reason=stage=="ui-input"?"input-read":"opening-read";break;
+                    case "ECS component invocation failed": reason=stage=="ui-input"?"input-read":
+                        stage=="motion" || stage=="unit-lifecycle" || stage=="orders" || stage=="pause-frame"?
+                            "combat-read":"opening-read";break;
+                    case "Invalid combat unit root": reason="combat-root";break;
                     case "Unexpected command component type":
                     case "Unexpected command target type": reason="input-component-type";break;
                     case "Conflicting local entity token": reason="local-entity-conflict";break;

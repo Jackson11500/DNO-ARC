@@ -1,11 +1,17 @@
-param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands)
+param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
+    [ValidateSet('selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $repo 'build\Il2CppReferences.ps1')
 $out=Join-Path $repo 'artifacts\il2cpp-session'
 if ($ProcessPair) { $out+='-pair' }
-if (([int][bool]$Handoff + [int][bool]$ProcessPair + [int][bool]$Commands) -gt 1) { throw 'Select one session test mode' }
+if (([int][bool]$Handoff + [int][bool]$ProcessPair + [int][bool]$Commands + [int][bool]$Scenario) -gt 1) { throw 'Select one session test mode' }
 if ($Commands) { $out+='-commands' }
+if ($Scenario) {
+    $Scenario=$Scenario.ToLowerInvariant()
+    $out+="-scenario-$Scenario"
+}
 if ($Handoff) { $out+='-handoff' }
 New-Item -Path $out -ItemType Directory -Force | Out-Null
 $program=Join-Path $out 'TestCoopSession.exe'
@@ -256,6 +262,7 @@ Set-Content -LiteralPath (Join-Path $out 'TestCoopSession.runtimeconfig.json') -
 $suiteArgs=@()
 if($Handoff){$suiteArgs+='--handoff'}
 if($Commands){$suiteArgs+='--commands'}
+if($Scenario){$suiteArgs+=@('--scenario',$Scenario)}
 $lines=& dotnet.exe $program @suiteArgs
 $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result

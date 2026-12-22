@@ -1348,33 +1348,46 @@ static partial class TestCoopSession
         }
     }
 
+    static void CommandScenarios(string focus)
+    {
+        if(focus==null || focus=="selection")
+        {Run(3,"selection");Run(2,"selection-length");Run(2,"selection-revision");}
+        if(focus==null || focus=="pickup")
+        {Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");}
+        if(focus==null || focus=="market")
+        {Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");}
+        if(focus==null || focus=="skills")
+        {SkillFailures();Run(3,"skills");Run(2,"skill-readback");}
+        if(focus==null || focus=="heal")
+        {Run(3,"heal");Run(2,"heal-receipt");}
+        if(focus==null || focus=="pings")
+        {PingFailures();Run(3,"pings");}
+        if(focus==null || focus=="disband")
+            foreach(var fault in new[]{"population","bound","resident"})Run(2,"disband-"+fault);
+        if(focus==null || focus=="defense")
+        {DefenseFailures();Run(2,"defense-drift");}
+        if(focus==null || focus=="input")
+        {Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");}
+    }
+
     static void Main(string[] args)
     {
         Console.WriteLine("Runtime "+Environment.Version);
         bool handoff=args.Length==1 && args[0]=="--handoff";
         bool commands=args.Length==1 && args[0]=="--commands";
-        if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
-        if(!handoff)
+        bool scenario=args.Length==2 && args[0]=="--scenario";
+        if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
+        string focus=scenario?args[1]:null;
+        if(!handoff)CommandScenarios(focus);
+        if(commands || scenario)
         {
-            Run(3,"selection");Run(2,"selection-length");Run(2,"selection-revision");
-            Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");
-            Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");
-            SkillFailures();
-            Run(3,"skills");Run(2,"skill-readback");
-            Run(3,"heal");Run(2,"heal-receipt");
-            PingFailures();
-            Run(3,"pings");
-            foreach(var fault in new[]{"population","bound","resident"})Run(2,"disband-"+fault);
-            DefenseFailures();
-            Run(2,"defense-drift");
-            Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");
-            if(commands)
-            {
-                NativeOrders();
+            if(commands || focus=="input")NativeOrders();
+            // Training and tower integration share a single three-player map.
+            if(commands || focus=="production" || focus=="defense" || focus=="disband" || focus=="heal")
                 Run(3,"production");
-                Console.WriteLine("Checks passed "+checks);
-                return;
-            }
+            if(checks==0)throw new ArgumentException("Unknown scenario");
+            Console.WriteLine("Checks passed "+checks);
+            return;
         }
         foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
             "host-drift","host-lost","guest-lost","guest-identity","host-attach"})

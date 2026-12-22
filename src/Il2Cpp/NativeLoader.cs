@@ -244,7 +244,7 @@ namespace DnoCoop.Il2Cpp
         readonly Func<RootBoundary,bool> allowed;
         readonly Action<string> report;
         N.Ref loader,scene;
-        bool sceneDone,sceneDispatched,worldFinished;
+        bool sceneDone,sceneDispatched,waitingActivation,worldFinished;
         ulong sceneHandle;
         readonly NativeGameScenes scenes=new NativeGameScenes();
         ReplicaLifecycle callbacks;
@@ -408,15 +408,23 @@ namespace DnoCoop.Il2Cpp
         {
             CheckScene();
             P world=binding.Root.Value;
-            if(!NativeLoad.ScenePending(world,binding.RawSequence,sceneDispatched))
+            bool? pending=NativeLoad.ScenePending(world,binding.RawSequence,sceneDispatched);
+            CheckScene();
+            if(!pending.HasValue)
             {
-                CheckScene();
+                Require(sceneDispatched,"scene-skipped");
+                if(!waitingActivation)report("scene-wait-activation");
+                waitingActivation=true;
+                return true;
+            }
+            if(!pending.Value)
+            {
                 Require(sceneDispatched,"scene-skipped");
                 sceneDone=true;
                 report("scene-ready");
                 return false;
             }
-            CheckScene();
+            Require(!waitingActivation,"scene-repeated");
             AdvanceScene(world);
             sceneDispatched=true;
             return true;

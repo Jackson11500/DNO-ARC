@@ -326,6 +326,8 @@ namespace DnoCoop.Il2Cpp
                     case "Native replica load: foreign load request": reason="loader-request-payload";break;
                     case "Native replica load: foreign scene request": reason="loader-request-scene";break;
                     case "Native replica load: request changed during readback": reason="loader-request-drift";break;
+                    case "Native replica load: game loader scene replaced": reason="loader-scene-replaced";break;
+                    case "Native replica load: foreign or repeated scene request": reason="loader-scene-repeated";break;
                     case "Native replica load: game loader scene not active": reason="loader-scene-inactive";break;
                     case "Native replica load: scene changed on activation":
                     case "Native replica load: changed scene owner": reason="loader-scene-owner";break;

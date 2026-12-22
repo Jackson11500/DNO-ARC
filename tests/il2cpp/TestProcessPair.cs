@@ -279,7 +279,7 @@ static partial class TestCoopSession
         var id=TestCoopSession.FixtureBuild(path);
         using(var room=new Room(path,host?"host":"guest",id.Fingerprint))
         {
-            var driver=new Driver(host,true,host?0UL:1UL<<40);
+            var driver=new Driver(host,true,host?0UL:1UL<<40){ParallelHud=!host};
             driver.Tick=driver.LocalSteps=0;
             Native.Active=driver;
             if(!host)driver.World.Binding=driver.WorldBinding;

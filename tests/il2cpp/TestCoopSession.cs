@@ -482,9 +482,9 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.CrewFault=="kind"?22:21);
             }
             if(v>=2100 && v<2200 && name=="m_RawData")return (IntPtr)(long)Active.SelectionBoxes[v-2100];
-            if(v==169 && name=="m_RawData")return (IntPtr)(100+Active.Stream);
+            if(v==169 && name=="m_RawData")return (IntPtr)(100+Active.Stream+(Active.QueryUnload && Active.LoaderFault!="same-event"?100:0));
             if((v==166 || v==167) && name=="sceneIndex")
-                return (IntPtr)(Active.LoaderFault=="transition-foreign"?6:Active.Stream==1?2:Active.Stream==3?3:4);
+                return (IntPtr)(Active.LoaderFault=="transition-foreign"?6:v==167?4:Active.Stream==1?2:3);
             if(v==166 && name=="sceneLoadMode")return (IntPtr)(Active.LoaderFault=="transition-mode"?7:1);
             if(v==997 && name=="m_RawData")return value;
             if(v==144 && name=="Time")return (IntPtr)145;

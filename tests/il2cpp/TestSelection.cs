@@ -45,6 +45,7 @@ namespace DnoCoop.Il2Cpp
                 if(component=="Components.RawComponents.LoadSceneData" || component=="Components.RawComponents.UnloadSceneData")
                 {
                     if(Active.SceneCount(component)!=1 || Active.SceneQuery)throw new Exception("unexpected scene query");
+                    Active.QueryUnload=component.EndsWith(".UnloadSceneData");
                     Active.SceneQuery=true;
                     return (P)168;
                 }

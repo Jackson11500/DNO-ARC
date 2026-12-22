@@ -370,6 +370,35 @@ static partial class TestCoopSession
                     "one deferred start after confirmation, no guest simulation");
             }
         }
+        foreach(string fault in new[]{"same-event","world-lost","loader-still-live","ui-first"})
+        {
+            var d=new Driver(false,true){GameScene=true,Stream=7,CurrentBoundary=RootBoundary.Initialization,LoaderFault=fault};
+            var scenes=new NativeGameScenes();
+            using(d.WorldBinding)
+            {
+                Func<bool> poll=()=>scenes.Pending(d.WorldBinding,stage=>{});
+                if(fault=="same-event")DeniedSchedule(()=>poll(),"one entity cannot own two transitions");
+                else
+                {
+                    Check(poll(),"paired scene requests "+fault);
+                    d.Stream=8;
+                    Check(poll(),"both operations in flight "+fault);
+                    if(fault=="ui-first")
+                    {
+                        d.Stream=6;d.HudScene=true;
+                        Check(poll(),"HUD alone does not release map");
+                        d.Stream=0;d.LeftLoader=true;
+                        Check(!poll() && !d.SceneQuery,"both transitions completed");
+                    }
+                    else
+                    {
+                        if(fault=="world-lost")d.GameScene=false;
+                        else d.Stream=9;
+                        DeniedSchedule(()=>poll(),"paired scene drift "+fault);
+                    }
+                }
+            }
+        }
         Check(Native.Pins==0,"all loader and world handles released");
     }
 
@@ -699,15 +728,15 @@ static partial class TestCoopSession
         internal string LoaderFault;
         internal NativeLoader TestLoader;
         internal int LoaderUpdates,SceneUpdates,Stream,ExtraSceneUpdates;
-        internal bool SceneQuery,GameScene,HudScene,LeftLoader;
+        internal bool SceneQuery,GameScene,HudScene,LeftLoader,QueryUnload,ParallelHud;
         internal int SceneCount(string name)
         {
             if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneQuery)
                 throw new Exception("scene counts outside guest load");
-            if(name.EndsWith(".LoadSceneData"))return Stream==1 || Stream==3?(LoaderFault=="transition-overlap"?2:1):0;
-            if(name.EndsWith(".UnloadSceneData"))return Stream==5?1:0;
-            if(name.EndsWith(".LoadSceneInProgress"))return Stream==2 || Stream==4?1:0;
-            if(name.EndsWith(".UnloadSceneInProgress"))return Stream==6?1:0;
+            if(name.EndsWith(".LoadSceneData"))return Stream==1 || Stream==3 || Stream==7?(LoaderFault=="transition-overlap"?2:1):0;
+            if(name.EndsWith(".UnloadSceneData"))return Stream==5 || Stream==7?1:0;
+            if(name.EndsWith(".LoadSceneInProgress"))return Stream==2 || Stream==4 || Stream==8 || Stream==9?1:0;
+            if(name.EndsWith(".UnloadSceneInProgress"))return Stream==6 || Stream==8?1:0;
             throw new Exception("unknown scene operation");
         }
         internal void UpdateScene(IntPtr system)
@@ -727,6 +756,9 @@ static partial class TestCoopSession
             if(Stream!=0)
             {
                 ++ExtraSceneUpdates;
+                if(Stream==7){Stream=8;return;}
+                if(Stream==8){LeftLoader=true;Stream=9;return;}
+                if(Stream==9){HudScene=true;Stream=0;return;}
                 if(Stream%2==1){++Stream;return;}
                 if(Stream==2)GameScene=true;
                 if(Stream==4)HudScene=LoaderFault!="inactive-ui";
@@ -775,14 +807,14 @@ static partial class TestCoopSession
             if(Launch!=null && LoaderUpdates==2)
             {
                 if(!GameScene || !World.State[15])throw new Exception("world scene incomplete");
-                Stream=5;
+                if(!ParallelHud)Stream=5;
                 return;
             }
-            if(Launch!=null && (LoaderUpdates!=3 || !LeftLoader || !World.State[9] || World.State[10]))
+            if(Launch!=null && (LoaderUpdates!=3 || !ParallelHud && !LeftLoader || !World.State[9] || World.State[10]))
                 throw new Exception("lost active loader before WorldLoadingFinished");
             if(Launch==null)window.AfterWorldLoadingFinished(loader);
             else if(Dispatch(callbacks.Finished)(Generation,Pointer,loader)!=1)throw new Exception("not finished");
-            if(Launch!=null)Stream=3;
+            if(Launch!=null)Stream=ParallelHud?7:3;
             else if(LoaderFault.StartsWith("transition-",StringComparison.Ordinal))Stream=LoaderFault=="transition-unowned"?2:1;
             if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
         }
@@ -795,7 +827,7 @@ static partial class TestCoopSession
         {
             if(Host || CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0 ||
                 LocalSteps!=0 || ++StartAttempts!=1)throw new Exception("premature or repeated world start");
-            if(Launch!=null && (!GameScene || !HudScene || !LeftLoader || Stream!=0 || ExtraSceneUpdates!=6 ||
+            if(Launch!=null && (!GameScene || !HudScene || !LeftLoader || Stream!=0 || ExtraSceneUpdates!=(ParallelHud?5:6) ||
                 World.State[15]))throw new Exception("game started before world and UI scenes");
             if(LoaderFault=="run-missing")return;
             if(!AdmitRunGame(LoaderFault=="run-origin"?IntPtr.Zero:Pointer,loader))return;

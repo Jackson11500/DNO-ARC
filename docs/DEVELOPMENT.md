@@ -74,9 +74,9 @@ NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem
 
 PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时为当前已启用、与强引用和完整 SystemHandle 一致的原版世界和场景加载器保留启用位。不主动启用，也不加入普通分发名单。完成最后一次场景请求后下一次隔离检查将两者停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。
 
-客机没有常规初始化组。若世界加载过程中原版另发场景请求，NativeGameScenes 在初始化边界核对一个 LoadSceneData 或 UnloadSceneData。只接受原版战场、战场在场时附加的人类游戏界面或移除加载场景。LoadSceneInProgress 和 UnloadSceneInProgress 只有异步操作，没有目标编号。未先观察到请求、重复目标、指向其他场景或并发请求时停止。在这段时间只调度同一实例的 SceneLoadingSystem。请求消失后用 Unity 场景查询复核实际结果。即使 WorldLoadingFinished 已返回，也要等待这些步骤完成才能应用初始状态，等待期间不再调用原版世界加载器。日志包含 scene-world、scene-leave-loader、scene-ui 和各自的 scene-transition-ready。
+客机没有常规初始化组。若世界加载过程中原版另发场景请求，NativeGameScenes 在初始化边界分别核对 LoadSceneData 和 UnloadSceneData。只接受原版战场、战场在场时附加的人类游戏界面或移除加载场景。LoadSceneInProgress 和 UnloadSceneInProgress 只有异步操作，没有目标编号。允许已载入战场时并行附加界面与退出加载场景，分别跟踪两项原版请求、异步阶段和完成标志。两项使用不同的实体。未先观察到请求、重复目标、指向其他场景或其他并发请求时停止。在这段时间只调度同一实例的 SceneLoadingSystem。请求消失后用 Unity 场景查询复核实际结果。即使 WorldLoadingFinished 已返回，也要等待这些步骤完成才能应用初始状态，等待期间不再调用原版世界加载器。日志包含 scene-world、scene-leave-loader、scene-ui 和各自的 scene-transition-ready。
 
-双进程用例模拟映射后载入战场，再卸载过渡场景，最后在载入结束回调之后载入界面。未要求所有地图都按这一顺序产生三次请求。尚未证实实机是否合并多个请求或在 RunGame 内才生成界面请求。-Scenario frames 中的 schedule-guest-inactive-ui 确认界面未激活时停在绑定和运行之前，记录 game-scene-inactive 并等待受保护的退出。
+双进程用例模拟映射后载入战场，载入结束回调后同时附加界面与退出过渡场景，界面最后完成。开局专项覆盖相反顺序，帧调度专项保留串行请求。未要求所有地图都按这一顺序产生三次请求。尚未证实实机是否合并多个请求或在 RunGame 内才生成界面请求。-Scenario frames 中的 schedule-guest-inactive-ui 确认界面未激活时停在绑定和运行之前，记录 game-scene-inactive 并等待受保护的退出。
 
 -Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认场景实际转换及其他流式加载依赖、RunGame 相对 WorldLoadingFinished 和 ReadyToRun 的真实顺序、冻结时实体版本和系统启用状态。未观察到预期回调时不得放开模拟。
 

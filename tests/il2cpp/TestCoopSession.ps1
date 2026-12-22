@@ -498,8 +498,8 @@ if($ProcessPair) {
         if($role -eq 'host'){$expected+='host-hold-simulation'}
         $expected+=$middle
         if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
-            'scene-world','scene-transition-ready','scene-leave-loader','scene-transition-ready','run-game-held',
-            'scene-ui','scene-transition-ready','loader-held','loader-started',
+            'scene-world','scene-transition-ready','run-game-held','scene-ui','scene-leave-loader',
+            'scene-transition-ready','scene-transition-ready','loader-held','loader-started',
             'managed-display','managed-blocked','unmanaged-blocked')}
         $expected+='stopping'
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}

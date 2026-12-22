@@ -326,7 +326,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(entity==(P)169 && method==receiver && Active.SceneQuery)
             {
-                int key=Active.Stream==5?167:166;
+                int key=Active.QueryUnload?167:166;
                 if(component!=(P)(1000+key))throw new Exception("wrong scene request");
                 return receiver==(P)2?(P)6401:(P)key;
             }

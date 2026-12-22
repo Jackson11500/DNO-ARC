@@ -22,9 +22,16 @@ namespace DnoCoop.Il2Cpp
         }
 
         N.SingletonReader counts;
-        int target,done,step;
-        bool removing,progress,single;
-        ulong token;
+        // Loading the HUD and retiring the loader may overlap. They
+        // use different ECS components and have separate completion tests.
+        struct Transition
+        {
+            internal int Target,Step;
+            internal bool Progress,Single;
+            internal ulong Token;
+        }
+        Transition entering,leaving;
+        int done;
 
         static void Require(bool ok,string reason)
         {
@@ -42,7 +49,7 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        void Request(P manager,bool unload,Action<string> report)
+        void Request(P manager,bool unload,Action<string> report,ref Transition item)
         {
             string kind=unload?Unload:Load;
             P query=counts.Open(manager,kind);
@@ -75,13 +82,14 @@ namespace DnoCoop.Il2Cpp
                             Require(replace?index==game:mode==N.Int(N.StaticField(Mode,"Additive")),"mode");
                         }
                         if(next!=1)Require(Loaded(game,false),"world");
-                        if(target==0)
+                        if(item.Target==0)
                         {
                             Require((done&next)==0 && Loaded(index,false)==unload,"duplicate");
-                            target=index;step=next;token=key;removing=unload;single=replace;
+                            item=new Transition{Target=index,Step=next,Token=key,Single=replace};
                             report(next==1?"scene-world":next==2?"scene-ui":"scene-leave-loader");
                         }
-                        else Require(!progress && token==key && step==next && target==index && single==replace,"replaced");
+                        else Require(!item.Progress && item.Token==key && item.Step==next &&
+                            item.Target==index && item.Single==replace,"replaced");
                     }
                 }
             }
@@ -89,6 +97,23 @@ namespace DnoCoop.Il2Cpp
             {
                 try {N.ValueCall(query,"Dispose");}
                 finally {if(pin!=null)pin.Dispose();}
+            }
+        }
+
+        void Observe(P manager,int request,int active,bool unload,Action<string> report,ref Transition item)
+        {
+            if(request!=0)Request(manager,unload,report,ref item);
+            else if(active!=0)
+            {
+                Require(item.Target!=0,"unowned");
+                item.Progress=true;
+            }
+            else if(item.Target!=0)
+            {
+                Require(Loaded(item.Target,item.Single)!=unload,"activation");
+                done|=item.Step;
+                item=default(Transition);
+                report("scene-transition-ready");
             }
         }
 
@@ -109,24 +134,19 @@ namespace DnoCoop.Il2Cpp
                 int load=counts.Count(m,Load),unload=counts.Count(m,Unload);
                 int loading=counts.Count(m,Raw+"LoadSceneInProgress"),unloading=counts.Count(m,Raw+"UnloadSceneInProgress");
                 Require(load>=0 && unload>=0 && loading>=0 && unloading>=0 &&
-                    (long)load+unload+loading+unloading<=1,"concurrent");
-                if(load+unload!=0)Request(m,unload!=0,report);
-                else if(loading+unloading!=0)
+                    (long)load+loading<=1 && (long)unload+unloading<=1,"concurrent");
+                Observe(m,load,loading,false,report,ref entering);
+                Observe(m,unload,unloading,true,report,ref leaving);
+                if(entering.Target!=0 && leaving.Target!=0)
                 {
-                    Require(target!=0 && removing==(unloading!=0),"unowned");
-                    progress=true;
+                    Require(entering.Step==2 && !entering.Single && leaving.Step==4 &&
+                        entering.Token!=leaving.Token,"concurrent");
                 }
-                else if(target!=0)
-                {
-                    Require(Loaded(target,single)!=removing,"activation");
-                    done|=step;
-                    target=0;
-                    progress=false;
-                    report("scene-transition-ready");
-                }
+                if(((done|entering.Step|leaving.Step)&6)!=0)
+                    Require(Loaded(N.Int(N.StaticField(Constants,"GameWorldSceneIndex")),false),"world");
                 Require(binding.Matches() && N.ValueCall(m,"get_World")==world &&
                     N.Int(N.ValueCall(m,"get_Version"))==version,"drift");
-                return target!=0;
+                return entering.Target!=0 || leaving.Target!=0;
             }
         }
     }

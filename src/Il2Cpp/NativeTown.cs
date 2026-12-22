@@ -491,18 +491,43 @@ namespace DnoCoop.Il2Cpp
             return new OrderResult{Code=result.Code,Building=id,Ticket=ticket};
         }
 
+        // A quote is a read, even when the native recipe rejects the site.
+        // A balance sampled only after quoting could hide a first charge or
+        // refund. Compare the live counters as well as CurrentAmount.
+        void VerifySiteQuote(CommandEnvelope request,byte slot,ResourcesRecord original,int[] before,int[] scratch)
+        {
+            var quoted=Stock(1,scratch,"quote");
+            for(int i=0;i<Names.Length;++i)
+            {
+                int field=-1;
+                for(int j=0;j<4;++j)
+                    if(original.Values[4*i+j]!=quoted.Values[4*i+j]){field=j;break;}
+                bool amount=before[i]!=scratch[i];
+                if(field<0 && !amount)continue;
+                trace.Event("construction-quote-changed",new {slot,request.Sequence,
+                    build=request.Operation==Operation.Build,resource=Names[i],field,amount});
+                throw new InvalidOperationException("Construction quote changed stock");
+            }
+        }
+
         // The quote is the exact aggregate amount the original action will
         // consume or return, including multipliers, rounding and storage caps.
         // Never debit a second time or manufacture a percentage refund.
         internal CommandResult Settle(CommandEnvelope request,byte slot,bool refund,bool priced,bool alreadySet=false,int disbandPeople=1)
         {
             check();
-            N.Ref quote;
-            var decision=world.QuoteTown(request.Freeze(),slot,out quote);
+            bool site=request.Operation==Operation.Build || request.Operation==Operation.ManageBuilding &&
+                request.Management.Action==BuildingAction.Demolish;
+            var before=new int[Names.Length];
+            var after=new int[Names.Length];
+            var original=site?Stock(1,before,"before"):null;
             var due=new int[Names.Length];
-            using(quote)
+            N.Ref quote=null;
+            try
             {
+                var decision=world.QuoteTown(request.Freeze(),slot,out quote);
                 check();
+                if(site)VerifySiteQuote(request,slot,original,before,after);
                 if(decision!=ResultCode.Committed) return Refuse(decision);
                 if(priced!=(quote!=null))throw new InvalidOperationException("Missing or unexpected town price");
                 if(priced)
@@ -533,12 +558,11 @@ namespace DnoCoop.Il2Cpp
                     }
                 }
             }
+            finally {if(quote!=null)quote.Dispose();}
             if(alreadySet && (request.Operation==Operation.SetMarketRepeat ||
                 request.Operation==Operation.ManageBuilding))
                 return new CommandResult{Code=ResultCode.Committed,Applied=1};
-            var before=new int[Names.Length];
-            var after=new int[Names.Length];
-            Stock(1,before,"before");
+            if(!site)Stock(1,before,"before");
             for(int i=0;i<due.Length;i++)
             {
                 if(due[i]<0 && (long)before[i]+due[i]<0)return Refuse(ResultCode.InsufficientResources);

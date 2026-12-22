@@ -402,7 +402,11 @@ guest-input 记录本机启用位，位 1、2、4 分别对应上述三个系统
 
 开局双方确认库存后，房主每半秒复核人口及六类原版库存。若没有城镇事件，采集、消耗和每日收支变化也能触发同一可靠批次。探测值只用于比较，发送前在城镇记录取完后统一重读。记录 town-counters 的 resources 按上述资源顺序从低位标识变化，people 表示人口变化。测试覆盖无事件变化和失效实体，客机没有独立采集或结算。
 
-房主应有且仅有一次 stock-bound。stock-failed 的 phase 区分 poll、publish、before 和 after，resource 指向具体资源或整个目录。两端按相同城镇版本对照 town-publish 和 town-apply 的六种库存。-Scenario stock 注入资源目录替换、查询结果不唯一、缺失组件和错误结算，复用三人暂停建造与交叉退款场景。原版实体是否始终唯一、延迟结算、资源上限、人口、原始配方报价和执行器仍需游戏侧核验。
+双方建造和拆除都由房主在调用 QuoteTown 前采集六种库存。报价返回后、处理任何接受或拒绝结果前，逐项比较 CurrentAmount 与原始值、容器值、每日增加和每日减少。只有报价期间完全未变才可沿用该余额执行。执行后照常核对净扣费或退款。一次报价多读一次库存，空闲帧不增加工作。若已发生写入则停止对局，不再执行、不发布该次更新、不补写退款，避免重复结算。无法撤回报价过程中原版可能已经做出的更改。
+
+检查 construction-quote-changed 的 slot、Sequence、build、resource、field 与 amount。field 为第一个变化的原始字段序号（0 至 3），只有可用量变化时为 -1，amount 表示 CurrentAmount 是否变化。失败分类为 site-quote。construction 用房主建造、客机交叉拆除、只改收支和报价拒绝时扣费四个合成故障验证不会再次结算。原版的配方报价、建造和拆除执行仍需要真实适配器。
+
+房主应有且仅有一次 stock-bound。stock-failed 的 phase 区分 poll、publish、before、quote 和 after，resource 指向具体资源或整个目录。两端按相同城镇版本对照 town-publish 和 town-apply 的六种库存。-Scenario stock 注入资源目录替换、查询结果不唯一、缺失组件和错误结算，复用三人暂停建造与交叉退款场景。原版实体是否始终唯一、延迟结算、资源上限、人口、原始配方报价和执行器仍需游戏侧核验。
 
 ## 空闲居民与人口不足
 

@@ -599,6 +599,10 @@ static partial class TestCoopSession
             price=null;
             if(!Host || !Bound || !TownTest)throw new Exception("unauthorized quote");
             ++Quotes;
+            if(SiteFault=="quote-charge")Stock[1]-=30;
+            if(SiteFault=="quote-refund")Stock[1]+=30;
+            if(SiteFault=="quote-ledger")++Spent[1];
+            if(SiteFault=="quote-refused"){--Stock[1];return ResultCode.InvalidPosition;}
             Quote=new int[6];
             PeopleCost=0;
             if(UpgradeCommand(c))

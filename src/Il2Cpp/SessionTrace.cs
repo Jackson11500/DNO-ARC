@@ -252,6 +252,7 @@ namespace DnoCoop.Il2Cpp
                     case "Incomplete pause roster": reason="pause-roster";break;
                     case "Invalid paused actor": reason="pause-actor";break;
                     case "Pause acknowledgement timeout": reason="pause-timeout";break;
+                    case "Construction quote changed stock": reason="site-quote";break;
                     case "Town balance mismatch": reason="stock-mismatch";break;
                     case "Unknown opening farm": reason="farm-catalog";break;
                     case "Invalid farm field": reason="farm-record";break;

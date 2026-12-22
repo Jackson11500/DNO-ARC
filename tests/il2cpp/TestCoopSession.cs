@@ -2606,6 +2606,33 @@ static partial class TestCoopSession
                     "no replay or partial publication on invalid host construction "+fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("quote-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                bool remove=fault=="quote-refund";
+                ulong id=0;
+                if(remove)
+                {
+                    id=Issue(sessions,drivers,poll,0,Build(3,3),ResultCode.Committed).Created.Single();
+                    Wait(()=>g.UiRevision==2,poll);
+                }
+                int quotes=h.Quotes,writes=h.TownWrites,replies=h.Results.Count;
+                ulong before=g.UiRevision;
+                h.SiteFault=fault;
+                int sender=fault=="quote-charge"?0:1;
+                Check(sessions[sender].Submit(remove?Remove(id):Build(3,3)),"confirm site before "+fault);
+                Abort(()=>Wait(()=>g.UiRevision>before || h.Results.Count!=replies || g.Results.Count!=0,poll),h,fault);
+                string report=File.ReadAllText(sessions[0].TracePath);
+                Check(report.Contains("construction-quote-changed") && report.Contains("\"reason\":\"site-quote\"") &&
+                    report.Contains(fault=="quote-ledger"?"\"amount\":false":"\"amount\":true") &&
+                    !report.Contains("\"action\":\"town-publish\",\"data\":{\"revision\":"+(before+1)+",") &&
+                    h.Quotes==quotes+1 && h.TownWrites==writes && h.Results.Count==replies &&
+                    g.UiRevision==before && g.Results.Count==0 && g.TownWrites==0 && g.LocalSteps==0 &&
+                    g.Stock[1]==(remove?20:50) && g.Buildings.Count==(remove?1:0),
+                    "no second debit, refund, town revision or receipt "+fault);
+                return;
+            }
             if(fault=="wrong-id" || fault=="no-delete")
             {
                 var h=drivers[0];var g=drivers[1];
@@ -3703,6 +3730,7 @@ static partial class TestCoopSession
         if(focus=="construction" || focus==null)
         {
             Run(3,"passive-sites");
+            foreach(string issue in new[]{"charge","refund","ledger","refused"})Run(2,"quote-"+issue);
             Run(2,"wrong-id");
             Run(2,"no-delete");
             Run(2,"host-removal-requested");

@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -111,6 +111,12 @@
 暂定 DeathRay 的稳定编号就是持续特效编号。开始、控制和取消时全局状态和持续特效必须在同一版一致。原生射线暂限没有父节点的根对象，两端按本地实体完整代次回读 ObjectId 和 LocalTransform.Position，房主另读 DeathRay.isFixed 和 timeToEnd。当前按后者是剩余时间、根位置等于目标点处理。真实时间单位、根位置含义、加载时已有特效、发射物和退出时序仍待测。与实测不符时保留门禁并按真实语义改适配。
 
 成功交接后对照 effect-publish、effect-apply 和 spell-commit。目录、生命周期或编号冲突查看 spell-visual。射线原生回读失败查看 ray-readback-failed、ray-entity 和当时的城镇版本。-Scenario spells 包含交叉控制、移除、非法复用、计时和坐标漂移，以及实体失效或替换。
+
+### 召唤步兵
+
+房主在既有可靠出生流程读取原生 Summoned 标记，保持该实体整段生命周期的解散限制。退场时先清标记也不能返还居民。客机只接收出生、状态和一次终止删除，不启动计时。初次生成和到期仍由房主的原版系统通过 CollectChanges 报告，不根据施法请求自行生成单位或猜测寿命。
+
+-Scenario summon 从客机暂停施法开始，另一名客机恢复，房主报告出生。三人轮流指挥同一支部队，清除标记后再尝试解散，最后核对共享库存、人口、到期删除和旧指令。查看房主 summon-born、summon-retired 及两端 spawn、retire。当前只覆盖符合原有无乘员、无父实体步兵约束的新增单位。真实预制体和原生生成时序待测。
 
 ## 仍缺的原生适配
 

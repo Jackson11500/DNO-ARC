@@ -46,6 +46,7 @@ static partial class TestCoopSession
     {
         public string SpellSelection,SpellFault;
         public GlobalSpellState Magic;
+        public bool SummonFixture,SummonPending,SummonMarker,ExpireSummon;
         public int SpellWrites,SpellCost=2,SummonSize=3;
         public ulong RaySerial=780;
         public SpellRequest LastSpell;
@@ -134,6 +135,7 @@ static partial class TestCoopSession
                     Magic.Fixed=LastSpell.Action==SpellAction.FixRay;
                 }
             }
+            if(SummonFixture && LastSpell.Spell==HumanSpell.Summon)SummonPending=true;
             if(LastSpell.Spell!=HumanSpell.DeathRay)
                 SpellObject((ulong)(800+SpellWrites),true,false,LastSpell.X,LastSpell.Z);
             else if(LastSpell.Action==SpellAction.CancelRay)EndSpell(LastSpell.Ray);
@@ -147,6 +149,46 @@ static partial class TestCoopSession
             if(SpellFault!="spell-missing")SpellUpdate();
             return new CommandResult{Code=ResultCode.Committed,Applied=1};
         }
+    }
+
+    static void SummonPlay(Driver[] d,CoopSession[] s,Action poll)
+    {
+        var h=d[0];
+        foreach(var peer in d){peer.TownTest=true;peer.SpellSelection="Summon";}
+        h.Stock[5]=4;
+        h.SpellUpdate();
+        Wait(()=>d.All(p=>p.Magic!=null && p.Stock[5]==4),poll);
+        h.SummonFixture=true;
+        Click(d[1],d[1].Input("SpellCommands.SpellCastCommand",0,0,15,20),poll);
+        Wait(()=>d.All(p=>p.Stock[5]==2 && p.Effects.Count==1),poll);
+        Check(h.SummonPending && d.All(p=>p.Paused && !p.Recruit),
+            "paused summon charges once and awaits the authoritative spawn");
+        Check(s[2].RequestTime(SessionTimeAction.Resume),"another player resumes summoned infantry");
+        Wait(()=>d.All(p=>!p.Paused && p.Recruit) && d.Skip(1).All(p=>p.SawTrained),poll);
+        Check(h.SummonMarker && h.SpellWrites==1 && d.Skip(1).All(p=>!p.SummonMarker && p.LocalSteps==0),
+            "only host creates and times summoned infantry");
+        foreach(var p in new[]{d[2],h,d[1]})
+            Click(p,p.Input("UnitCommands.UnitSwitchStateCommand",420,2),poll);
+        Check(h.Applied==3 && h.LastUnit.Targets.Single()==420,"all teammates command the same summoned unit");
+        int people=h.People,quotes=h.Quotes;
+        Click(h,h.Input("UnitCommands.UnitDisbandCommand",420),poll,ResultCode.InvalidTarget);
+        // The original tag can disappear during teardown, before the root.
+        h.SummonMarker=false;
+        Click(d[2],d[2].Input("UnitCommands.UnitDisbandCommand",420),poll,ResultCode.InvalidTarget);
+        Check(people==h.People && h.Quotes==quotes && h.TownWrites==1 && d.All(p=>p.Dismissals==0),
+            "summon never grants a resident after its temporary tag disappears");
+        var late=d[1].Input("UnitCommands.UnitSwitchStateCommand",420,2);
+        h.ExpireSummon=true;
+        Wait(()=>d.All(p=>!p.Recruit && p.Effects.Count==0),poll);
+        NoClick(d[1],late,poll,"expired summon not selectable by a late UI event");
+        Issue(s,d,poll,2,new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{420}},ResultCode.InvalidTarget);
+        Check(h.Applied==3 && h.People==people && d.All(p=>p.Stock[5]==2 && p.Effects.Count==0) &&
+            d.Skip(1).All(p=>p.Removals==1 && p.TownWrites==0 && p.LocalSteps==0),
+            "one terminal summon deletion with no refund or independent simulation");
+        foreach(var session in s)session.Dispose();
+        var rows=File.ReadAllLines(s[0].TracePath);
+        Check(rows.Count(r=>r.Contains("summon-born"))==1 && rows.Count(r=>r.Contains("summon-retired"))==1,
+            "single summoned infantry lifetime recorded");
     }
 
     static void SpellPlay(Driver[] d,CoopSession[] s,Action poll,string fault)

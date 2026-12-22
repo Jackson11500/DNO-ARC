@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent

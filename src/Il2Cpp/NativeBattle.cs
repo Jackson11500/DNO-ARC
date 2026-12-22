@@ -185,6 +185,12 @@ namespace DnoCoop.Il2Cpp
 
         internal StateRecord Capture(StateRecord state,ulong token)
         {
+            bool unused;
+            return Capture(state,token,false,out unused);
+        }
+
+        internal StateRecord Capture(StateRecord state,ulong token,bool birth,out bool summoned)
+        {
             if(!host) throw new InvalidOperationException("Replica cannot capture");
             using(var actor=new Actor(this,state.Id,token))
             using(var transform=actor.Copy(Transform))
@@ -201,6 +207,7 @@ namespace DnoCoop.Il2Cpp
                 state.RotationZ=Read(v.Value,"z");
                 state.RotationW=Read(v.Value,"w");
                 state.Health=Math.Max(0,Read(hp.Value,"currentHealth"));
+                summoned=birth && actor.Has(Summoned);
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 return state;
             }

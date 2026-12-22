@@ -47,7 +47,7 @@ namespace DnoCoop.Il2Cpp
         {
             internal ulong Id, Token;
             internal int ObjectId;
-            internal bool Enemy, Published, Retired, Waiting;
+            internal bool Enemy, Published, Retired, Waiting, Summoned;
             internal double Sent;
             internal float BornAt;
             internal float? LastHealth;
@@ -271,7 +271,7 @@ namespace DnoCoop.Il2Cpp
             return result;
         }
 
-        Binding Spawn(SpawnRecord value)
+        Binding Spawn(SpawnRecord value,bool summoned=false)
         {
             bool enemy;
             if (value==null || value.Kind!=ReplicaEntityKind.Infantry || value.Citizen ||
@@ -290,9 +290,12 @@ namespace DnoCoop.Il2Cpp
             check();
             var binding=Bind(high,prefab,enemy,!host);
             binding.BornAt=bornAt;
+            binding.Summoned=summoned;
             binding.LastHealth=value.State.Health;
             ++Births;
             Changed("spawn",binding);
+            if(summoned && Trace!=null && Trace.Sample(15))
+                Trace.Event("summon-born",new {id=binding.Id,prefab,enemy,bornAt});
             return binding;
         }
 
@@ -307,19 +310,22 @@ namespace DnoCoop.Il2Cpp
             if (!collecting) throw new InvalidOperationException("Outside host unit collection");
             check();
             if(value==null) throw new InvalidDataException("Missing unit spawn");
-            value.State=battle.Capture(value.State,world.UnitGeneration(value.State.Id));
+            bool summoned;
+            value.State=battle.Capture(value.State,world.UnitGeneration(value.State.Id),true,out summoned);
             var packet=new Packet { Epoch=epoch,Kind=MessageKind.Spawn,Spawn=value };
             // Validate the complete p103 record before any native lookup.
             var bytes=Protocol.Encode(packet,6);
             if (outbound.Count>=Backlog) throw new InvalidDataException("Unit send backlog");
-            outbound.Enqueue(new Outgoing { Bytes=bytes, Birth=Spawn(Protocol.Decode(bytes,6).Spawn) });
+            outbound.Enqueue(new Outgoing { Bytes=bytes, Birth=Spawn(Protocol.Decode(bytes,6).Spawn,summoned) });
         }
 
         internal bool CanRetire(int count) { return count>0 && count<=Backlog-outbound.Count; }
 
         internal bool CanDisband(ulong id)
         {
-            return host && Live(id,false) && battle.CanDisband(id,units[id].Token);
+            // Temporary infantry must never be converted to a paid resident,
+            // even during native teardown after its Summoned tag is removed.
+            return host && Live(id,false) && !units[id].Summoned && battle.CanDisband(id,units[id].Token);
         }
 
         internal void ConfirmDisband(ulong id)
@@ -355,6 +361,8 @@ namespace DnoCoop.Il2Cpp
             item.Retired=true;
             ++Retirements;
             Changed("retire",item);
+            if(item.Summoned && Trace!=null && Trace.Sample(15))
+                Trace.Event("summon-retired",new {id=item.Id,prefab=item.ObjectId,item.BornAt});
             // Terminal even when one of the previous state datagrams is late.
             Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.Delete,Id=item.Id,Version=ulong.MaxValue });
         }

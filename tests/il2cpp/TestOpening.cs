@@ -214,7 +214,7 @@ namespace DnoCoop.Il2Cpp
                     bool present=type==109?Active.HealerId==Active.Subject:
                         type==98?Active.DeadAlly && Active.Subject==42:
                         type==102 || type==104?true:
-                        type==105?Active.DisbandFault=="summoned":type==106?Active.DisbandFault=="exploded":
+                        type==105?Active.DisbandFault=="summoned" || Active.SummonMarker && Active.Subject==420:type==106?Active.DisbandFault=="exploded":
                         type==107?Active.Seat>=0 && Active.Subject==42:type==108?Active.DisbandFault=="crew":
                         type==96?!Active.NoFilter:type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
                         type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp":type==13;

@@ -539,6 +539,20 @@ static partial class TestCoopSession
         {
             if(!Host)throw new Exception("guest collection");
             if(ReportDismissal){ReportDismissal=false;retire(420,1700);}
+            if(SummonPending && !Paused)
+            {
+                SummonPending=false;
+                SummonMarker=true;
+                Recruit=true;
+                birth(new SpawnRecord{ObjectId=17,State=new StateRecord{Id=420,Version=1,Flags=1,HostTime=Sample}});
+            }
+            if(ExpireSummon && !Paused)
+            {
+                ExpireSummon=false;
+                Recruit=false;
+                EndSpell(801);
+                retire(420,1700);
+            }
             if(Trained)
             {
                 Trained=false; Recruit=true;
@@ -882,6 +896,7 @@ static partial class TestCoopSession
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault=="summon"){SummonPlay(drivers,sessions,poll);return;}
             if(fault=="fogview")
             {
                 var host=drivers[0];
@@ -1517,6 +1532,7 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="summon")Run(3,"summon");
         if(focus==null || focus=="spells")
         {
             Run(3,"spells");Run(2,"spell-price");Run(2,"spell-missing");Run(2,"spell-wrong");

@@ -8,9 +8,9 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -135,6 +135,14 @@ BuildingUpgradeCommand 和 BuildingCancelUpgradeCommand 支持双方操作相同
 升级和取消分别由原版报价与实际退款结算。整批确认必须同时包含每栋的 Building 和 BuildingManagement，核对一次共享库存。暂按 BuildingRecord.Flags 位值 2 表示升级中，进度存在位值 32。房主从原生 InUpgrade 和 OverrideNextLevel.objectId 回读。实际 NextLevelBase 的默认配方、解锁和可升级条件仍由游戏侧 QuoteTown 提供。回执异常查 upgrade-settlement、building-entity 或 stock-mismatch，正常两端查看 upgrade-commit、upgrade-publish、upgrade-apply。
 
 -Scenario upgrade 验证三人同时请求、跨玩家取消、进度刷新、旧轮次和更换配方、资源不足、错误扣费及组件不符。完成时只测了原建筑退场、使用全新编号生成高一级建筑。原版升级完成时的实体替换、选择和编队承接、驻军、队列及关联对象仍待接入。实机未开放。
+
+## 新建农场和田地
+
+沿用原版建造确认的五个 BuildPlacement 和一份整体报价。房主从本地农场目录 FarmFieldPrefab 核对田地类型和数量，交给 QuoteTown 复查每块位置、地形与价格。田地及主建筑须在同一城镇版本齐全，按槽位核对落点和朝向。全组只扣一次，队友可从已绑定田地选中农场，拆除时只退原版核定的总额。
+
+可靠 FarmField 与 FarmDelete 复用 World 批次，允许田地先于主建筑到达。两端用当地实体代次、FarmField.farm、Farm、ObjectId 和 LocalTransform 核对归属与位置。共享令牌登记防止复用已退场对象。当前按田地是无变换父节点的独立根、建造预览已吸附、原版列表下标与网络槽位一致处理。房主完成采集，客机只做显示。真实游戏的田地目录、实际预览、季节和产粮系统、读写回调及原始地图田地还要核实。
+
+-Scenario farm 验证交叉建造、余额不足、暂停取消、受损、完工拆除、部分缺失及代次错误。对照 farm-publish、farm-apply，检查 farm-layout、farm-entity、farm-readback-failed。
 
 ## 仍缺的原生适配
 

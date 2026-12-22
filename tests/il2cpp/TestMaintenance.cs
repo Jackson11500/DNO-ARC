@@ -69,7 +69,7 @@ static partial class TestCoopSession
 
         public Native.Ref ReadBuildingEntity(ulong id,ulong token)
         {
-            if(ReadingBuilding!=0 || token!=BuildingToken(id,Buildings[id].ObjectId) ||
+            if(ReadingBuilding!=0 || token!=BuildingToken(id,FieldRows.ContainsKey(id)?FieldRows[id].Building.ObjectId:Buildings[id].ObjectId) ||
                 CurrentBoundary!=RootBoundary.Simulation || !Host && (!Replica.IsolatedAtBoundary || LocalSteps!=0))
                 throw new Exception("unsafe building read");
             ReadingBuilding=id;

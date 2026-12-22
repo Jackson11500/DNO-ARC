@@ -152,6 +152,7 @@ namespace DnoCoop.Il2Cpp
             switch(name)
             {
                 case "value":return Class(type)==(P)93?"Unity.Entities.Entity":Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
+                case "farm":return "Unity.Entities.Entity";
                 case "opened":case "toOpen":return "System.Boolean";
                 case "time":case "timeToEnd":return "System.Single";
                 case "isFixed":return "System.Boolean";
@@ -188,6 +189,8 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if((entity==(P)708 || entity==(P)709) && method==receiver && Active.FieldRows.ContainsKey(Active.ReadingBuilding))
+                return FarmComponent(receiver,entity,(int)component-1000);
             if(entity==(P)708 && method==receiver)return BuildingComponent(receiver,(int)component-1000);
             if(entity==(P)707 && method==receiver)
             {

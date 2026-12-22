@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
 
         static bool ProductionKind(MessageKind kind)
         {
-            return SpellVisualKind(kind) || kind==MessageKind.Pickable || kind==MessageKind.PickableDelete ||
+            return kind==MessageKind.FarmField || kind==MessageKind.FarmDelete || SpellVisualKind(kind) || kind==MessageKind.Pickable || kind==MessageKind.PickableDelete ||
                 kind==MessageKind.GlobalSpellState || kind==MessageKind.Market || kind==MessageKind.Training || kind==MessageKind.ResearchCatalog ||
                 kind==MessageKind.ResearchProgress || kind==MessageKind.Resident ||
                 kind==MessageKind.BuildingManagement || kind==MessageKind.ResourceSource;
@@ -29,6 +29,8 @@ namespace DnoCoop.Il2Cpp
         {
             switch(p.Kind)
             {
+                case MessageKind.FarmField:return p.FarmField.Building.State.Version;
+                case MessageKind.FarmDelete:return p.Version;
                 case MessageKind.Pickable:return p.Pickable.Version;
                 case MessageKind.PickableDelete:return p.Version;
                 case MessageKind.SpellVisual:

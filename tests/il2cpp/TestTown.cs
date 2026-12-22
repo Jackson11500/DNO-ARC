@@ -326,7 +326,7 @@ static partial class TestCoopSession
         internal bool RefuseBuilding;
         internal string BuildingFault;
         internal int FrozenReads;
-        public bool KnownBuilding(int prefab){return !RefuseBuilding && (prefab==330 || prefab==331 || IsSection(prefab));}
+        public bool KnownBuilding(int prefab){return !RefuseBuilding && (prefab==330 || prefab==331 || prefab==334 || prefab==335 || IsSection(prefab));}
         public BuildingRecord ReadFrozenBuilding(ulong id,ulong token)
         {
             if(id!=57 || token!=BuildingToken(id,330) || !Frozen || CurrentBoundary!=RootBoundary.Simulation)
@@ -351,7 +351,10 @@ static partial class TestCoopSession
         {
             if(id==57 && BuildingFault=="replaced" && FrozenReads>0)return 777;
             BuildingRecord b;
-            return Buildings.TryGetValue(id,out b) && b.ObjectId==prefab?id+(Host?1000UL:2000UL):0;
+            FarmFieldRecord row;
+            if(FieldRows.TryGetValue(id,out row))b=row.Building;
+            else if(!Buildings.TryGetValue(id,out b))return 0;
+            return prefab==0 || b.ObjectId==prefab?id+(Host?1000UL:2000UL):0;
         }
         public ResultCode QuoteTown(CommandEnvelope c,byte player,out Native.Ref price)
         {
@@ -408,6 +411,7 @@ static partial class TestCoopSession
             }
             else if(c.Operation==Operation.Build)
             {
+                if(c.Build.Fields.Any(p=>p.X<0))return ResultCode.InvalidPosition;
                 if(c.X<0 || Buildings.Values.Any(b=>b.State.X==c.X && b.State.Z==c.Z))
                     return ResultCode.InvalidPosition;
                 if(c.Build.ObjectId==331)return ResultCode.ResearchLocked;
@@ -498,6 +502,7 @@ static partial class TestCoopSession
                 }
                 Buildings.Add(id,b);
                 changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=b});
+                if(c.Build.Fields.Length!=0)PlaceFields(id,c.Build.Fields);
                 result.Created=new[]{id};
             }
             else if(Protocol.IsResearch(c.Operation))
@@ -550,6 +555,7 @@ static partial class TestCoopSession
                 ChangeStock(true);
                 foreach(ulong id in c.Targets)
                 {
+                    RemoveFields(id);
                     Buildings.Remove(id);
                     changes.Add(new Packet{Kind=MessageKind.Delete,Id=id});
                 }
@@ -586,6 +592,7 @@ static partial class TestCoopSession
                 else if(p.SpellVisual!=null)p.SpellVisual.Version=version;
                 else if(p.GlobalSpell!=null)p.GlobalSpell.Version=version;
                 else if(p.Market!=null)p.Market.Version=version;
+                else if(p.FarmField!=null)p.FarmField.Building.State.Version=version;
                 else if(p.Building!=null)p.Building.State.Version=version;
                 else if(p.ResourceSource!=null)p.ResourceSource.Version=version;
                 else if(p.Management!=null)p.Management.Version=version;
@@ -610,6 +617,8 @@ static partial class TestCoopSession
             foreach(var p in packets)
             {
                 if(p.Kind==MessageKind.Delete)Buildings.Remove(p.Id);
+                else if(p.Kind==MessageKind.FarmDelete)FieldRows.Remove(p.Id);
+                else if(p.FarmField!=null)FieldRows[p.FarmField.Building.State.Id]=p.FarmField;
                 else if(p.Garrison!=null)
                 {
                     var frame=assembler.Add(p.Garrison);

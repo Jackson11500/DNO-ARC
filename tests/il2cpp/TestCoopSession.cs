@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=128) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=130) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -83,6 +83,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.Skills.Healer")return (IntPtr)109;
             if(type=="Components.RawComponents.InUpgrade")return (IntPtr)127;
             if(type=="Components.RawComponents.OverrideNextLevel")return (IntPtr)128;
+            if(type=="Components.FarmField")return (IntPtr)129;
+            if(type=="Components.Farm")return (IntPtr)130;
             if(type=="Components.GateState")return (IntPtr)123;
             if(type=="Components.RawComponents.OpenCloseGateProcess")return (IntPtr)124;
             if(type=="Components.RawComponents.InRepair")return (IntPtr)125;
@@ -108,7 +110,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
-            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=708))return value;
+            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=709))return value;
             if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
@@ -142,6 +144,7 @@ namespace DnoCoop.Il2Cpp
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)709)return (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)708)
                 return Active.ControlFault=="maintenance-gone"?IntPtr.Zero:(IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)707)
@@ -171,6 +174,8 @@ namespace DnoCoop.Il2Cpp
         {
             int v=(int)value;
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
+            if(Active.ReadingBuilding!=0 && Active.FieldRows.ContainsKey(Active.ReadingBuilding) &&
+                (v==708 || v==87 || v==129 || v==709 || v==14))return FarmRead(v,name);
             if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124 || v==128))return BuildingField(v,name);
             if(Active.RayRead && (v==707 || v==87 || v==122 || v==14))return RayField(v,name);
             if(v==624 || v==626 || v==601 && name=="activeSpellType")return SpellField(v,name);
@@ -906,6 +911,8 @@ static partial class TestCoopSession
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault!=null && fault.StartsWith("farm",StringComparison.Ordinal))
+            {FarmPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("upgrade",StringComparison.Ordinal))
             {UpgradePlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("maintenance",StringComparison.Ordinal))
@@ -1546,6 +1553,11 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="farm")
+        {
+            Run(3,"farm");
+            foreach(string name in new[]{"missing","duplicate","rotate","owner","pose","removal"})Run(2,"farm-"+name);
+        }
         if(focus==null || focus=="upgrade")
         {
             Run(3,"upgrade");

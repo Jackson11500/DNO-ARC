@@ -15,7 +15,10 @@ namespace DnoCoop.Il2Cpp
         Native.Ref ReadStock(int index);
         int FreePeople { get; }
         bool TownChanged { get; }
+        // Includes farm fields. A zero prefab asks if any binding survives deletion.
         ulong BuildingToken(ulong id,int prefab);
+        // Read both values from the local recipe. Non-farms return two zeros.
+        int FarmFieldPrefab(int building,out int count);
         ulong ResourceToken(ulong id);
         // A zero prefab asks whether any binding still exists after removal.
         ulong PickableToken(ulong id,int prefab);

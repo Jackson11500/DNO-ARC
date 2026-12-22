@@ -57,7 +57,12 @@ namespace DnoCoop.Il2Cpp
             native=new NativeTown(world,check);
             foreach(var item in facts.References.Values)
             {
-                if(item.Kind=="citizens" || item.Kind=="resourcesSourcesSaveData")
+                if(item.Kind=="farms")
+                {
+                    Require(item.ObjectId.HasValue && initialFields.Count<FarmFieldRecord.MaxFields);
+                    initialFields.Add((ulong)item.ReferenceId,item.ObjectId.Value);
+                }
+                if(item.Kind=="citizens" || item.Kind=="resourcesSourcesSaveData" || item.Kind=="farms")
                     saved.Add((ulong)item.ReferenceId,item.Kind);
                 if(item.Kind=="buildings")
                 {
@@ -134,6 +139,9 @@ namespace DnoCoop.Il2Cpp
             ulong id=units.LocalId(token);
             if(id==0)return 0;
             if(buildings.ContainsKey(id))return Live(id)?id:0;
+            FarmFieldRecord field;
+            if(plots.TryGetValue(id,out field))
+                return world.BuildingToken(id,field.Building.ObjectId)==token && Live(field.Farm)?field.Farm:0;
             if(drops.ContainsKey(id))return GroundItem(id) && tokens[id]==token?id:0;
             ResourceSourceRecord source;
             if(sources.TryGetValue(id,out source))
@@ -174,8 +182,8 @@ namespace DnoCoop.Il2Cpp
                 return Production(order,slot);
             if(build)
             {
-                if(order.Build.FreeGrant || order.Build.Fields.Length!=0 ||
-                    !world.KnownBuilding(order.Build.ObjectId))return Reject(ResultCode.InvalidTarget);
+                if(order.Build.FreeGrant || !world.KnownBuilding(order.Build.ObjectId) ||
+                    !FarmPlan(order))return Reject(ResultCode.InvalidTarget);
                 bool sections=order.Build.Sections.Length!=0;
                 if(world.IsSection(order.Build.ObjectId)!=sections)return Reject(ResultCode.InvalidTarget);
                 if(sections)return Sections(order,slot);
@@ -191,7 +199,8 @@ namespace DnoCoop.Il2Cpp
             if(result.Applied!=(build?1:order.Targets.Length) || result.Created==null ||
                 result.Created.Length!=(build?1:0) || result.BuildItems.Length!=0)
                 throw new InvalidOperationException("Ambiguous town settlement");
-            Publish(false);
+            if(build && order.Build.Fields.Length!=0)Publish(false,order,slot,null,result.Created[0]);
+            else Publish(false);
             if(build)
             {
                 ulong id=result.Created[0];
@@ -404,17 +413,19 @@ namespace DnoCoop.Il2Cpp
             }
             if(next==1)Require(buildings.Count==initial.Count);
             ulong previousRay=spells==null?0:spells.Ray;
+            ValidateFarmChanges(changes,next);
             ValidateProduction(changes,next);
             CheckEffects(changes,previousRay);
             ValidateGarrison(changes,next);
         }
 
-        void Accept(Packet[] changes,ResourcesRecord stock)
+        void Accept(Packet[] changes,ResourcesRecord stock,CommandEnvelope farmOrder=null,ulong farmId=0)
         {
             check();
             Require(stock.Version==revision+1 && stock.Version!=ulong.MaxValue);
             if(stock.Version==1)CheckFrozenBuildings("baseline");
             Validate(changes,stock.Version);
+            if(farmOrder!=null)FarmSettlement(farmOrder,farmId,stock.Version,changes);
             if(!host)
             {
                 var display=new Packet[changes.Length];
@@ -445,6 +456,7 @@ namespace DnoCoop.Il2Cpp
                         tokens.Add(id,token);
                     }
                 }
+            VerifyFields(changes,stock.Version);
             VerifyControls(changes,stock.Version);
             VerifyUpgradeChanges(stock.Version);
             if(spells!=null && spells.Ray!=0 && (spells.Version==stock.Version || effects[spells.Ray].Version==stock.Version))
@@ -461,6 +473,7 @@ namespace DnoCoop.Il2Cpp
             SpellTrace(changes);
             ControlTrace(changes);
             TraceUpgrades();
+            TraceFields(changes);
             if(revision==1){initial=null;opening=null;}
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
@@ -470,7 +483,7 @@ namespace DnoCoop.Il2Cpp
                     trainers=trainers.Count, wood=stock.Values[5], stone=stock.Values[9], money=stock.Values[17] });
         }
 
-        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null)
+        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)
         {
             check();
             ulong next=checked(revision+1);
@@ -498,8 +511,8 @@ namespace DnoCoop.Il2Cpp
             else if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
             else if(settlement!=null && settlement.Operation==Operation.ManageBuilding &&
                 UpgradeAction(settlement.Management.Action))UpgradeSettlement(settlement,updates);
-            else if(settlement!=null)CheckSettlement(settlement,updates);
-            Accept(updates,stock);
+            else if(settlement!=null && settlement.Operation!=Operation.Build)CheckSettlement(settlement,updates);
+            Accept(updates,stock,settlement!=null && settlement.Operation==Operation.Build?settlement:null,farmId);
             outbound.Enqueue(end);
         }
 

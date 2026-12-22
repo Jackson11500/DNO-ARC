@@ -177,6 +177,7 @@ namespace DnoCoop.Il2Cpp
         internal static string FieldShape(string type,string name)
         {
             if(type==LayoutComponent && name=="Container")return LayoutData;
+            if(type==LayoutData && name=="SubGroupMap")return SubgroupShape;
             if(type==LayoutData)return LayoutShapes[Array.IndexOf(LayoutFields,name)];
             if(type=="Unity.Mathematics.int2" && (name=="x" || name=="y"))return "System.Int32";
             if(type=="Unity.Entities.WorldTime" && name=="Time")return "Unity.Core.TimeData";
@@ -267,6 +268,8 @@ namespace DnoCoop.Il2Cpp
 
         internal static string BoxShape(P p)
         {
+            if(p==(P)186)return SubgroupShape;
+            if(p==(P)188)return SubgroupIterator;
             if((int)p>=181 && (int)p<=184)return LayoutShapes[(int)p-181];
             if(p==(P)983)return Active.CatalogFault=="shape"?"System.Int32":PrefabTable;
             if(p==(P)850)return Active.IndexFault=="shape"?"System.UInt64[]":"Unity.Entities.Entity[]";

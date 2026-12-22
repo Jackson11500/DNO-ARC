@@ -437,10 +437,6 @@ static partial class TestCoopSession
         public float GroundX,GroundZ;
         public bool BadPoint,LostSiege;
         public int GroundCopies;
-        public int FormationGroupFor(ulong id,ulong generation)
-        {
-            return generation==UnitGeneration(id) && (id==42 || id==420)?(MovedGroup?19:17):0;
-        }
         public bool CanAttackPoint(ulong id,ulong generation,float x,float z)
         {
             return SiegeReady && id==42 && generation==Friendly && Math.Abs(x)<25 && Math.Abs(z)<25;

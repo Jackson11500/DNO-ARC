@@ -22,7 +22,6 @@ namespace DnoCoop.Il2Cpp
         void DisplayDefense(DefensePreferenceRecord state,ulong generation);
         void DisplaySkills(SkillRecord state,ulong generation);
         bool Targetable(ulong id,ulong generation);
-        int FormationGroupFor(ulong id,ulong generation);
         bool CanAttackPoint(ulong id,ulong generation,float x,float z);
         // Resolve the native formation group and validate queue capacity,
         // navigation and mode without modifying any selected unit.
@@ -89,6 +88,7 @@ namespace DnoCoop.Il2Cpp
         readonly Action check;
         readonly bool host;
         readonly uint epoch;
+        readonly Func<IntPtr> currentWorld;
         ulong high;
         bool collecting;
         internal long Births, Retirements, Acks, Captured, Displayed, BarUpdates, HealthDrops, HealthGains;
@@ -139,6 +139,7 @@ namespace DnoCoop.Il2Cpp
         {
             this.host=host;
             this.epoch=epoch;
+            this.currentWorld=currentWorld;
             this.world=world;
             this.check=check;
             check();
@@ -661,18 +662,19 @@ namespace DnoCoop.Il2Cpp
         // A plain ground click on one unit may carry no formation preview.
         // There is no row spacing to infer. Resolve the group locally and
         // still require the authoritative roster to match it at commit.
-        internal int FormationKey(ulong id)
+        internal int FormationPrefab(ulong id)
         {
-            if(!Live(id,false))return 0;
-            ulong token=units[id].Token;
-            int group=world.FormationGroupFor(id,token);
-            return Live(id,false) && units[id].Token==token?group:0;
+            return Live(id,false)?units[id].ObjectId:0;
         }
 
         internal FormationPlan SingleFormation(ulong id)
         {
-            int group=FormationKey(id);
-            if(group==0)return null;
+            int prefab=FormationPrefab(id);
+            if(prefab==0)return null;
+            var groups=NativeFormation.Groups(currentWorld,new HashSet<int>{prefab});
+            int group=0;
+            foreach(int value in groups)group=value;
+            if(group==0 || FormationPrefab(id)!=prefab)return null;
             return new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,
                 Groups=new[]{new FormationGroup{ObjectId=group}}};
         }
@@ -683,16 +685,17 @@ namespace DnoCoop.Il2Cpp
             // the selected tower and seats and executes the transaction.
             if(!DirectOrder(order.Operation) && !Protocol.IsGarrison(order.Operation)) return false;
             if(order.Operation==Operation.AttackTarget && !Live(order.Target,true)) return false;
-            HashSet<int> groups=Protocol.RequiresFormation(order.Operation)?new HashSet<int>():null;
+            HashSet<int> prefabs=Protocol.RequiresFormation(order.Operation)?new HashSet<int>():null;
             foreach (ulong id in order.Targets)
             {
                 if(!Live(id,false)) return false;
-                if(groups!=null)groups.Add(world.FormationGroupFor(id,units[id].Token));
+                if(prefabs!=null)prefabs.Add(units[id].ObjectId);
                 if(order.Operation==Operation.AttackPoint &&
                     !world.CanAttackPoint(id,units[id].Token,order.X,order.Z))return false;
             }
-            if(groups!=null)
+            if(prefabs!=null)
             {
+                var groups=NativeFormation.Groups(currentWorld,prefabs);
                 if(order.Formation==null || groups.Contains(0) || groups.Count!=order.Formation.Groups.Length)return false;
                 foreach(var group in order.Formation.Groups)if(!groups.Remove(group.ObjectId))return false;
             }

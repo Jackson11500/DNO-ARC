@@ -11,7 +11,13 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P ReturnClass(P method){if(method!=(P)650)throw new Exception();return (P)652;}
         internal static P ParameterClass(P method,uint index)
-        {if(method!=(P)650 || index!=0)throw new Exception();return (P)653;}
+        {
+            if(method==(P)186 && index<=2)return index==2?(P)188:(P)87;
+            if(method!=(P)650 || index!=0)throw new Exception();
+            return (P)653;
+        }
+        const string SubgroupShape="Unity.Collections.NativeParallelMultiHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Door407.DOTS.Core.Runtime.Components.ObjectId>";
+        const string SubgroupIterator="Unity.Collections.NativeParallelMultiHashMapIterator`1<Door407.DOTS.Core.Runtime.Components.ObjectId>";
 
         const string LayoutComponent="Components.SharedContainerSingletons.FormationEnvironmentSingleton";
         const string LayoutData="Utility.NativeContainers.FormationEnvironmentContainer";
@@ -32,6 +38,14 @@ namespace DnoCoop.Il2Cpp
                 if(name=="Dispose"){d.LayoutQuery=false;return P.Zero;}
             }
             if(name=="get_IsCreated")return (P)(d.LayoutFault=="disposed" && value==(P)183?0:1);
+            if(value==(P)186 && name=="TryGetFirstValue")
+            {
+                if(args.Length!=3 || args[0]!=(P)980 || args[1]!=(P)187 || args[2]!=(P)188)
+                    throw new Exception("wrong typed subgroup lookup");
+                if(d.CatalogKey!=17 && d.CatalogKey!=21)throw new Exception("not a local unit prefab");
+                d.SubgroupResult=d.LayoutFault=="invalid-group"?0:d.MovedGroup?19:17;
+                return (P)(d.MovedGroup || d.CatalogKey==21 || d.LayoutFault=="invalid-group"?6401:6400);
+            }
             if(value==(P)181)
             {
                 if(name=="get_Length")return Number(2);
@@ -237,7 +251,7 @@ static partial class TestCoopSession
         }
         public ulong[] Selected;
         public string SelectionIssue;
-        internal int LayoutWidth=2,PriorityKey;
+        internal int LayoutWidth=2,PriorityKey,SubgroupResult;
         internal string LayoutFault;
         internal bool LayoutQuery;
         public bool InQuery,InArray;
@@ -260,6 +274,9 @@ static partial class TestCoopSession
                 "query and native array released after failure "+fault);
             return;
         }
+        Native.Active=h;
+        var grouping=NativeFormation.Groups(()=>h.Pointer,new System.Collections.Generic.HashSet<int>{17,21});
+        Check(grouping.SetEquals(new[]{17}) && !h.LayoutQuery,"prefab without subgroup and child share the same formation");
         h.Trained=true;
         Wait(()=>d.Skip(1).All(p=>p.SawTrained && p.Preferences==2),poll);
         foreach(var p in d)
@@ -326,7 +343,7 @@ static partial class TestCoopSession
             p.CurrentBoundary=RootBoundary.None;
             p.Selected=new[]{p.Friendly,p.UnitGeneration(420)};
             int count=h.FormationOrders;
-            foreach(string issue in new[]{"missing","density","disposed"})
+            foreach(string issue in new[]{"missing","density","disposed","invalid-group"})
             {
                 p.LayoutFault=issue;
                 Check(!p.Confirm(p.Input("UnitCommands.UnitMoveCommand",0,0,28,13),s[slot]) &&

@@ -19,15 +19,18 @@ namespace DnoCoop.Il2Cpp
         const string Width="Unity.Collections.NativeReference`1<"+Pair+">";
         const string Density="Unity.Collections.NativeReference`1<System.Single>";
         const string Manager="Unity.Entities.EntityManager";
+        const string Subgroups="Unity.Collections.NativeParallelMultiHashMap`2<"+Id+","+Id+">";
+        const string Iterator="Unity.Collections.NativeParallelMultiHashMapIterator`1<"+Id+">";
 
         static void Require(bool ok)
         {
             if(!ok)throw new InvalidDataException("Missing native formation");
         }
 
-        static void Verify(NativeWorldBinding world,P manager,int version)
+        static void Verify(Func<P> current,P world,P manager,int version)
         {
-            if(!world.Matches() || N.ValueCall(manager,"get_World")!=world.Root.Value ||
+            if(world==P.Zero || current()!=world || N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")!=world ||
+                N.ValueCall(manager,"get_World")!=world ||
                 N.Int(N.ValueCall(manager,"get_Version"))!=version)
                 throw new InvalidOperationException("Formation world changed");
         }
@@ -81,28 +84,74 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        internal static FormationPlan Capture(NativeWorldBinding world,ulong[] ids,Func<ulong,int> group)
+        // The v112 keys and results are ObjectId values, not Int32
+        // parameters. Match the original adapter's first subgroup lookup.
+        static HashSet<int> Resolve(P data,HashSet<int> prefabs)
+        {
+            var groups=new HashSet<int>();
+            using(var map=new N.Ref(N.Field(data,"SubGroupMap")))
+            {
+                P type=Created(map.Value,Subgroups);
+                P lookup=N.ExactMethod(type,"TryGetFirstValue",false,"System.Boolean",Id,Id+"&",Iterator+"&");
+                P idType=N.Class(Id);
+                Require(N.ParameterClass(lookup,0)==idType && N.ParameterClass(lookup,1)==idType);
+                using(var result=new N.Ref(N.EmptyBox(idType)))
+                using(var iterator=new N.Ref(N.EmptyBox(N.ParameterClass(lookup,2))))
+                {
+                    Require(N.BoxShape(iterator.Value)==Iterator);
+                    foreach(int prefab in prefabs)
+                    {
+                        Require(prefab>0);
+                        using(var key=N.AtomObjectId(prefab))
+                        {
+                            bool present=N.Bool(N.ExactObject(N.ValueCall(map.Value,"TryGetFirstValue",
+                                N.Unbox(key.Value),N.Unbox(result.Value),N.Unbox(iterator.Value)),N.Class("System.Boolean")));
+                            int group=present?N.Int(N.ExactObject(N.Field(result.Value,"value"),N.Class("System.Int32"))):prefab;
+                            Require(group!=0);
+                            groups.Add(group);
+                        }
+                    }
+                }
+            }
+            return groups;
+        }
+
+        internal static HashSet<int> Groups(Func<P> current,HashSet<int> prefabs)
+        {
+            return Read(current,data=>Resolve(data,prefabs));
+        }
+
+        internal static FormationPlan Capture(NativeWorldBinding world,ulong[] ids,Func<ulong,int> prefab)
         {
             Require(world!=null && world.Matches() && ids!=null && ids.Length>0 && ids.Length<=100000);
-            Require(N.FieldShape(Environment,"Container")==Container &&
-                N.FieldShape(Container,"PriorityMap")==Order && N.FieldShape(Container,"AlignUnitHashSet")==Set &&
+            Require(N.FieldShape(Container,"PriorityMap")==Order && N.FieldShape(Container,"AlignUnitHashSet")==Set &&
                 N.FieldShape(Container,"FormationFactor")==Width && N.FieldShape(Container,"FormationDensity")==Density &&
                 N.FieldShape(Pair,"x")=="System.Int32" && N.FieldShape(Pair,"y")=="System.Int32");
-            using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+            var selected=new HashSet<int>();
+            foreach(ulong id in ids)
+            {
+                int key=prefab(id);
+                Require(key>0);
+                selected.Add(key);
+            }
+            return Read(()=>world.Matches()?world.Root.Value:P.Zero,data=>{
+                var groups=Resolve(data,selected);
+                Require(groups.Count<=FormationPlan.MaxGroups);
+                return Copy(data,groups);
+            });
+        }
+
+        static T Read<T>(Func<P> current,Func<P,T> read)
+        {
+            P world=current();
+            Require(world!=P.Zero && N.FieldShape(Environment,"Container")==Container &&
+                N.FieldShape(Container,"SubGroupMap")==Subgroups);
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
             using(var types=new NativeComponents(new[]{Environment}))
             {
                 P m=manager.Value;
                 int version=N.Int(N.ValueCall(m,"get_Version"));
-                Verify(world,m,version);
-                var requested=new HashSet<int>();
-                foreach(var id in ids)
-                {
-                    int key=group(id);
-                    Require(key!=0);
-                    requested.Add(key);
-                    Require(requested.Count<=FormationPlan.MaxGroups);
-                }
-                Verify(world,m,version);
+                Verify(current,world,m,version);
                 using(var entity=NativeComponents.Single(m,Environment,"Missing native formation"))
                 using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
                 {
@@ -111,8 +160,8 @@ namespace DnoCoop.Il2Cpp
                     using(var value=types.Read(debug.Value,e,Environment,"Missing formation environment"))
                     using(var data=new N.Ref(N.ExactObject(N.Field(value.Value,"Container"),N.Class(Container))))
                     {
-                        var plan=Copy(data.Value,requested);
-                        Verify(world,m,version);
+                        var plan=read(data.Value);
+                        Verify(current,world,m,version);
                         Require(N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))) && types.Has(m,e,Environment));
                         return plan;
                     }

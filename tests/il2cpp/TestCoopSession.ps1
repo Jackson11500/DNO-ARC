@@ -385,6 +385,7 @@ if($Members){
         'DNO.Main|Components.Commands.CommandGroundDirectionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.SharedContainerSingletons.FormationEnvironmentSingleton|field|Container||Utility.NativeContainers.FormationEnvironmentContainer',
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer|field|PriorityMap||Unity.Collections.NativeArray`1<Door407.DOTS.Core.Runtime.Components.ObjectId>',
+        'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer|field|SubGroupMap||Unity.Collections.NativeParallelMultiHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Door407.DOTS.Core.Runtime.Components.ObjectId>',
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer|field|AlignUnitHashSet||Unity.Collections.NativeParallelHashSet`1<Door407.DOTS.Core.Runtime.Components.ObjectId>',
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer|field|FormationFactor||Unity.Collections.NativeReference`1<Unity.Mathematics.int2>',
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer|field|FormationDensity||Unity.Collections.NativeReference`1<System.Single>',

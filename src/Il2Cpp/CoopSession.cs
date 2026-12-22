@@ -765,7 +765,7 @@ namespace DnoCoop.Il2Cpp
                             key=="UnitCommands.UnitPatrolCommand"))
                     {
                         reason="formation";
-                        try {decoded.Formation=NativeFormation.Capture(driver.WorldBinding,decoded.Selection,units.FormationKey);}
+                        try {decoded.Formation=NativeFormation.Capture(driver.WorldBinding,decoded.Selection,units.FormationPrefab);}
                         catch(InvalidDataException)
                         {
                             if(trace.Sample(32))trace.Event("formation-unavailable",new {input.Serial,count=decoded.Selection.Length});

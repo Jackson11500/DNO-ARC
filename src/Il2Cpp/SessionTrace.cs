@@ -111,6 +111,9 @@ namespace DnoCoop.Il2Cpp
                     case "Lobby closed or changed before world transfer":
                     case "Host changed during capture": reason="launch-party-lost";break;
                     case "对局交接中断，联机后端不可用。": reason="launch-backend-lost";break;
+                    case "Formation world changed": reason="formation-world";break;
+                    case "Missing native formation":
+                    case "Missing formation environment": reason="formation-missing";break;
                     case "Native enqueue construction failed": reason="order-mode-create";break;
                     case "Native enqueue readback mismatch": reason="order-mode-readback";break;
                     case "Guest advanced before launch": reason="guest-early-step";break;

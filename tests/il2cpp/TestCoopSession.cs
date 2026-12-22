@@ -327,7 +327,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
-            if((int)value>=179 && (int)value<=184)return LayoutCall(value,name,args);
+            if((int)value>=179 && (int)value<=184 || value==(IntPtr)186)return LayoutCall(value,name,args);
             if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)180)return (IntPtr)1;
             if(value==(IntPtr)170 && name=="ToUlong")return (IntPtr)15;
             if(value==(IntPtr)168 && Active.SceneQuery)
@@ -489,6 +489,8 @@ namespace DnoCoop.Il2Cpp
             }
             if(v>=2100 && v<2200 && name=="m_RawData")return (IntPtr)(long)Active.SelectionBoxes[v-2100];
             if(v==176 && name=="Container")return (IntPtr)177;
+            if(v==177 && name=="SubGroupMap")return (IntPtr)186;
+            if(v==187 && name=="value")return Number(Active.SubgroupResult);
             if(v==177)return (IntPtr)(181+Array.IndexOf(LayoutFields,name));
             if(v==178 && name=="x")return Number(Active.LayoutWidth);
             if(v==178 && name=="y")return Number(5);

@@ -97,6 +97,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.RawComponents.AutoRepair")return (IntPtr)126;
             if(type=="Components.RawComponents.DeathRay")return (IntPtr)122;
             if(type=="Components.PickableResource")return (IntPtr)119;
+            if(type=="Utility.EnumsStorage.UnitQueueCommandType")return (IntPtr)800;
             if(type==NativeBattle.SkillType)return (IntPtr)120;
             if(type=="Utility.EnumsStorage.UnitSkillAddType")return (IntPtr)121;
             int slot=Array.IndexOf(NativeBattle.SkillComponents,type);
@@ -115,6 +116,8 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
+            if(type==(IntPtr)120 && value==(IntPtr)801 || type==(IntPtr)11 && value==(IntPtr)802 ||
+                type==(IntPtr)63 && value==(IntPtr)803)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
             if(type==(IntPtr)11 && (int)value>=750 && (int)value<=753 || type==(IntPtr)14 && value==(IntPtr)754)return value;
             if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=717))return value;
@@ -187,6 +190,25 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==19 || v>=800 && v<=803)
+            {
+                string fault=Active.CombatFault;
+                if(v==19 && name=="entity")return (IntPtr)802;
+                if(v==19 && name=="groupId")return Number(fault=="attack-group"?53:52);
+                if(v==19 && name=="commandType")return (IntPtr)800;
+                if(v==19 && name=="sourceSkill")return (IntPtr)801;
+                if(v==19 && name=="point")return (IntPtr)803;
+                if(v==800 && name=="value__")return Number(fault=="attack-kind"?479:478);
+                if(v==801 && name=="value__")return Number(fault=="attack-skill"?76:75);
+                if(v==802 && name=="m_RawData")
+                    return (IntPtr)(long)(Active.EnemyToken^(fault=="attack-generation"?1UL<<32:0UL));
+                if(v==803 && (name=="x" || name=="y"))
+                {
+                    scalar=name=="x"?(fault=="attack-x"?84:83):(fault=="attack-z"?3:2);
+                    return (IntPtr)17;
+                }
+                throw new Exception("unexpected attack value");
+            }
             if(v==107 || v>=132 && v<=136 || v>=750 && v<=754)return PlaceField(v,name);
             if(v==131 || v>=715 && v<=717)return BufferField(v,name);
             if(v>=710 && v<=714 && name=="m_RawData")return (IntPtr)(long)((ulong)(v+91)+
@@ -1442,13 +1464,21 @@ static partial class TestCoopSession
             new NativeSaveFacts.Entity(42,"units",17,false,1),new NativeSaveFacts.Entity(71,"units",19,true,1)});
         var attack=new CommandEnvelope{Targets=new ulong[]{42},Target=71,Operation=Operation.AttackTarget};
         foreach(string fault in new[]{"hidden","removed","dead","late-fog","full","reused","wrong-type","invalid-hp","ok",
-            "missing-hp","wrong-copy","parent","prefab","not-unit","changed","factory-change","friendly","convert","despawn"})
+            "missing-hp","wrong-copy","parent","prefab","not-unit","changed","factory-change","friendly","convert","despawn",
+            "attack-group","attack-kind","attack-generation","attack-skill","attack-x","attack-z"})
         {
             var d=Native.Active=new Driver(true){ Enemy=true, CombatFault=fault, Hidden=fault=="hidden", Missing=fault=="removed",
                 HideAfterPrepare=fault=="late-fog", Full=fault=="full", BadRaw=fault=="reused", BadBox=fault=="wrong-type",
                 EnemyHp=fault=="dead"?0:fault=="invalid-hp"?float.NaN:100 };
             var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer);
-            if(fault=="reused" || fault=="wrong-type" || fault=="missing-hp" || fault=="wrong-copy" ||
+            bool badCommand=fault.StartsWith("attack-",StringComparison.Ordinal);
+            if(badCommand)
+            {
+                try{roster.Commit(attack,1);throw new Exception("accepted malformed attack");}
+                catch(InvalidOperationException ex)
+                {Check(ex.Message=="Native attack readback mismatch","reject native factory mismatch "+fault);}
+            }
+            else if(fault=="reused" || fault=="wrong-type" || fault=="missing-hp" || fault=="wrong-copy" ||
                 fault=="parent" || fault=="prefab" || fault=="not-unit" || fault=="changed" || fault=="factory-change")
             {
                 try{roster.Commit(attack,1);throw new Exception("unsafe typed binding");}
@@ -1463,7 +1493,7 @@ static partial class TestCoopSession
             }
             roster.Dispose();
             Check(Native.Pins==0 && d.Applied==(fault=="ok"?1:0) && d.Strike==(fault=="ok") &&
-                d.Built==((fault=="ok" || fault=="late-fog" || fault=="factory-change" ||
+                d.Built==((badCommand || fault=="ok" || fault=="late-fog" || fault=="factory-change" ||
                     fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
         }
         foreach(string fault in new[]{"point","range","append","ok"})

@@ -169,6 +169,7 @@ namespace DnoCoop.Il2Cpp
                     case "Missing combat component": reason="missing-combat-component";break;
                     case "Non-finite combat value": reason="invalid-combat-number";break;
                     case "Native attack construction failed": reason="native-attack-failed";break;
+                    case "Native attack readback mismatch": reason="attack-readback";break;
                     case "Native point construction failed": reason="ground-construction";break;
                     case "Native point readback mismatch": reason="ground-readback";break;
                     case "Unit changed without reliable retirement": reason="unit-replaced";break;

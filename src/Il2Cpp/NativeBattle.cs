@@ -333,23 +333,42 @@ namespace DnoCoop.Il2Cpp
             using(var actor=new Actor(this,id,token))
             {
                 if(!actor.Exists || !actor.Has(Enemy))return Reject(ResultCode.InvalidTarget);
-                return Attack(order,slot,roster,group,actor);
+                return Attack(order,slot,roster,group,actor,token);
             }
         }
 
-        CommandResult Attack(CommandEnvelope order,byte slot,BattleUnits roster,int group,Actor actor)
+        // Verify the returned value before lending it to the host queue.
+        static void VerifyAttack(P command,int group,ulong token,float x,float z)
+        {
+            const string kind="Utility.EnumsStorage.UnitQueueCommandType";
+            P integer=N.Class("System.Int32");
+            using(var target=Field(command,"entity",Entity))
+            using(var actualKind=Field(command,"commandType",kind))
+            using(var actualSkill=Field(command,"sourceSkill",SkillType))
+            using(var point=Field(command,"point","Unity.Mathematics.float2"))
+                if(N.ReadUInt64(N.Field(target.Value,"m_RawData"))!=token ||
+                    N.Int(N.ExactObject(N.Field(command,"groupId"),integer))!=group ||
+                    N.Int(N.ExactObject(N.Field(actualKind.Value,"value__"),integer))!=N.EnumInt(kind,"Attack") ||
+                    N.Int(N.ExactObject(N.Field(actualSkill.Value,"value__"),integer))!=N.EnumInt(SkillType,"None") ||
+                    Read(point.Value,"x")!=x || Read(point.Value,"y")!=z)
+                    throw new InvalidOperationException("Native attack readback mismatch");
+        }
+
+        CommandResult Attack(CommandEnvelope order,byte slot,BattleUnits roster,int group,Actor actor,ulong token)
         {
             using(var hp=actor.Copy(Health))
             using(var transform=actor.Copy(Transform))
             using(var position=Field(transform.Value,"Position",Vector))
             {
                 if(Read(hp.Value,"currentHealth")<=0)return Reject(ResultCode.InvalidTarget);
-                if(Math.Abs(Read(position.Value,"x"))>10000 || Math.Abs(Read(position.Value,"z"))>10000)
+                float x=Read(position.Value,"x"),z=Read(position.Value,"z");
+                if(Math.Abs(x)>10000 || Math.Abs(z)>10000)
                     return Reject(ResultCode.InvalidPosition);
                 if(!actor.Current())return Reject(ResultCode.InvalidTarget);
                 using(var point=new N.Ref(N.ValueCall(position.Value,"get_xz")))
                 using(var attack=new N.Ref(N.CreateAttack(group,actor.Value,point.Value)))
                 {
+                    VerifyAttack(attack.Value,group,token,x,z);
                     check();
                     if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
                         !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))

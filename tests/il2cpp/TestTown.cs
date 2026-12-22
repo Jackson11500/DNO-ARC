@@ -19,6 +19,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(type=="UnityEngine.KeyCode" && name=="J")return 106;
             if(type=="Utility.EnumsStorage.GateParameterType")return name=="Open"?30:31;
+            if(type=="Utility.EnumsStorage.UnitQueueCommandType" && name=="Attack")return 478;
+            if(type==NativeBattle.SkillType && name=="None")return 75;
             if(type==NativeBattle.SkillType)return 1<<((int)(HumanSkill)Enum.Parse(typeof(HumanSkill),name)+3);
             if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
             return name=="Defend"?10:name=="DefendPriority"?11:name=="Stop"?2:name=="Hold"?3:-1;

@@ -556,7 +556,7 @@ if($ProcessPair) {
         if($role -eq 'host'){$expected+=@('host-hud-refresh','host-hud-disabled','host-hud-refresh')}
         if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
             'scene-world','scene-transition-ready','run-game-held','scene-ui','scene-leave-loader',
-            'scene-transition-ready','scene-transition-ready','scenes-bound','loader-held','loader-started',
+            'scene-transition-ready','scene-transition-ready','scenes-bound','loader-held','guest-map-bound','loader-started',
             'guest-hud-refresh','managed-display','managed-blocked','unmanaged-blocked',
             'guest-hud-disabled','guest-hud-refresh')}
         $expected+='stopping'

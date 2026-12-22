@@ -279,6 +279,13 @@ namespace DnoCoop.Il2Cpp
                 if(d.IndexFault=="swap")return d.IndexItems[1-slot];
                 return item;
             }
+            if(!d.Host && d.Replica.ApplyingBaseline)
+            {
+                if(d.CurrentBoundary!=RootBoundary.Simulation || d.LocalSteps!=0 || d.OpeningActors!=null ||
+                    d.World.Starts!=0 || d.Replica.IsolatedAtBoundary)throw new Exception("unguarded map bind");
+                ++d.BindingReads;
+                return item;
+            }
             if(d.CurrentBoundary!=RootBoundary.Simulation || !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))
                 throw new Exception("index outside guarded world");
             ++d.IndexReads;
@@ -698,6 +705,18 @@ static partial class TestCoopSession
                     try{action();throw new Exception("unverified opening lookup");}
                     catch(InvalidOperationException ex){Check(ex.Message=="Opening index mismatch","no fallback for stale or mismatched initial actor");}
                 };
+                d.AddOpeningBuilding();
+                int before=d.IndexReads;
+                using(var foreign=new NativeWorldBinding())
+                    reject(()=>index.CheckReplica(foreign,facts));
+                Check(d.IndexReads==before,"a second binding to the same Unity world cannot claim this map");
+                reject(()=>index.CheckReplica(d.WorldBinding,TestSessionMap.Facts(false)));
+                reject(()=>index.CheckReplica(d.WorldBinding,TestSessionMap.Facts(true,false,false,true)));
+                var original=d.IndexItems[0];
+                d.IndexItems[0]=d.IndexItems[1];
+                reject(()=>index.CheckReplica(d.WorldBinding,facts));
+                d.IndexItems[0]=original;
+                index.CheckReplica(d.WorldBinding,facts);
                 reject(()=>index.Find(42,9,"units"));
                 reject(()=>index.Find(57,1057,"farms"));
                 reject(()=>index.Find(42,d.Friendly,"buildings"));
@@ -709,11 +728,12 @@ static partial class TestCoopSession
                 reject(()=>actors.BuildingToken(57,0));
             }
         }
-        Check(Native.Pins==pins && d.IndexItems==null && d.IndexReads==1,"index and original boxes released exactly once");
+        Check(Native.Pins==pins && d.IndexItems==null && d.IndexReads==7,"index and original boxes released exactly once");
     }
 
     internal sealed partial class Driver
     {
+        internal int BindingReads;
         internal string OpeningFault,IndexFault,VisualFault;
         internal int BarReads;
         internal P[] IndexItems;

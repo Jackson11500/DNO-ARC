@@ -148,7 +148,8 @@ static partial class TestCoopSession
             Wait(()=>session.Running,tick);
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
-                (host || d.World.BoundActors==d.OpeningActors) &&
+                (host || launch.Game.ReplicaHooks.BoundActors==d.OpeningActors &&
+                    d.World.BoundActors==null && d.World.Baselines==0 && d.BindingReads==3) &&
                 d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==4 &&
                 d.OpeningTimerWrites==(host?0:1) && d.OpeningBarWrites==(host?0:1) &&
                 d.OpeningTimer==7.25f && d.OpeningBar==.8f && d.BarReads==(host?3:5) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&

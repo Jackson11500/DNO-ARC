@@ -952,6 +952,13 @@ static partial class TestCoopSession
                 HudScene=LoaderFault!="delayed-ui";
             }
             else if(Dispatch(callbacks.Finished)(Generation,Pointer,callbacks.Sites.Finished,loader)!=1)throw new Exception("not finished");
+            if(Launch!=null && Launch.Game is NativeMapWorld)
+            {
+                // The fake ECS now supplies loaded objects as part of map
+                // construction. The mod's real binder owns publication.
+                Frozen=true;
+                if(OpeningBuilding)AddOpeningBuilding();
+            }
             if(Launch!=null)Stream=ParallelHud?7:3;
             else if(LoaderFault.StartsWith("transition-",StringComparison.Ordinal))Stream=LoaderFault=="transition-unowned"?2:1;
             if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
@@ -963,7 +970,8 @@ static partial class TestCoopSession
         }
         internal void RunGame(IntPtr loader)
         {
-            if(Host || CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0 ||
+            if(Host || CurrentBoundary!=RootBoundary.Simulation ||
+                !(Launch==null?World.BoundToHost:Launch.Game.ReplicaHooks.BoundToHost) || World.Starts!=0 ||
                 LocalSteps!=0 || ++StartAttempts!=1)throw new Exception("premature or repeated world start");
             if(Launch!=null && (!GameScene || !HudScene || !LeftLoader || Stream!=0 || ExtraSceneUpdates!=(ParallelHud?5:6) ||
                 World.State[15]))throw new Exception("game started before world and UI scenes");

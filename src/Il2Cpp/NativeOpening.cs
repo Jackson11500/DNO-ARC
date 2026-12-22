@@ -346,6 +346,26 @@ namespace DnoCoop.Il2Cpp
                     (prefab==0 || item.Prefab==prefab)?item.Token:0;
             }
 
+            // Match the directory from the verified offer against the exact
+            // local loaded array, including non-selectable children. No network
+            // entity token participates in this check.
+            internal void CheckReplica(NativeWorldBinding binding,NativeSaveFacts facts)
+            {
+                Validate(binding==world && Generation==binding.Generation && facts!=null);
+                int count=0;
+                foreach(var item in facts.References.Values)
+                {
+                    if(!Mapped(item))continue;
+                    Entry entry;
+                    Validate(Get((ulong)item.ReferenceId,out entry) && entry.Kind==item.Kind &&
+                        entry.Prefab==item.ObjectId && entry.Enemy==item.IsEnemy && entry.Token!=0);
+                    using(var box=Box(entry.Slot))
+                        Validate(N.ReadUInt64(N.Field(box.Value,"m_RawData"))==entry.Token);
+                    ++count;
+                }
+                Validate(count==slots.Count && Generation==binding.Generation);
+            }
+
             internal ulong CitizenToken(ulong id)
             {
                 Entry entry;

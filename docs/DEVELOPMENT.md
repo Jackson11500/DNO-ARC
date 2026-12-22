@@ -16,6 +16,10 @@ NativeGameScenes 以本机 GameWorldSceneIndex、GameUISceneIndex 和 GameWorldL
 
 NativeMapWorld 在连接时锁定当前选择、世界及回调来源，对收到的地图再次比对本地游戏、模组、结构、地图内容、局号和难度。客机仅在模拟组已隔离且没有独立步进时接收一次载入准备。开图登记与游玩使用同一套本地战场对象。已卸载的世界不能接受指令，物理回调仍需保持至原版循环恢复并确认清空。
 
+NativeMapWorld 现也实现 INativeReplicaHooks。客机侧分别核对本次安装的来源、回调表、调度实例和世界代次。ReadSites 必须读回实际有效的拦截点，失效时清零相应位置，不能只枚举原版方法当成安装成功。加载器完成映射，原版作业排空后，绑定代码把本地实体索引与本次已核实目录逐一核对，覆盖单位、建筑、田地和关联乘员。检查期间禁止外部输入、普通帧重入和独立模拟。guest-map-bound 应在 loader-held 之后和 loader-started 之前，公开登记须使用同一份索引。退出请求只发一次，卸载证据必须匹配代次。
+
+双进程仍用合成的原版回调及战场对象。测试不再用夹具直接宣告地图绑定成功。客机模拟的加载器负责建立初始对象，正式绑定代码检查三项登记，原夹具的 ApplyBaseline 调用次数为零。运行库仍需真实的输入和逐系统拦截、加载回调、原生战场操作，以及退场证据。
+
 NativeMapWorld.Prepare 对两端都核对编码契约，房主另检查采集接口，客机检查载入接口。原版菜单强引用独立于多人页，核对默认世界、原始序号与菜单实体管理器，在注册调度和原生提交前再次检查。提交后释放原版菜单引用，退出时重新查找卸载后的菜单。原版接口签名一致不足以证明实际解码、输入和隔离安全。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、callbacks-verified、attached、released 顺序，Unity 与世界仍由测试替身提供。
 
 客机报到与房主复核可能落在网络轮询之间。若名单、连接或准备状态在复核时变化，按连接中断处理，停止开图并记录 launch-party-lost。仍在线的参与者报出的地图结构不符、相互冲突的回执、失去原版后端保留各自的拒绝路径。只有原菜单仍空闲且没有提交原版开图时才允许按菜单取消。
@@ -464,7 +468,7 @@ TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载�
 
 ## 仍缺的原生适配
 
-- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要接入真实 INativeGamePort、INativeReplicaHooks 的游戏侧实现，安装逐系统更新拦截器、接入原版确认拦截和命令回收及加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
+- NativeLaunch 和 NativeReplicaWorld 已对接调度。NativeMapWorld 已实现 INativeReplicaHooks 的调度和登记。仍要接入真实 INativeGamePort 的游戏侧实现，安装逐系统更新拦截器、接入原版确认拦截和命令回收及加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
 - NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。开局后新生成对象的 ReadUnitEntity 和 ReadBuildingEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
 - NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算和其他显示适配仍需接入。
 

@@ -1012,7 +1012,7 @@ namespace DnoCoop.Il2Cpp
             var d=Native.Active;
             if(d.Host || !d.Replica.ApplyingBaseline || d.Replica.IsolatedAtBoundary ||
                 d.LocalSteps!=0 || d.World.Starts!=0 || d.ActorRegistrations!=0 || d.Subject!=42 ||
-                d.CurrentBoundary!=RootBoundary.Simulation || manager!=(IntPtr)2 || d.World.BoundActors==null)
+                d.CurrentBoundary!=RootBoundary.Simulation || manager!=(IntPtr)2 || d.Launch.Game.ReplicaHooks.BoundActors==null)
                 throw new Exception("outside exclusive opening binder");
         }
         internal static Native.Ref HealthSetter(){return new Native.Ref((IntPtr)2941);}
@@ -1179,7 +1179,22 @@ static partial class TestCoopSession
             if(SwapOnConnect)MenuChanged=true;
         }
         public INativeGameplay Gameplay {get{return this;}}
-        public NativeSites ReadSites(){return NativeSites.Resolve(Host);}
+        public NativeSites ReadSites()
+        {
+            var sites=NativeSites.Resolve(Host);
+            if(!Host)
+            {
+                if(!World.ManagedHookReady)sites.Managed=IntPtr.Zero;
+                if(!World.UnmanagedHookReady)sites.Unmanaged=IntPtr.Zero;
+                if(!World.LifecycleHooksReady)sites.Mapped=IntPtr.Zero;
+                if(!World.RunGameHookReady)sites.RunGame=IntPtr.Zero;
+            }
+            return sites;
+        }
+        public bool RecoveryInitialization {get{return !Host && World.RecoveryInitialization;}}
+        public bool NoPendingPlayerLoopWrites {get{return !Host && World.NoPendingPlayerLoopWrites;}}
+        public bool ConfirmedUnload(ulong generation){return !Host && World.Unloaded(generation);}
+        public void RequestUnload(){World.RequestUnload();}
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
         public bool RegistryOpen;

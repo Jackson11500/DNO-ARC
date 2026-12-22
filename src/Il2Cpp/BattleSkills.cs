@@ -9,7 +9,7 @@ namespace DnoCoop.Il2Cpp
     {
         bool timeBound;
         ulong timeTick;
-        float skillTime;
+        float sampleSeconds;
 
         internal void SampleTime(ulong tick,float? frozen,string phase)
         {
@@ -17,11 +17,11 @@ namespace DnoCoop.Il2Cpp
             {
                 float value=battle.ReadElapsed(frozen.HasValue);
                 if(!(value>=0) || float.IsInfinity(value) || frozen.HasValue && frozen.Value!=value ||
-                    timeBound && (tick<timeTick || value<skillTime || tick==timeTick && value!=skillTime))
+                    timeBound && (tick<timeTick || value<sampleSeconds || tick==timeTick && value!=sampleSeconds))
                     throw new InvalidOperationException("Skill clock drift");
                 timeBound=true;
                 timeTick=tick;
-                skillTime=value;
+                sampleSeconds=value;
                 if(frozen.HasValue && Trace!=null)Trace.Event("skill-clock-verified",new {phase,tick,seconds=value});
             }
             catch
@@ -51,7 +51,7 @@ namespace DnoCoop.Il2Cpp
                 item.SkillPending=false;
                 if(item.Retired)continue;
                 if(!item.Published){QueueSkills(item);continue;}
-                float now=skillTime;
+                float now=sampleSeconds;
                 var state=battle.ReadSkills(item.Id,UnitGeneration(item.Id),now,item.Skills);
                 item.SkillSample=now;
                 if(state==null)
@@ -120,7 +120,7 @@ namespace DnoCoop.Il2Cpp
             var actors=new List<ulong>();
             int unchanged=0;
             bool blocked=false;
-            float now=skillTime;
+            float now=sampleSeconds;
             foreach(ulong id in order.Targets)
             {
                 if(!Live(id,false))continue;
@@ -154,7 +154,7 @@ namespace DnoCoop.Il2Cpp
                     int confirmed=0;
                     foreach(ulong id in actors)
                     {
-                        var current=battle.ReadSkills(id,UnitGeneration(id),skillTime,units[id].Skills);
+                        var current=battle.ReadSkills(id,UnitGeneration(id),sampleSeconds,units[id].Skills);
                         if(current!=null && (current.Present&1)!=0 && ((current.AutoCast&bit)!=0)==order.Skill.Enabled)
                             ++confirmed;
                     }

@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id==197 || id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id>=380 && id<=387 || id==197 || id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -99,6 +99,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.EnumsStorage.UnitTowerSize")return (IntPtr)136;
             if(type=="Components.RawComponents.FightComponents.UnitQueueCommand")return (IntPtr)139;
             if(type=="Components.WallMergeGroup")return (IntPtr)131;
+            int visual=Array.IndexOf(VisualNames,type);
+            if(visual>=0)return (IntPtr)(380+visual);
             if(type=="Components.RawComponents.HideUnitInFog")return (IntPtr)197;
             if(type=="Components.HealthBarReference")return (IntPtr)137;
             if(type=="Components.BarFillPercent")return (IntPtr)138;
@@ -637,6 +639,17 @@ namespace DnoCoop.Il2Cpp
             }
             if(v>=881 && v<=883)return Number(Active.HudCopies[value][Array.IndexOf(hud,name)]);
             if(v>=860 && v<=867)return StockField(v,name);
+            if(v>=380 && v<=384 && name=="Value")
+            {
+                scalar=v==380?3:v==381?.625f:v==382?1:v==383?1.25f:.75f;
+                return (IntPtr)17;
+            }
+            if(v==387 && name=="navigationLimiter")return (IntPtr)388;
+            if(v==388)
+            {
+                scalar=name=="speed"?2:name=="rotationSpeed"?3:name=="acceleration"?4:name=="speedRotationSlowdown"?.5f:float.NaN;
+                return (IntPtr)17;
+            }
             if(v==197 && name=="Value")
             {
                 scalar=Active.UnitFogIssue=="range"?1.25f:Active.UnitFog;
@@ -1244,6 +1257,8 @@ static partial class TestCoopSession
         internal bool Dirty;
         public ulong Subject;
         public int Writes,Built;
+        internal bool ReadVisuals;
+        internal StateRecord LastMotionSample;
         internal bool LiveBars,LiveBar;
         internal float UnitFog,NextUnitFog;
         internal int UnitFogWrites,UnitFogSetters;
@@ -1466,14 +1481,8 @@ static partial class TestCoopSession
         }
         public int Displayed;
         public float Position=3,Hp=100,Sample;
-        public System.Collections.Generic.IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice)
-        {
-            if(!Host || !Bound || !Released)throw new Exception("capture before binding");
-            if(!OmitUnit && Friendly!=0 && slice.Contains(42UL))yield return new StateRecord{Id=42,HostTime=Sample,Flags=1,BarFill=Hp/100};
-            if(Enemy && slice.Contains(71UL))yield return new StateRecord{Id=71,HostTime=Sample,Flags=1,BarFill=EnemyHp/100};
-            if(Recruit && slice.Contains(420UL))yield return new StateRecord{Id=420,HostTime=Sample,Flags=1,BarFill=1};
-        }
         public ulong UnitGeneration(ulong id) {
+            if(OmitUnit && id==42)return 0;
             if(Bound && Match!=null && actors!=null && id==42 && Friendly!=0)
             {
                 ++UnitLookups;
@@ -1491,6 +1500,7 @@ static partial class TestCoopSession
                 throw new Exception("state authority");
             if(record.Id==71){EnemySamples++;EnemyHp=record.Health;return;}
             if(record.Id==420){SawTrained=true;return;}
+            LastMotionSample=record;
             Displayed++;Position=record.X;Hp=record.Health;
         }
         public void Stop()
@@ -2099,7 +2109,7 @@ static partial class TestCoopSession
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
                 drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
-                Native.ComponentPins<=7+players*(24+NativeBattle.SkillComponents.Length),
+                Native.ComponentPins<=7+8+players*(24+NativeBattle.SkillComponents.Length),
                 "one world, clock singleton, clock setter and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("running-",StringComparison.Ordinal))
             {
@@ -2197,13 +2207,25 @@ static partial class TestCoopSession
                 var h=drivers[0];var g=drivers[1];
                 int shown=g.Displayed,prior=g.TransformWrites;
                 g.TransformFault=issue;
+                h.ReadVisuals=issue=="ok";
                 h.Position=29;h.Hp=55;h.Sample=1;
                 Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before position update");
                 if(issue=="ok")
                 {
                     Wait(()=>g.Position==29 && g.Hp==55,poll);
+                    var sample=g.LastMotionSample;
+                    Check(sample.Id==42 && sample.HostTime==h.SkillTime && sample.HostTime!=h.Sample &&
+                        sample.Flags==114 && sample.Animation==3 && sample.AnimationLoop && sample.AnimationTime==.625f &&
+                        sample.AttackAnimationSpeed==1.25f && sample.Emission==.75f && sample.Hold &&
+                        sample.SpeedLimited && sample.LimitSpeed==2 && sample.LimitRotation==3 &&
+                        sample.LimitAcceleration==4 && sample.LimitRotationSlowdown==.5f,
+                        "opening roster uses native animated state, limiter and fenced clock");
+                    h.ReadVisuals=false;
                     h.Position=83;h.Sample=2;
                     Wait(()=>g.Position==83,poll);
+                    Check(g.LastMotionSample.Flags==0 && !g.LastMotionSample.Hold && !g.LastMotionSample.SpeedLimited &&
+                        g.LastMotionSample.Animation==0 && g.LastMotionSample.Emission==0 && g.LastMotionSample.LimitSpeed==0,
+                        "removed optional components do not carry over in a new sample");
                     Check(h.TransformSetters==0 && g.TransformSetters==1 && g.TransformWrites>=prior+2 &&
                         g.TransformWrites==g.Displayed && g.LocalSteps==0 && !g.TransformReady,
                         "one cached setter writes each native position once and preserves scale");
@@ -2452,7 +2474,7 @@ static partial class TestCoopSession
                 drivers[1].IgnoreTick=fault=="tick-write";
                 Check(leader.RequestTime(SessionTimeAction.Pause) && leader.RequestTime(SessionTimeAction.Resume),
                     "pause and immediate resume queued together "+fault);
-                if(fault=="omit")Invalid(poll,"missing actor blocks pause publication");
+                if(fault=="omit")Abort(poll,drivers[0],"missing actor blocks pause publication");
                 else if(fault=="pause-step")Abort(poll,drivers[0],"host tick drift aborts pause");
                 else if(fault=="tick-write")Abort(()=>Wait(()=>drivers[1].Aligned!=0,poll),drivers[1],
                     "replica cannot acknowledge failed presentation tick write");

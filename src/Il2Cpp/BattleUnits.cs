@@ -15,7 +15,6 @@ namespace DnoCoop.Il2Cpp
         // Host only. Return the registered local citizen box, never the
         // holder itself or a box reconstructed from a remote id.
         Native.Ref ReadCrewCitizen(ulong id);
-        IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice);
         // Called after the isolated transform setter and readback.
         void DisplayUnit(StateRecord state,ulong generation);
         // Presentation only. Never run the guest's target search or damage jobs.
@@ -336,7 +335,9 @@ namespace DnoCoop.Il2Cpp
             check();
             if(value==null) throw new InvalidDataException("Missing unit spawn");
             bool summoned;
-            value.State=battle.Capture(value.State,world.UnitGeneration(value.State.Id),true,out summoned);
+            if(!timeBound)throw new InvalidOperationException("Unbound actor clock");
+            var identity=new StateRecord {Id=value.State.Id,Version=value.State.Version,HostTime=sampleSeconds};
+            value.State=battle.Capture(identity,world.UnitGeneration(identity.Id),true,out summoned);
             var packet=new Packet { Epoch=epoch,Kind=MessageKind.Spawn,Spawn=value };
             // Validate the complete p103 record before any native lookup.
             var bytes=Protocol.Encode(packet,6);
@@ -736,13 +737,13 @@ namespace DnoCoop.Il2Cpp
         public IEnumerable<StateRecord> CaptureUnits(ActorCaptureSlice slice)
         {
             if (!host) throw new InvalidOperationException("Replica cannot capture");
-            foreach (var visual in world.CapturePresentation(slice))
+            if(!timeBound)throw new InvalidOperationException("Unbound actor clock");
+            // Opening bindings plus acknowledged births are the only source
+            // of actors. A retired unit must never re-enter a pause snapshot.
+            foreach(var item in units.Values)
             {
-                var state=visual;
-                Binding item;
-                if (!units.TryGetValue(state.Id,out item) || item.Retired)
-                    throw new InvalidDataException("Unregistered unit capture");
-                if (!item.Published) continue;
+                if(item.Retired || !item.Published || !slice.Contains(item.Id))continue;
+                var state=new StateRecord {Id=item.Id,HostTime=sampleSeconds};
                 state=battle.Capture(state,UnitGeneration(item.Id));
                 if (state.HostTime<item.BornAt) throw new InvalidDataException("Unit state predates spawn");
                 if (item.Enemy && (state.Flags & 4)==0) throw new InvalidDataException("Missing enemy visibility");
@@ -750,7 +751,7 @@ namespace DnoCoop.Il2Cpp
                 RecordHealth(item,state.Health);
                 // Resample on the normal actor rotation. A pending sample alone
                 // must not strand a pause already sending its absolute frame.
-                if(!item.Enemy && skillTime>=item.SkillSample+(item.Skills==null?2f:.15f))QueueSkills(item);
+                if(!item.Enemy && sampleSeconds>=item.SkillSample+(item.Skills==null?2f:.15f))QueueSkills(item);
                 yield return state;
             }
         }

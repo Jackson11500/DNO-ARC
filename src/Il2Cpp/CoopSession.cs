@@ -974,6 +974,7 @@ namespace DnoCoop.Il2Cpp
                 if(host && town.AwaitingCrew)
                 {
                     trace.Stage="crew-birth";
+                    units.SampleTime(simulated,null,"crew-birth");
                     units.Boundary(play.Transport,now,town.Acknowledged);
                     return;
                 }

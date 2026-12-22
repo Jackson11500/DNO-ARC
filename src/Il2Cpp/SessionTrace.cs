@@ -220,6 +220,8 @@ namespace DnoCoop.Il2Cpp
                     case "Native point readback mismatch": reason="ground-readback";break;
                     case "Unit changed without reliable retirement": reason="unit-replaced";break;
                     case "Unregistered unit capture": reason="unknown-actor";break;
+                    case "Unbound actor clock": reason="actor-clock";break;
+                    case "Invalid actor presentation": reason="actor-presentation";break;
                     case "Invalid unit fog": reason="unit-fog";break;
                     case "Unit fog readback mismatch": reason="unit-fog-readback";break;
                     case "Missing enemy visibility": reason="missing-fog";break;

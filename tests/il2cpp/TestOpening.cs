@@ -144,6 +144,11 @@ namespace DnoCoop.Il2Cpp
             return grid;
         }
 
+        internal static readonly string[] VisualNames={"Components.MmAnimationPropertyType","Components.MmAnimationPropertyTime",
+            "Components.MmAnimationPropertyLoop","Components.MmAnimationPropertyAttackSpeedModifier",
+            "Components.MmAnimationPropertyEmission","Unity.Rendering.DisableRendering","Components.RawComponents.InHold",
+            "Components.RawComponents.ArmyMoveLimiter","Components.Structs.NavigationAgentBaseData"};
+
         internal static void ValueClass(P k){if(k==P.Zero)throw new Exception("missing type");}
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         const string PrefabRegistry="Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton";
@@ -206,6 +211,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.ResourceUtility" && name=="EntityContainer")return type+"/CurrentResourceEntityContainer";
             if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")
                 return name=="IsInitialized"?"System.Boolean":"Unity.Entities.Entity";
+            int visual=Array.IndexOf(VisualNames,type);
+            if(visual>=0 && visual<=4 && name=="Value" || visual==8)return "System.Single";
+            if(visual==7 && name=="navigationLimiter")return VisualNames[8];
             if(type=="Components.RawComponents.HideUnitInFog" && name=="Value")return "System.Single";
             if(type=="Components.HealthBarReference" && name=="Bar")return "Unity.Entities.Entity";
             if(type=="Components.BarFillPercent" && name=="Value" || name=="underAttackTimerEnd")return "System.Single";
@@ -405,6 +413,14 @@ namespace DnoCoop.Il2Cpp
                     Active.CrewAccess=true;
                     Active.CrewStarted=false;
                     return (P)6401;
+                }
+                if(type>=380 && type<=387)
+                {
+                    if(!Active.Host)throw new Exception("guest read simulation");
+                    bool present=Active.Subject==42 && Active.ReadVisuals;
+                    if(receiver==(P)2)return (P)(present?6401:6400);
+                    if(receiver==(P)81 && present && type!=385 && type!=386)return (P)type;
+                    throw new Exception("invalid visual read");
                 }
                 if(type==197)
                 {

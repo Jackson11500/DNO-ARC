@@ -62,6 +62,12 @@ namespace DnoCoop.Il2Cpp
             Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
         const string UnitFog="Components.RawComponents.HideUnitInFog";
+        const string AnimKind="Components.MmAnimationPropertyType",AnimTime="Components.MmAnimationPropertyTime",
+            AnimLoop="Components.MmAnimationPropertyLoop",AnimSpeed="Components.MmAnimationPropertyAttackSpeedModifier",
+            AnimEmission="Components.MmAnimationPropertyEmission",HiddenRenderer="Unity.Rendering.DisableRendering",
+            HoldTag="Components.RawComponents.InHold",MoveLimit="Components.RawComponents.ArmyMoveLimiter",
+            AgentData="Components.Structs.NavigationAgentBaseData";
+        static readonly string[] AnimationTypes={AnimKind,AnimTime,AnimLoop,AnimSpeed,AnimEmission};
         N.Ref transformSetter,barSetter,unitFogSetter;
         N.Ref BarSetter()
         {
@@ -122,6 +128,19 @@ namespace DnoCoop.Il2Cpp
                         if(N.FieldShape(UnitFog,"Value")!="System.Single")
                             throw new InvalidOperationException("Invalid unit fog");
                         names.Add(UnitFog);
+                        if(battle.host)
+                        {
+                            foreach(var type in AnimationTypes)
+                                if(N.FieldShape(type,"Value")!="System.Single")
+                                    throw new InvalidOperationException("Invalid actor presentation");
+                            if(N.FieldShape(MoveLimit,"navigationLimiter")!=AgentData)
+                                throw new InvalidOperationException("Invalid actor presentation");
+                            foreach(string field in new[]{"speed","rotationSpeed","acceleration","speedRotationSlowdown"})
+                                if(N.FieldShape(AgentData,field)!="System.Single")
+                                    throw new InvalidOperationException("Invalid actor presentation");
+                            names.AddRange(AnimationTypes);
+                            names.AddRange(new[]{HiddenRenderer,HoldTag,MoveLimit});
+                        }
                         names.AddRange(new[]{BuildingBase,NativeHealthBar.Reference,NativeHealthBar.Fill});
                         names.AddRange(SkillComponents);
                         battle.components=new NativeComponents(names);
@@ -307,6 +326,48 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        static float VisualValue(Actor actor,string type)
+        {
+            using(var copy=actor.Copy(type))return Read(copy.Value,"Value");
+        }
+
+        static void CapturePresentation(Actor actor,ref StateRecord state)
+        {
+            float? bar=actor.CaptureBar();
+            if(bar.HasValue){state.Flags|=1;state.BarFill=bar.Value;}
+            if(actor.Has(AnimKind) && actor.Has(AnimTime) && actor.Has(AnimLoop))
+            {
+                state.Flags|=2;
+                state.Animation=VisualValue(actor,AnimKind);
+                state.AnimationTime=VisualValue(actor,AnimTime);
+                state.AnimationLoop=VisualValue(actor,AnimLoop)!=0;
+            }
+            actor.CaptureFog(ref state);
+            if(actor.Has(Disabled))state.Flags|=8;
+            if(actor.Has(HiddenRenderer))state.Flags|=16;
+            if(actor.Has(AnimSpeed))
+            {
+                state.Flags|=32;
+                state.AttackAnimationSpeed=VisualValue(actor,AnimSpeed);
+            }
+            if(actor.Has(AnimEmission))
+            {
+                state.Flags|=64;
+                state.Emission=VisualValue(actor,AnimEmission);
+            }
+            state.Hold=actor.Has(HoldTag);
+            if(actor.Has(MoveLimit))
+            using(var limiter=actor.Copy(MoveLimit))
+            using(var data=Field(limiter.Value,"navigationLimiter",AgentData))
+            {
+                state.SpeedLimited=true;
+                state.LimitSpeed=Read(data.Value,"speed");
+                state.LimitRotation=Read(data.Value,"rotationSpeed");
+                state.LimitAcceleration=Read(data.Value,"acceleration");
+                state.LimitRotationSlowdown=Read(data.Value,"speedRotationSlowdown");
+            }
+        }
+
         internal StateRecord Capture(StateRecord state,ulong token)
         {
             bool unused;
@@ -331,9 +392,7 @@ namespace DnoCoop.Il2Cpp
                 state.RotationZ=Read(v.Value,"z");
                 state.RotationW=Read(v.Value,"w");
                 state.Health=Math.Max(0,Read(hp.Value,"currentHealth"));
-                actor.CaptureFog(ref state);
-                float? bar=actor.CaptureBar();
-                if(bar.HasValue)state.BarFill=bar.Value;
+                CapturePresentation(actor,ref state);
                 summoned=birth && actor.Has(Summoned);
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 return state;
@@ -385,7 +444,7 @@ namespace DnoCoop.Il2Cpp
                 N.PutValue(transform.Value,"Position",position.Value);
                 actor.SetTransform(transform.Value);
                 VerifyTransform(actor,state,scale);
-                bool changed=actor.DisplayBar(state.BarFill);
+                bool changed=(state.Flags & 1)!=0 && actor.DisplayBar(state.BarFill);
                 check();
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 world.DisplayUnit(state,token);

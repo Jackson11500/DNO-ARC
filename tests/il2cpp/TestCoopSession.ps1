@@ -146,6 +146,14 @@ if($Members){
             $wanted.Add("$math|Unity.Mathematics.float$size|field|$axis||System.Single".Replace('|',"`t"),0)
         }
     }
+    foreach($field in 'Type','Time','Loop','AttackSpeedModifier','Emission'){
+        $wanted.Add("DNO.Main|Components.MmAnimationProperty$field|field|Value||System.Single".Replace('|',"`t"),0)
+    }
+    $agent='Components.Structs.NavigationAgentBaseData'
+    $wanted.Add("DNO.Main|Components.RawComponents.ArmyMoveLimiter|field|navigationLimiter||$agent".Replace('|',"`t"),0)
+    foreach($field in 'speed','rotationSpeed','acceleration','speedRotationSlowdown'){
+        $wanted.Add("DNO.Main|$agent|field|$field||System.Single".Replace('|',"`t"),0)
+    }
     $combatCount=$wanted.Count
     foreach($line in @(
         'Unity.Entities|Unity.Entities.EntityManager|method|get_Debug|0|Unity.Entities.EntityManager/EntityManagerDebug',

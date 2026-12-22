@@ -5,6 +5,132 @@ using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
+    // The loading screen can enqueue the human game scene and HUD.
+    // Service only a request seen before its asynchronous operation. The
+    // progress wrapper itself carries no destination. Never infer a target
+    // from it, and never run the entire initialization group to make progress.
+    internal sealed class NativeGameScenes
+    {
+        const string Raw="Components.RawComponents.",Load=Raw+"LoadSceneData",Unload=Raw+"UnloadSceneData";
+        const string Mode="UnityEngine.SceneManagement.LoadSceneMode",Scene="UnityEngine.SceneManagement.Scene";
+        const string Scenes="UnityEngine.SceneManagement.SceneManager",Manager="Unity.Entities.EntityManager";
+        const string Entity="Unity.Entities.Entity",Constants="Utility.Constants";
+        internal sealed class SceneFailure : InvalidOperationException
+        {
+            internal readonly string Reason;
+            internal SceneFailure(string reason):base("Guest scene "+reason){Reason=reason;}
+        }
+
+        N.SingletonReader counts;
+        int target,done,step;
+        bool removing,progress,single;
+        ulong token;
+
+        static void Require(bool ok,string reason)
+        {
+            if(!ok)throw new SceneFailure(reason);
+        }
+
+        static unsafe bool Loaded(int index,bool active)
+        {
+            using(var box=new N.Ref(N.ExactObject(N.Static(Scenes,"GetSceneByBuildIndex",(P)(&index)),N.Class(Scene))))
+            {
+                if(!N.Bool(N.ValueCall(box.Value,"IsValid")) || !N.Bool(N.ValueCall(box.Value,"get_isLoaded")))return false;
+                if(!active)return true;
+                using(var current=new N.Ref(N.ExactObject(N.Static(Scenes,"GetActiveScene"),N.Class(Scene))))
+                    return N.Bool(N.ValueCall(box.Value,"Equals",current.Value));
+            }
+        }
+
+        void Request(P manager,bool unload,Action<string> report)
+        {
+            string kind=unload?Unload:Load;
+            P query=counts.Open(manager,kind);
+            N.Ref pin=null;
+            try
+            {
+                pin=new N.Ref(query);
+                Require(N.Int(N.ValueCall(query,"CalculateEntityCount"))==1,"changed");
+                using(var entity=new N.Ref(N.ExactObject(N.ValueCall(query,"GetSingletonEntity"),N.Class(Entity))))
+                using(var types=new NativeComponents(new[]{kind}))
+                using(var debug=new N.Ref(N.ExactObject(N.ValueCall(manager,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
+                {
+                    P e=entity.Value;
+                    ulong key=N.ReadUInt64(N.Field(e,"m_RawData"));
+                    Require(key!=0 && N.Bool(N.ValueCall(manager,"Exists",N.Unbox(e))) && types.Has(manager,e,kind),"entity");
+                    using(var data=types.Read(debug.Value,e,kind))
+                    {
+                        int game=N.Int(N.StaticField(Constants,"GameWorldSceneIndex"));
+                        int ui=N.Int(N.StaticField(Constants,"GameUISceneIndex"));
+                        int loader=N.Int(N.StaticField(Constants,"GameWorldLoaderSceneIndex"));
+                        int index=N.Int(N.Field(data.Value,"sceneIndex"));
+                        Require(game>0 && ui>0 && loader>0 && game!=ui && ui!=loader && loader!=game &&
+                            (unload?index==loader:index==game || index==ui),"index");
+                        int next=unload?4:index==game?1:2;
+                        bool replace=false;
+                        if(!unload)
+                        {
+                            int mode=N.Int(N.Field(data.Value,"sceneLoadMode"));
+                            replace=mode==N.Int(N.StaticField(Mode,"Single"));
+                            Require(replace?index==game:mode==N.Int(N.StaticField(Mode,"Additive")),"mode");
+                        }
+                        if(next!=1)Require(Loaded(game,false),"world");
+                        if(target==0)
+                        {
+                            Require((done&next)==0 && Loaded(index,false)==unload,"duplicate");
+                            target=index;step=next;token=key;removing=unload;single=replace;
+                            report(next==1?"scene-world":next==2?"scene-ui":"scene-leave-loader");
+                        }
+                        else Require(!progress && token==key && step==next && target==index && single==replace,"replaced");
+                    }
+                }
+            }
+            finally
+            {
+                try {N.ValueCall(query,"Dispose");}
+                finally {if(pin!=null)pin.Dispose();}
+            }
+        }
+
+        internal bool Pending(NativeWorldBinding binding,Action<string> report)
+        {
+            Require(binding.Matches(),"binding");
+            if(counts==null)
+            {
+                N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,Entity);
+                counts=new N.SingletonReader();
+            }
+            P world=binding.Root.Value;
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                Require(N.ValueCall(m,"get_World")==world,"manager");
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                int load=counts.Count(m,Load),unload=counts.Count(m,Unload);
+                int loading=counts.Count(m,Raw+"LoadSceneInProgress"),unloading=counts.Count(m,Raw+"UnloadSceneInProgress");
+                Require(load>=0 && unload>=0 && loading>=0 && unloading>=0 &&
+                    (long)load+unload+loading+unloading<=1,"concurrent");
+                if(load+unload!=0)Request(m,unload!=0,report);
+                else if(loading+unloading!=0)
+                {
+                    Require(target!=0 && removing==(unloading!=0),"unowned");
+                    progress=true;
+                }
+                else if(target!=0)
+                {
+                    Require(Loaded(target,single)!=removing,"activation");
+                    done|=step;
+                    target=0;
+                    progress=false;
+                    report("scene-transition-ready");
+                }
+                Require(binding.Matches() && N.ValueCall(m,"get_World")==world &&
+                    N.Int(N.ValueCall(m,"get_Version"))==version,"drift");
+                return target!=0;
+            }
+        }
+    }
+
     // Only the existing loader can advance in a replica's initialization
     // window. Calling Update must pass through the independent managed
     // interceptor. Never grant a group, a nested call or a later frame.
@@ -25,7 +151,9 @@ namespace DnoCoop.Il2Cpp
         readonly Func<RootBoundary,bool> allowed;
         readonly Action<string> report;
         N.Ref loader,scene;
-        bool sceneDone,sceneDispatched;
+        bool sceneDone,sceneDispatched,worldFinished;
+        ulong sceneHandle;
+        readonly NativeGameScenes scenes=new NativeGameScenes();
         ReplicaLifecycle callbacks;
         P origin,target;
         ulong handle;
@@ -154,7 +282,8 @@ namespace DnoCoop.Il2Cpp
         internal bool Awaiting(ReplicaSystem system)
         {
             return owner==Thread.CurrentThread.ManagedThreadId && stepped && !closed && !failed &&
-                !finished && loader!=null && handle!=0 && handle==system.Handle &&
+                !finished && loader!=null && system.Handle!=0 &&
+                (system.FullName==Type && handle==system.Handle || system.FullName==SceneType && sceneHandle==system.Handle) &&
                 system.World==binding.Generation && binding.Matches();
         }
 
@@ -186,10 +315,17 @@ namespace DnoCoop.Il2Cpp
                 CheckScene();
                 Require(sceneDispatched,"scene-skipped");
                 sceneDone=true;
-                scene.Dispose();scene=null;
                 report("scene-ready");
                 return false;
             }
+            CheckScene();
+            AdvanceScene(world);
+            sceneDispatched=true;
+            return true;
+        }
+
+        void AdvanceScene(P world)
+        {
             CheckScene();
             P system=N.Call(world,"GetExistingSystemManaged",N.TypeOf(SceneType));
             Require(system!=P.Zero && N.ExactObject(system,N.Class(SceneType))==system &&
@@ -201,11 +337,15 @@ namespace DnoCoop.Il2Cpp
                 report("scene-enter");
             }
             Require(scene.Value==system,"scene-replaced");
+            using(var id=new N.Ref(N.Call(system,"get_SystemHandle")))
+            {
+                ulong current=N.ReadUInt64(N.ValueCall(id.Value,"ToUlong"));
+                Require(current!=0 && (sceneHandle==0 || sceneHandle==current),"scene-handle");
+                sceneHandle=current;
+            }
             CheckScene();
             Dispatch(system,null);
             CheckScene();
-            sceneDispatched=true;
-            return true;
         }
 
         void Dispatch(P system,ReplicaLifecycle lifecycle)
@@ -227,6 +367,12 @@ namespace DnoCoop.Il2Cpp
             {
                 if(!sceneDone && ProcessScene())return;
                 Check(RootBoundary.Initialization);
+                if(stepped && scenes.Pending(binding,report))
+                {
+                    AdvanceScene(binding.Root.Value);
+                    return;
+                }
+                if(worldFinished){Finish(lifecycle);return;}
                 Require(N.Bool(N.Call(loader.Value,"get_Enabled")),"disabled");
                 if(!stepped)
                 {
@@ -241,7 +387,9 @@ namespace DnoCoop.Il2Cpp
                 Check(RootBoundary.Initialization);
                 Dispatch(loader.Value,lifecycle);
                 Check(RootBoundary.Initialization);
+                if(worldFinished && !scenes.Pending(binding,report))Finish(lifecycle);
             }
+            catch(NativeGameScenes.SceneFailure error){Fail("game-scene-"+error.Reason);throw;}
             catch {Fail(sceneDone?"update":"scene");throw;}
         }
 
@@ -249,7 +397,7 @@ namespace DnoCoop.Il2Cpp
         {
             try
             {
-                Require(calling && admitted && callbacks!=null && sender==target && !finished,"callback-"+name);
+                Require(calling && admitted && callbacks!=null && sender==target && !worldFinished,"callback-"+name);
                 Check(RootBoundary.Initialization);
                 bool readsSave=name=="pickables" || name=="mapping";
                 if(readsSave)Require(NativeLoad.ReadingSubmission(origin,binding.RawSequence,sender),name+"-payload");
@@ -335,10 +483,21 @@ namespace DnoCoop.Il2Cpp
         {
             Event(sender,"finished",()=>{
                 CheckSettings();
-                callbacks.AfterWorldLoadingFinished(binding.Generation,StartGame);
-                finished=true;
-                report("loader-held");
+                worldFinished=true;
             });
+        }
+
+        // The game's completion callback can itself queue the final UI scene.
+        // Give the party a deferred start only after that request has drained.
+        void Finish(ReplicaLifecycle lifecycle)
+        {
+            Check(RootBoundary.Initialization);
+            CheckSettings();
+            Check(RootBoundary.Initialization);
+            lifecycle.AfterWorldLoadingFinished(binding.Generation,StartGame);
+            finished=true;
+            scene.Dispose();scene=null;
+            report("loader-held");
         }
 
         public void Dispose()

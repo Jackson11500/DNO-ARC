@@ -17,6 +17,8 @@ namespace DnoCoop.Il2Cpp
         {
             internal int Count(P manager,string marker)
             {
+                if(marker.StartsWith("Components.RawComponents.",StringComparison.Ordinal) &&
+                    marker.Contains("Scene"))return Active.SceneCount(marker);
                 if(marker=="Components.SingletonComponents.BeginGameWorldUnloadingSingleton")
                 {
                     if(manager==(P)2 && !Active.Host && Active.CurrentBoundary==RootBoundary.Initialization &&
@@ -34,6 +36,12 @@ namespace DnoCoop.Il2Cpp
 
             internal P Open(P manager,string component)
             {
+                if(component=="Components.RawComponents.LoadSceneData" || component=="Components.RawComponents.UnloadSceneData")
+                {
+                    if(Active.SceneCount(component)!=1 || Active.SceneQuery)throw new Exception("unexpected scene query");
+                    Active.SceneQuery=true;
+                    return (P)168;
+                }
                 if(component==PrefabRegistry)
                 {
                     if(manager!=(P)2 || Active.RegistryOpen || Active.CurrentBoundary!=RootBoundary.Simulation ||

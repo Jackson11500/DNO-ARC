@@ -166,6 +166,10 @@ if($Members){
         'DNO.Main|Systems.GameWorldLoaderSystem|method|PrepareSystems|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|WorldLoadingFinished|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|RunGame|0|System.Void',
+        'DNO.Main|Utility.Constants|field|GameWorldSceneIndex||System.Int32',
+        'DNO.Main|Utility.Constants|field|GameUISceneIndex||System.Int32',
+        'DNO.Main|Components.RawComponents.UnloadSceneData|field|sceneIndex||System.Int32',
+        'UnityEngine.CoreModule|UnityEngine.SceneManagement.LoadSceneMode|field|Additive||UnityEngine.SceneManagement.LoadSceneMode',
         'DNO.Main|Systems.GameWorldLoaderSystem|field|_worldLoadState||Utility.EnumsStorage.WorldLoadState',
         'DNO.Main|Systems.GameWorldLoaderSystem|field|_currentSettings||Components.SingletonComponents.CurrentSettingsSingletonManagedWrapper',
         'DNO.Main|Components.SingletonComponents.CurrentSettingsSingletonManagedWrapper|field|activePerks||System.Int32[]',
@@ -490,7 +494,9 @@ if($ProcessPair) {
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
         $expected=@('registered','attached',$middle)
-        if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped','loader-held','run-game-held','loader-started',
+        if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
+            'scene-world','scene-transition-ready','scene-leave-loader','scene-transition-ready','run-game-held',
+            'scene-ui','scene-transition-ready','loader-held','loader-started',
             'managed-display','managed-blocked','unmanaged-blocked')}
         $expected+='stopping'
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}

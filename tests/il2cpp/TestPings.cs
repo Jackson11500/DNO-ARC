@@ -15,6 +15,10 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P StaticField(string type,string member)
         {
+            if(type=="Utility.Constants" && member=="GameWorldSceneIndex")return (P)2;
+            if(type=="Utility.Constants" && member=="GameUISceneIndex")return (P)3;
+            if(type=="Utility.Constants" && member=="GameWorldLoaderSceneIndex")return (P)4;
+            if(type=="UnityEngine.SceneManagement.LoadSceneMode")return (P)(member=="Single"?0:1);
             if(type=="Utility.EnumsStorage.WorldLoadState" && member=="ReadyToRun")return (P)27;
             if(type==SpeedType)return (P)(951+Array.IndexOf(SpeedValues,member));
             if(type=="Systems.GameStateSystems.GameState" && member=="ResourceState")return ReadHud();

@@ -60,11 +60,15 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 场景请求完成只解除请求实体的临时引用。原世界、LoadDataManagedWrapper 和经本机受限解码的 SaveContainer 各自保留强引用，确认卸载后才释放。BeforeLoadPickableResources 与 AfterLoadNavigations 两个窗口在动作前后核对当前世界、本次加载器、_loadData 和 LoadedData 的对象身份。偏移时检查 loader-failed-pickables-payload、loader-failed-mapping-payload 或后缀 changed。仍需实测加载器是否在这两个阶段都持有原始包装和容器。
 
-客机交接前按运行库签名核对 LoadPickableResources、LoadNavigations、PrepareSystems、WorldLoadingFinished 和 RunGame。NativeLoader.Expect 仅保留已核实地图的版本、地图、难度、实际种子和格数。前两个挂接点不再由外部传入任意动作。游戏适配器在第一个原版调用前传加载器本身，在第二个调用返回时同步传加载器和装箱的 NativeParallelHashMap<Int32,Entity>。按交接前保留的信息复读本机容器，地图编号与难度、实际生成种子、格数漂移分别记录 loader-failed-world-selection、world-seed、world-grid。复制实体引用的动作由本局 NativeWorldDriver 在受保护的窗口内完成。
+客机交接前按运行库签名核对 LoadPickableResources、LoadNavigations、PrepareSystems、WorldLoadingFinished 和 RunGame。NativeLoader.Expect 保留已核实地图的版本、地图、难度、实际种子、格数、加成与增长规则。前两个挂接点不再由外部传入任意动作。游戏适配器在第一个原版调用前传加载器本身，在第二个调用返回时同步传加载器和装箱的 NativeParallelHashMap<Int32,Entity>。按交接前保留的信息复读本机容器，地图编号与难度、实际生成种子、格数漂移分别记录 loader-failed-world-selection、world-seed、world-grid。复制实体引用的动作由本局 NativeWorldDriver 在受保护的窗口内完成。
 
 NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 之后登记受控启动。原版 RunGame 的独立拦截必须在客机交接前安装，逐次调用 BeforeReplicaRunGame，返回 false 时跳过本地调用。早到的启动会被拦下并记录一次 run-game-held。只有全员确认后的受控模拟边界，才核实加载器、系统句柄和原版枚举 ReadyToRun，显式调用同一实例的 RunGame 一次。未见对应拦截、来源不符或重入时中止，不发送启动成功。之后仍须核对运行实体与冻结帧。
 
-PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时只为当前已启用、与强引用和完整 SystemHandle 一致的原版世界加载器保留启用位，不主动启用它，也不加入普通分发名单。进入载入完成回调后下一次隔离检查连它一起停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。
+PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时为当前已启用、与强引用和完整 SystemHandle 一致的原版世界和场景加载器保留启用位。不主动启用，也不加入普通分发名单。完成最后一次场景请求后下一次隔离检查将两者停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。
+
+客机没有常规初始化组。若世界加载过程中原版另发场景请求，NativeGameScenes 在初始化边界核对一个 LoadSceneData 或 UnloadSceneData。只接受原版战场、战场在场时附加的人类游戏界面或移除加载场景。LoadSceneInProgress 和 UnloadSceneInProgress 只有异步操作，没有目标编号。未先观察到请求、重复目标、指向其他场景或并发请求时停止。在这段时间只调度同一实例的 SceneLoadingSystem。请求消失后用 Unity 场景查询复核实际结果。即使 WorldLoadingFinished 已返回，也要等待这些步骤完成才能应用初始状态，等待期间不再调用原版世界加载器。日志包含 scene-world、scene-leave-loader、scene-ui 和各自的 scene-transition-ready。
+
+双进程用例模拟映射后载入战场，再卸载过渡场景，最后在载入结束回调之后载入界面。未要求所有地图都按这一顺序产生三次请求。尚未证实实机是否合并多个请求或在 RunGame 内才生成界面请求。-Scenario frames 中的 schedule-guest-inactive-ui 确认界面未激活时停在绑定和运行之前，记录 game-scene-inactive 并等待受保护的退出。
 
 -Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认场景实际转换及其他流式加载依赖、RunGame 相对 WorldLoadingFinished 和 ReadyToRun 的真实顺序、冻结时实体版本和系统启用状态。未观察到预期回调时不得放开模拟。
 

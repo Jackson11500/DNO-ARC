@@ -264,6 +264,13 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid skill receipt": reason="skill-receipt";break;
                     case "Invalid skill revision": reason="skill-revision";break;
                     case "Invalid session time": reason="map-time";break;
+                    case "Guest scene activation": reason="game-scene-inactive";break;
+                    case "Guest scene index": case "Guest scene mode": case "Guest scene world":
+                    case "Guest scene duplicate": reason="game-scene-target";break;
+                    case "Guest scene concurrent": case "Guest scene unowned": case "Guest scene replaced":
+                    case "Guest scene entity": case "Guest scene changed": reason="game-scene-request";break;
+                    case "Guest scene manager": case "Guest scene binding": case "Guest scene drift":
+                        reason="game-scene-owner";break;
                     case "Invalid replica loader window": reason="loader-window";break;
                     case "Native replica load: request detached": reason="loader-request-detached";break;
                     case "Native replica load: foreign load request": reason="loader-request-payload";break;

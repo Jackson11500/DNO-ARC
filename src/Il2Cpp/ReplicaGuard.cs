@@ -325,7 +325,8 @@ namespace DnoCoop.Il2Cpp
                     // Neither receives ordinary gameplay dispatch.
                     if(!restore && item.Original && item.Identity.Managed &&
                         item.Identity.Assembly=="DNO.Main" && loading!=null &&
-                        (item.Identity.FullName=="Systems.GameWorldLoaderSystem" && loading.AwaitingLoader(item.Identity) ||
+                        ((item.Identity.FullName=="Systems.GameWorldLoaderSystem" ||
+                            item.Identity.FullName=="Systems.SceneLoadingSystem") && loading.AwaitingLoader(item.Identity) ||
                         item.Identity.FullName=="Systems.GameWorldUnloaderSystem" && loading.RetainUnloader(item.Identity)))
                         continue;
                     ++blocked;

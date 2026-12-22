@@ -324,6 +324,12 @@ namespace DnoCoop.Il2Cpp
                 if(receiver==(P)81 && exists)return (P)key;
                 throw new Exception("wrong crew component");
             }
+            if(entity==(P)169 && method==receiver && Active.SceneQuery)
+            {
+                int key=Active.Stream==5?167:166;
+                if(component!=(P)(1000+key))throw new Exception("wrong scene request");
+                return receiver==(P)2?(P)6401:(P)key;
+            }
             if(entity==(P)997 && method==receiver)
             {
                 if(!Active.JobOpen || !Active.Host)throw new Exception("wrong world time");

@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id==143 || id==144 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -64,6 +64,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Unity.Entities.EntityCommandBuffer")return (IntPtr)146;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
+            if(type=="Components.RawComponents.LoadSceneData")return (IntPtr)166;
+            if(type=="Components.RawComponents.UnloadSceneData")return (IntPtr)167;
+            if(type=="UnityEngine.SceneManagement.Scene")return (IntPtr)171;
             if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
             if(type=="Systems.InputSystems.PlayerInputSystem")return (IntPtr)971;
             if(type=="Systems.ObjectSelectionSystem")return (IntPtr)973;
@@ -175,6 +178,8 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)11 && (int)value>=2100 && (int)value<2200 && Active.SelectedForJob!=null)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)169)return value;
+            if(type==(IntPtr)171 && (int)value>=172 && (int)value<=174)return value;
             if(type==(IntPtr)160 && value==(IntPtr)165)return value;
             if(type==(IntPtr)146 && (value==(IntPtr)995 || value==(IntPtr)996))return value;
             if(type==(IntPtr)11 && value==(IntPtr)997)return value;
@@ -198,6 +203,9 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Static(string type,string name,params IntPtr[] args)
         {
+            if(type=="UnityEngine.SceneManagement.SceneManager" && name=="GetSceneByBuildIndex")
+                return (IntPtr)(170+System.Runtime.InteropServices.Marshal.ReadInt32(args[0]));
+            if(type=="UnityEngine.SceneManagement.SceneManager" && name=="GetActiveScene")return (IntPtr)172;
             if(type=="System.Object" && name=="Equals" && args.Length==2 && args[0]==(IntPtr)140 && args[1]==(IntPtr)140)
                 return (IntPtr)(Active.Dirty && Active.SavedSpeed==Active.NextSpeed &&
                     Active.SavedLast==Active.NextLast && Active.ClockFault!="ignored"?1:0);
@@ -252,7 +260,9 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)958)
             {
                 if(name=="get_World")return Active.LoaderFault=="scene-foreign"?(IntPtr)99:Active.Pointer;
-                if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="scene-disabled"?0:1);
+                if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="scene-disabled" ||
+                    Active.Launch!=null && !Active.World.State[15]?0:1);
+                if(name=="get_SystemHandle")return (IntPtr)170;
                 if(name=="Update"){Active.UpdateScene(value);return IntPtr.Zero;}
                 throw new Exception("unknown scene call");
             }
@@ -301,6 +311,21 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)170 && name=="ToUlong")return (IntPtr)15;
+            if(value==(IntPtr)168 && Active.SceneQuery)
+            {
+                if(name=="GetSingletonEntity")return (IntPtr)169;
+                if(name=="CalculateEntityCount")return (IntPtr)1;
+                if(name=="Dispose"){Active.SceneQuery=false;return IntPtr.Zero;}
+            }
+            if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)169)return (IntPtr)1;
+            if((int)value>=172 && (int)value<=174)
+            {
+                if(name=="Equals")return (IntPtr)(args[0]==value?1:0);
+                if(name=="IsValid")return (IntPtr)1;
+                if(name=="get_isLoaded")return (IntPtr)((value==(IntPtr)172?Active.GameScene:
+                    value==(IntPtr)173?Active.HudScene:!Active.LeftLoader)?1:0);
+            }
             if((int)value>=974 && (int)value<=976 && name=="ToUlong")return value;
             if(value==(IntPtr)987 || value==(IntPtr)983)return PrefabCall(value,name,args);
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)981 || args[0]==(IntPtr)982))
@@ -444,6 +469,10 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.CrewFault=="kind"?22:21);
             }
             if(v>=2100 && v<2200 && name=="m_RawData")return (IntPtr)(long)Active.SelectionBoxes[v-2100];
+            if(v==169 && name=="m_RawData")return (IntPtr)(100+Active.Stream);
+            if((v==166 || v==167) && name=="sceneIndex")
+                return (IntPtr)(Active.LoaderFault=="transition-foreign"?6:Active.Stream==1?2:Active.Stream==3?3:4);
+            if(v==166 && name=="sceneLoadMode")return (IntPtr)(Active.LoaderFault=="transition-mode"?7:1);
             if(v==997 && name=="m_RawData")return value;
             if(v==144 && name=="Time")return (IntPtr)145;
             if(v==145 && name=="DeltaTime")
@@ -2899,6 +2928,7 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-prepare-fault");
             Run(2,"schedule-guest-submitted-fault");
             Run(2,"schedule-guest-inactive-scene");
+            Run(2,"schedule-guest-inactive-ui");
             Run(2,"schedule-guest-duplicate-unload");
             Run(2,"claim-guest-table");
             Run(2,"schedule-host-drain");

@@ -276,7 +276,7 @@ static partial class TestCoopSession
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
-            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","run-settings","run-perks","run-growth","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
+            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","transition-foreign","transition-mode","transition-overlap","transition-unowned","run-settings","run-perks","run-growth","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -429,7 +429,9 @@ static partial class TestCoopSession
         host.Released=true;
         bool submitted=fault!="schedule-guest-prepare-fault";
         bool inactive=fault=="schedule-guest-inactive-scene";
-        guest.LoaderFault=inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
+        bool ui=fault=="schedule-guest-inactive-ui";
+        guest.Released=ui;
+        guest.LoaderFault=ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
         {
@@ -448,8 +450,13 @@ static partial class TestCoopSession
             });
             Check(guest.Validated>0 && guest.Replica.Sequence==guest.Generation &&
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
-                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive?2:0),
+                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui?2:0),
                 "guest failure at native submission boundary "+submitted);
+            if(ui)
+                Check(guest.ExtraSceneUpdates==6 && guest.NativeMaps==1 && !guest.SceneQuery &&
+                    guest.GameScene && !guest.HudScene && guest.World.Baselines==0 && guest.StartAttempts==0 &&
+                    !target.Running && File.ReadAllText(target.TracePath).Contains("game-scene-inactive"),
+                    "incomplete UI scene stops after mapping before baseline or activation");
             if(inactive)
                 Check(guest.LoaderUpdates==0 && guest.NativeMaps==0 && !target.Running &&
                     File.ReadAllText(target.TracePath).Contains("loader-scene-inactive"),
@@ -493,7 +500,7 @@ static partial class TestCoopSession
         var d=drivers[host?0:1];
         var room=rooms[host?0:1];
         if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
-            fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene")
+            fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui")
         {
             GuestTransferFailure(fault,drivers,rooms,dir,identity);
             return;
@@ -672,11 +679,24 @@ static partial class TestCoopSession
         }
         internal string LoaderFault;
         internal NativeLoader TestLoader;
-        internal int LoaderUpdates,SceneUpdates;
+        internal int LoaderUpdates,SceneUpdates,Stream,ExtraSceneUpdates;
+        internal bool SceneQuery,GameScene,HudScene,LeftLoader;
+        internal int SceneCount(string name)
+        {
+            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneQuery)
+                throw new Exception("scene counts outside guest load");
+            if(name.EndsWith(".LoadSceneData"))return Stream==1 || Stream==3?(LoaderFault=="transition-overlap"?2:1):0;
+            if(name.EndsWith(".UnloadSceneData"))return Stream==5?1:0;
+            if(name.EndsWith(".LoadSceneInProgress"))return Stream==2 || Stream==4?1:0;
+            if(name.EndsWith(".UnloadSceneInProgress"))return Stream==6?1:0;
+            throw new Exception("unknown scene operation");
+        }
         internal void UpdateScene(IntPtr system)
         {
             if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 ||
-                SceneUpdates>=2 || LoaderUpdates>0)throw new Exception("unfenced or repeated scene update");
+                SceneQuery || (Stream==0?SceneUpdates>=2 || LoaderUpdates>0:
+                    SceneUpdates!=2 || LoaderUpdates==0 || World.Starts!=0 || World.Baselines!=0 || !World.State[15]))
+                throw new Exception("unfenced or repeated scene update");
             var window=Launch==null?TestLoader:Launch.Loader;
             Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Managed;
             if(LoaderFault=="scene-no-hook")return;
@@ -685,11 +705,21 @@ static partial class TestCoopSession
             if(!filter(Pointer,system))return;
             if(LoaderFault=="scene-event")window.AfterPrepareSystems(system);
             if(LoaderFault=="scene-nested" && filter(Pointer,system))throw new Exception("nested scene update");
+            if(Stream!=0)
+            {
+                ++ExtraSceneUpdates;
+                if(Stream%2==1){++Stream;return;}
+                if(Stream==2)GameScene=true;
+                if(Stream==4)HudScene=LoaderFault!="inactive-ui";
+                if(Stream==6)LeftLoader=true;
+                Stream=0;
+                return;
+            }
             ++SceneUpdates;
         }
         internal void UpdateLoader(IntPtr loader)
         {
-            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneUpdates!=2)
+            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneUpdates!=2 || Stream!=0)
                 throw new Exception("unfenced loader");
             var window=Launch==null?TestLoader:Launch.Loader;
             Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Managed;
@@ -716,16 +746,25 @@ static partial class TestCoopSession
                     if(Dispatch(callbacks.Pickables)(Generation,Pointer,loader)!=1)throw new Exception("no pickables");
                     MapLoaded(loader,(IntPtr)700);
                     if(Dispatch(callbacks.Prepared)(Generation,Pointer,loader)!=1)throw new Exception("not prepared");
-                    if(!World.State[9] || World.State[10] || World.State[2] || World.State[8] ||
+                    Stream=1;
+                    if(!World.State[9] || World.State[10] || !World.State[15] || World.State[2] || World.State[8] ||
                         World.Systems.Any(Replica.AllowUpdate))
                         throw new Exception("unavailable or unfenced loader continuation");
                     return;
                 }
             }
-            if(Launch!=null && (LoaderUpdates!=2 || !World.State[9] || World.State[10]))
+            if(Launch!=null && LoaderUpdates==2)
+            {
+                if(!GameScene || !World.State[15])throw new Exception("world scene incomplete");
+                Stream=5;
+                return;
+            }
+            if(Launch!=null && (LoaderUpdates!=3 || !LeftLoader || !World.State[9] || World.State[10]))
                 throw new Exception("lost active loader before WorldLoadingFinished");
             if(Launch==null)window.AfterWorldLoadingFinished(loader);
             else if(Dispatch(callbacks.Finished)(Generation,Pointer,loader)!=1)throw new Exception("not finished");
+            if(Launch!=null)Stream=3;
+            else if(LoaderFault.StartsWith("transition-",StringComparison.Ordinal))Stream=LoaderFault=="transition-unowned"?2:1;
             if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
         }
         internal int StartAttempts;
@@ -737,6 +776,8 @@ static partial class TestCoopSession
         {
             if(Host || CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0 ||
                 LocalSteps!=0 || ++StartAttempts!=1)throw new Exception("premature or repeated world start");
+            if(Launch!=null && (!GameScene || !HudScene || !LeftLoader || Stream!=0 || ExtraSceneUpdates!=6 ||
+                World.State[15]))throw new Exception("game started before world and UI scenes");
             if(LoaderFault=="run-missing")return;
             if(!AdmitRunGame(LoaderFault=="run-origin"?IntPtr.Zero:Pointer,loader))return;
             if(LoaderFault=="run-nested")
@@ -797,6 +838,7 @@ static partial class TestCoopSession
                 World.Add(10,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
                 World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
                 World.Add(14,true,"DNO.Main","Systems.GameWorldUnloaderSystem",true);
+                World.Add(15,true,"DNO.Main","Systems.SceneLoadingSystem",true);
                 World.Add(13,true,"DNO.Main","Systems.ObjectSelectionSystem",true);
                 World.Add(11,true,"DNO.Main","Systems.InputSystems.PlayerInputSystem",true);
                 World.Add(12,true,"DNO.Main","Systems.GameStateSystems.UIInputHandler",true);
@@ -822,7 +864,7 @@ static partial class TestCoopSession
                 throw new Exception("update outside guest presentation");
             if(!Host && (RootDispatch.Active.Simulations!=0 || RootDispatch.Active.Initializations!=0))
                 throw new Exception("guest entered original gameplay root");
-            if(!Host && Launch.Session.Running && (World.State[9] || World.State[10] || LoaderUpdates!=2 ||
+            if(!Host && Launch.Session.Running && (World.State[9] || World.State[10] || World.State[15] || LoaderUpdates!=3 ||
                 World.State[2] || World.State[4] || World.State[8] ||
                 World.State[5] || World.UnmanagedWrites!=2 || !World.State[14] ||
                 Replica.AllowUpdate(World.Systems.Single(s=>s.Handle==14))))throw new Exception("unprotected guest systems");

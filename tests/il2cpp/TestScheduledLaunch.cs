@@ -423,7 +423,8 @@ static partial class TestCoopSession
         host.Tick=host.LocalSteps=0;
         host.Released=true;
         bool submitted=fault!="schedule-guest-prepare-fault";
-        guest.LoaderFault=submitted?"submitted-fault":"prepare-fault";
+        bool inactive=fault=="schedule-guest-inactive-scene";
+        guest.LoaderFault=inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
         {
@@ -442,8 +443,12 @@ static partial class TestCoopSession
             });
             Check(guest.Validated>0 && guest.Replica.Sequence==guest.Generation &&
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
-                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==0,
+                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive?2:0),
                 "guest failure at native submission boundary "+submitted);
+            if(inactive)
+                Check(guest.LoaderUpdates==0 && guest.NativeMaps==0 && !target.Running &&
+                    File.ReadAllText(target.TracePath).Contains("loader-scene-inactive"),
+                    "wrong active scene stops before mapping and records a bounded diagnostic");
             guest.MenuBusy=true;
             Check(launch.Poll(2,true),"hold guest during failed transfer");
             loop.Frame();
@@ -483,7 +488,7 @@ static partial class TestCoopSession
         var d=drivers[host?0:1];
         var room=rooms[host?0:1];
         if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
-            fault=="schedule-guest-duplicate-unload")
+            fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene")
         {
             GuestTransferFailure(fault,drivers,rooms,dir,identity);
             return;

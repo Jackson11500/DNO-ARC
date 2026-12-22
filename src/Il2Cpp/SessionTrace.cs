@@ -265,6 +265,21 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid skill revision": reason="skill-revision";break;
                     case "Invalid session time": reason="map-time";break;
                     case "Invalid replica loader window": reason="loader-window";break;
+                    case "Native replica load: request detached": reason="loader-request-detached";break;
+                    case "Native replica load: foreign load request": reason="loader-request-payload";break;
+                    case "Native replica load: foreign scene request": reason="loader-request-scene";break;
+                    case "Native replica load: request changed during readback": reason="loader-request-drift";break;
+                    case "Native replica load: game loader scene not active": reason="loader-scene-inactive";break;
+                    case "Native replica load: scene changed on activation":
+                    case "Native replica load: changed scene owner": reason="loader-scene-owner";break;
+                    case "Selected must be an enableable tag":
+                    case "Missing Selected tag": reason="unit-selection-contract";break;
+                    case "Host command selection changed":
+                    case "Native queue selection mismatch":
+                    case "Native queue selection changed": reason="unit-selection-drift";break;
+                    case "Host selection restore failed": reason="unit-selection-restore";break;
+                    case "Native queue scope changed": reason="unit-job-scope";break;
+                    case "Native queue result mismatch": reason="unit-job-result";break;
                     case "Native clock binding changed": reason="native-clock-binding";break;
                     case "Skill clock drift": reason="skill-clock";break;
                     case "Auto heal readback mismatch": reason="skill-readback";break;

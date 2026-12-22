@@ -52,7 +52,7 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 ## 客机世界载入
 
-客机原版入口成功提交 LoadData 和 LoadSceneData 后，NativeLoad 持有本局两个实体值。在受控初始化边界核对世界、序号、原始实体、请求数量和场景状态。NativeLoader 先单独调用 Systems.SceneLoadingSystem.Update，每个初始化边界最多一次。出现 scene-enter 后，等待 LoadSceneData 和 LoadSceneInProgress 全部消失。看到 scene-ready 才能释放两个请求的临时引用，载入数据本体继续保持。请求被替换、丢失、重复、与卸载冲突，或者该系统未经过精确分发拦截都会中止。当前假设加载期间原 LoadData 持续存在，异步进度与请求互斥，尚待实机确认。
+客机原版入口成功提交 LoadData 和 LoadSceneData 后，NativeLoad 持有本局两个实体值。在受控初始化边界核对世界、序号、原始实体、请求数量和场景状态。NativeLoader 先单独调用 Systems.SceneLoadingSystem.Update，每个初始化边界最多一次。提交后与后续每次场景调度前都用原版 EntityManager.Debug.GetComponentBoxed 在原实体上读回 LoadData 的包装对象、LoadSceneData 的场景索引与 Single 加载模式。出现 scene-enter 后，等待 LoadSceneData 和 LoadSceneInProgress 全部消失。随后使用 GameWorldLoaderSceneIndex 查找原版场景，用 Unity 的 Scene.Equals 核实当前活动场景与目标场景相同，两个值都必须有效且已加载，才释放两个请求的临时引用并记录 scene-ready。载入数据本体继续保持。请求被替换、丢失、重复、与卸载冲突，或者该系统未经过精确分发拦截都会中止。当前假设加载期间原 LoadData 持续存在，异步进度与请求互斥，原版场景完成时加载场景仍处于活动状态，尚待实机确认。检查 loader-request-payload、loader-request-scene、loader-request-detached、loader-request-drift、loader-scene-inactive 和 loader-scene-owner 定位错误，不记录对象地址、场景路径或地图内容。
 
 场景请求完成只解除请求实体的临时引用。原世界、LoadDataManagedWrapper 和经本机受限解码的 SaveContainer 各自保留强引用，确认卸载后才释放。BeforeLoadPickableResources 与 AfterLoadNavigations 两个窗口在动作前后核对当前世界、本次加载器、_loadData 和 LoadedData 的对象身份。偏移时检查 loader-failed-pickables-payload、loader-failed-mapping-payload 或后缀 changed。仍需实测加载器是否在这两个阶段都持有原始包装和容器。
 

@@ -62,6 +62,7 @@ namespace DnoCoop.Il2Cpp
             if (typeof(T) == typeof(LoadData))
             {
                 if (((LoadData)(object)data).Value.Save != Native.Save) throw new Exception("Wrong payload");
+                Native.Payload=(LoadData)(object)data;
                 Native.Events += "d";
                 Native.Boundary("payload");
                 if (Native.Fault == "first setter") throw new InvalidDataException("missing AOT");
@@ -71,6 +72,7 @@ namespace DnoCoop.Il2Cpp
                 var scene = (LoadSceneData)(object)data;
                 if (scene.Index != 17 || scene.Mode != 6 || Native.Events != "d")
                     throw new Exception("Scene published before payload or with a hardcoded index");
+                Native.Scene=scene;
                 Native.Events += "s";
                 Native.Boundary("scene");
                 if (Native.Fault == "scene setter") throw new InvalidDataException("missing AOT");
@@ -97,6 +99,26 @@ namespace DnoCoop.Il2Cpp
         internal static bool Fenced, Loading;
         internal static string Fault, Events;
         internal static Wrapper Wrapper;
+        internal static LoadData Payload;
+        internal static LoadSceneData Scene;
+        static int readVersion;
+        internal static P ReadOnlyComponent(string type){return TypeOf(type);}
+        internal static P ComponentCall(P method,P receiver,P entity,P component)
+        {
+            Type type=((Entity)Get(entity)).Type;
+            if(!Fenced || !Entities.Contains(type) || type!=(Type)Get(component) || ManagerWorld!=World)
+                throw new Exception("foreign request readback");
+            if(Text(method)=="HasComponent" && receiver==Manager)
+                return Box(Fault!="detached request");
+            if(Text(method)!="GetComponentBoxed" || Text(receiver)!="debug")throw new Exception("wrong reader");
+            if(Fault=="request revision")++readVersion;
+            if(type==typeof(LoadData))
+                return Box(Fault=="different wrapper"?new LoadData{Value=new Wrapper{Save=Save}}:Payload);
+            var value=Scene;
+            if(Fault=="different index")++value.Index;
+            if(Fault=="different mode")++value.Mode;
+            return Box(value);
+        }
         internal static readonly HashSet<Type> Entities = new HashSet<Type>();
         static P Box(object value)
         {
@@ -280,6 +302,12 @@ namespace DnoCoop.Il2Cpp
             {
                 case "CurrentThreadIsMainThread": return Box(Fault != "thread");
                 case "get_Instance": return Menu;
+                case "GetSceneByBuildIndex":
+                    if(type!="UnityEngine.SceneManagement.SceneManager" || args.Length!=1 || *(int*)args[0]!=17 ||
+                        Entities.Contains(typeof(LoadSceneData)) || Fault=="Components.RawComponents.LoadSceneInProgress")
+                        throw new Exception("invalid loader scene lookup");
+                    return Box(Fault=="invalid scene"?0:317);
+                case "GetActiveScene": return Box(Fault=="wrong scene"?118:317);
                 case "get_DefaultGameObjectInjectionWorld": return Fault == "world" ? P.Zero : DefaultWorld;
                 case "CreateInstance": ++Mutations; Wrapper = new Wrapper(); return Box(Wrapper);
                 case "Destroy":
@@ -305,6 +333,8 @@ namespace DnoCoop.Il2Cpp
         {
             switch (name)
             {
+                case "sceneIndex": return Box(((LoadSceneData)Get(obj)).Index);
+                case "sceneLoadMode": return Box(((LoadSceneData)Get(obj)).Mode);
                 case "inGame": return Box(Fault == "game");
                 case "inMapEditor": return Box(Fault == "editor");
                 case "defaultSettings": case "\u0441ommonConfiguration": case "mapGenerator": case "data": return Box(name);
@@ -353,6 +383,11 @@ namespace DnoCoop.Il2Cpp
         {
             switch (name)
             {
+                case "IsValid": return Box(Int(obj)!=0);
+                case "get_isLoaded": return Box(Int(obj)!=0 && Fault!="scene not loaded");
+                case "Equals": return Box(Int(obj)==Int(args[0]));
+                case "get_Version": return Box(readVersion);
+                case "get_Debug": return Box("debug");
                 case "get_World": return obj == OtherManager ? Replacement : ManagerWorld;
                 case "CompleteAllJobs": Fenced = true; Boundary("jobs"); return P.Zero;
                 case "set_Value": objects[(int)obj] = new ObjectRef { Value = Wrapper }; return P.Zero;
@@ -569,6 +604,9 @@ namespace DnoCoop.Il2Cpp
             Reject("lost isolation after scene", -1, "dsSD", "ds");
             Reject("first setter", -1, "dD");
             Reject("scene setter", -1, "dsSD");
+            foreach(var fault in new[]{"detached request","different wrapper","request revision"})
+                Reject(fault,-1,"dD");
+            foreach(var fault in new[]{"different mode","different index"})Reject(fault,-1,"dsSD");
             foreach (var cause in new[] { "replacement", "sequence", "manager", "menu manager" })
                 Drift("jobs", cause, "", 0);
             Drift("create payload", "replacement", "", 1);
@@ -594,6 +632,16 @@ namespace DnoCoop.Il2Cpp
             Native.Loading=false;
             Check(NativeLoad.ScenePending(Native.World,Native.Sequence,false),
                 "submitted scene and payload still belong to the original world");
+            foreach(var fault in new[]{"different index","different mode","different wrapper","detached request","request revision"})
+            {
+                Native.Fault=fault;
+                bool blocked=false;
+                try {NativeLoad.ScenePending(Native.World,Native.Sequence,false);}
+                catch(InvalidDataException){blocked=true;}
+                Check(blocked && Native.Pins==5 && Native.Entities.Count==2 && Native.Destroyed==0,
+                    "never dispatch a changed request "+fault);
+            }
+            Native.Fault="";
             Native.Entities.Remove(typeof(LoadSceneData));
             foreach(var issue in new[]{"initial","payload","origin","unload","repeat"})
             {
@@ -614,6 +662,16 @@ namespace DnoCoop.Il2Cpp
                 Native.Entities.Remove(typeof(LoadSceneData));
                 Native.Fault="";
             }
+            foreach(var fault in new[]{"wrong scene","invalid scene","scene not loaded"})
+            {
+                Native.Fault=fault;
+                bool rejected=false;
+                try {NativeLoad.ScenePending(Native.World,Native.Sequence,true);}
+                catch(InvalidDataException){rejected=true;}
+                Check(rejected && Native.Pins==5 && !NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader),
+                    "never enter world loader with "+fault);
+            }
+            Native.Fault="";
             Check(!NativeLoad.ScenePending(Native.World,Native.Sequence,true) && Native.Pins==3,
                 "scene complete retains original world, load wrapper and save");
             Func<bool> reads=()=>NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader);

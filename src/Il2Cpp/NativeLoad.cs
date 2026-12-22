@@ -50,6 +50,8 @@ namespace DnoCoop.Il2Cpp
         const string Wrapper = Load + "ManagedWrapper";
         const string Scene = Raw + "LoadSceneData";
         const string Mode = "UnityEngine.SceneManagement.LoadSceneMode";
+        const string SceneManager = "UnityEngine.SceneManagement.SceneManager";
+        const string SceneValue = "UnityEngine.SceneManagement.Scene";
         const string Manager = "Unity.Entities.EntityManager";
         const string Entity = "Unity.Entities.Entity";
         const string Component = "Unity.Entities.ComponentType";
@@ -62,6 +64,7 @@ namespace DnoCoop.Il2Cpp
         static bool starting;
         static N.Ref owned, origin, payloadRequest, sceneRequest, submittedSave;
         static N.SingletonReader sceneReader;
+        static RequestReader submittedRequests;
         static bool progressing;
         static ulong originSequence;
 
@@ -167,9 +170,54 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // Entity existence and singleton counts alone cannot prove which
+        // scene or save the game is about to consume. Read both components
+        // back on the exact submitted entities before allowing dispatch.
+        sealed class RequestReader
+        {
+            const string Debug=Manager+"/EntityManagerDebug";
+            readonly P has,read;
+            internal RequestReader()
+            {
+                P manager=N.Class(Manager);
+                N.ExactMethod(manager,"get_Debug",false,Debug);
+                N.ExactMethod(manager,"get_Version",false,"System.Int32");
+                has=N.ExactMethod(manager,"HasComponent",false,"System.Boolean",Entity,Component);
+                read=N.ExactMethod(N.Class(Debug),"GetComponentBoxed",false,"System.Object",Entity,Component);
+            }
+
+            internal void Verify(P manager,P entity,string type,P wrapper)
+            {
+                Require(type==Load || type==Scene,"unknown request");
+                int version=N.Int(N.ValueCall(manager,"get_Version"));
+                using(var component=new N.Ref(N.ExactObject(N.ReadOnlyComponent(type),N.Class(Component))))
+                using(var debug=new N.Ref(N.ExactObject(N.ValueCall(manager,"get_Debug"),N.Class(Debug))))
+                {
+                    Require(N.Bool(N.ComponentCall(has,manager,entity,component.Value)),"request detached");
+                    using(var value=new N.Ref(N.ExactObject(N.ComponentCall(read,debug.Value,entity,component.Value),N.Class(type))))
+                    {
+                        if(type==Load)
+                        {
+                            using(var data=new N.Ref(N.Field(value.Value,"Data")))
+                                Require(wrapper!=P.Zero && N.ValueCall(data.Value,"get_Value")==wrapper,"foreign load request");
+                        }
+                        else
+                        {
+                            int index=N.Int(N.StaticField("Utility.Constants","GameWorldLoaderSceneIndex"));
+                            Require(index>0 && N.Int(N.Field(value.Value,"sceneIndex"))==index &&
+                                N.Int(N.Field(value.Value,"sceneLoadMode"))==N.Int(N.StaticField(Mode,"Single")),
+                                "foreign scene request");
+                        }
+                    }
+                }
+                Require(version==N.Int(N.ValueCall(manager,"get_Version")),"request changed during readback");
+            }
+        }
+
         sealed class Contract : IDisposable
         {
             internal readonly N.SingletonReader Reader = new N.SingletonReader();
+            internal readonly RequestReader Requests = new RequestReader();
             readonly P readWrite, create, destroy;
             readonly List<N.Ref> pins = new List<N.Ref>();
             readonly P loadSetter, sceneSetter;
@@ -195,6 +243,13 @@ namespace DnoCoop.Il2Cpp
                 Field(Scene, "sceneIndex", "System.Int32");
                 Field(Scene, "sceneLoadMode", Mode);
                 Field("Utility.Constants", "GameWorldLoaderSceneIndex", "System.Int32");
+                P unityScene=N.Class(SceneValue);
+                N.ValueClass(unityScene);
+                N.ExactMethod(N.Class(SceneManager),"GetSceneByBuildIndex",true,SceneValue,"System.Int32");
+                N.ExactMethod(N.Class(SceneManager),"GetActiveScene",true,SceneValue);
+                N.ExactMethod(unityScene,"IsValid",false,"System.Boolean");
+                N.ExactMethod(unityScene,"get_isLoaded",false,"System.Boolean");
+                N.ExactMethod(unityScene,"Equals",false,"System.Boolean","System.Object");
                 Field(Options, "currentMissionOpenState", Open);
                 Field(Common, "currentSavesVersion", "System.Int32");
                 Field(Save, "serializedMissionConfig", "System.String");
@@ -243,6 +298,7 @@ namespace DnoCoop.Il2Cpp
                 guard();
                 Require(N.Bool(N.ValueCall(manager, "Exists", N.Unbox(entity))) &&
                     Reader.Count(manager, type) == 1, "missing or duplicate " + type);
+                Requests.Verify(manager,entity,type,owned.Value);
             }
 
             internal void Undo(P manager, P entity, Func<bool> sameWorld)
@@ -356,6 +412,7 @@ namespace DnoCoop.Il2Cpp
             if(payloadRequest!=null){payloadRequest.Dispose();payloadRequest=null;}
             if(sceneRequest!=null){sceneRequest.Dispose();sceneRequest=null;}
             sceneReader=null;
+            submittedRequests=null;
             progressing=false;
         }
 
@@ -377,6 +434,23 @@ namespace DnoCoop.Il2Cpp
                 SamePayload() && N.Field(loader,"_loadData")==owned.Value;
         }
 
+        // A missing request is not proof that Unity switched scenes. Scene
+        // handles are opaque on this build. Compare boxed Scene values using
+        // Unity's equality implementation, never a layout or a name string.
+        static unsafe void ConfirmLoaderScene()
+        {
+            int index=N.Int(N.StaticField("Utility.Constants","GameWorldLoaderSceneIndex"));
+            Require(index>0,"missing loader scene");
+            P type=N.Class(SceneValue);
+            using(var target=new N.Ref(N.ExactObject(N.Static(SceneManager,"GetSceneByBuildIndex",(P)(&index)),type)))
+            using(var active=new N.Ref(N.ExactObject(N.Static(SceneManager,"GetActiveScene"),type)))
+            {
+                Require(N.Bool(N.ValueCall(target.Value,"IsValid")) && N.Bool(N.ValueCall(target.Value,"get_isLoaded")) &&
+                    N.Bool(N.ValueCall(active.Value,"IsValid")) && N.Bool(N.ValueCall(active.Value,"get_isLoaded")) &&
+                    N.Bool(N.ValueCall(target.Value,"Equals",active.Value)),"game loader scene not active");
+            }
+        }
+
         // Only the submitted game loader scene may be advanced. Keep the
         // original Entity values, including their versions, across updates.
         // The menu itself can disappear while the scene is loading.
@@ -396,14 +470,23 @@ namespace DnoCoop.Il2Cpp
                     sceneReader.Count(m,"Components.SingletonComponents.BeginGameWorldUnloadingSingleton")==0 &&
                     sceneReader.Count(m,"Components.SingletonComponents.GameRunningSingleton")==0,
                     "unexpected scene transition");
+                Require(submittedRequests!=null,"missing request reader");
+                submittedRequests.Verify(m,payloadRequest.Value,Load,owned.Value);
                 int requests=sceneReader.Count(m,Scene);
                 int active=sceneReader.Count(m,Raw+"LoadSceneInProgress");
                 Require(requests>=0 && active>=0 && requests<=1 && active<=1 && requests+active<=1 &&
                     (dispatched || requests==1) && (requests==0 || (!progressing &&
                     N.Bool(N.ValueCall(m,"Exists",N.Unbox(sceneRequest.Value))))),
                     "foreign or repeated scene request");
+                if(requests==1)submittedRequests.Verify(m,sceneRequest.Value,Scene,owned.Value);
+                Require(N.ValueCall(m,"get_World")==world && N.Static(World,"get_DefaultGameObjectInjectionWorld")==world &&
+                    N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence && SamePayload(),"changed scene owner");
                 if(active==1)progressing=true;
                 if(requests+active!=0)return true;
+                ConfirmLoaderScene();
+                Require(N.Static(World,"get_DefaultGameObjectInjectionWorld")==world &&
+                    N.Bool(N.Call(world,"get_IsCreated")) && N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence &&
+                    N.ValueCall(m,"get_World")==world && SamePayload(),"scene changed on activation");
                 ReleaseRequests();
                 return false;
             }
@@ -524,6 +607,7 @@ namespace DnoCoop.Il2Cpp
                         payloadRequest=new N.Ref(first);
                         sceneRequest=new N.Ref(second);
                         sceneReader=contract.Reader;
+                        submittedRequests=contract.Requests;
                         submittedSave=new N.Ref(payload.Value);
                         Require(SamePayload(),"changed payload during submission");
                     }

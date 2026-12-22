@@ -682,6 +682,8 @@ namespace DnoCoop.Il2Cpp
             var d=Native.Active;
             if(world!=d.Pointer || sequence!=d.RawSequence || dispatched!=(d.SceneUpdates>0) ||
                 d.Launch!=null && d.Loads!=1)throw new Exception("unowned scene request");
+            if(d.LoaderFault=="inactive-scene" && d.SceneUpdates==2)
+                throw new InvalidDataException("Native replica load: game loader scene not active");
             return d.SceneUpdates<2;
         }
         internal static bool IdleMenu(IntPtr menu,IntPtr world,ulong sequence)
@@ -2837,6 +2839,7 @@ static partial class TestCoopSession
             }
             Run(2,"schedule-guest-prepare-fault");
             Run(2,"schedule-guest-submitted-fault");
+            Run(2,"schedule-guest-inactive-scene");
             Run(2,"schedule-guest-duplicate-unload");
             Run(2,"claim-guest-table");
             Run(2,"schedule-host-drain");

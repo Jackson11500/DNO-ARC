@@ -25,7 +25,8 @@ namespace DnoCoop.Il2Cpp
             }
             if(type=="System.Object" && arguments.Length==2 && arguments[1]==(IntPtr)6401 &&
                 (arguments[0]==(IntPtr)708 || arguments[0]==(IntPtr)750 || arguments[0]==(IntPtr)701 && (Active.OrderAccess || Active.CrewAccess) ||
-                    arguments[0]==(IntPtr)2962 && Active.LinkedRead || arguments[0]==(IntPtr)11 && Active.CrewAccess && Active.Host ||
+                    arguments[0]==(IntPtr)(Active.ReadingRetirement?11:2962) && Active.LinkedRead ||
+                    arguments[0]==(IntPtr)11 && Active.CrewAccess && Active.Host ||
                     Active.OrderAccess && Active.IsMoveActor(arguments[0])))
             {
                 readingPlaces=arguments[0]==(IntPtr)750;

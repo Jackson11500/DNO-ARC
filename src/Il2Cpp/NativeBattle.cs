@@ -27,10 +27,16 @@ namespace DnoCoop.Il2Cpp
         // Birth IDs are never reused, and the session caps all units at 100k.
         const int PageSize=256;
         readonly List<N.Ref> spawned=new List<N.Ref>();
-        readonly Dictionary<ulong,int> spawnSlots=new Dictionary<ulong,int>();
+        struct SpawnSlot
+        {
+            internal int Slot;
+            internal ulong? Bar;
+        }
+        readonly Dictionary<ulong,SpawnSlot> spawnSlots=new Dictionary<ulong,SpawnSlot>();
+        NativeReadBuffer replicaLinks;
         int allocated;
 
-        internal unsafe void RememberSpawn(ulong id,P entity)
+        internal unsafe void RememberSpawn(ulong id,P entity,ulong? bar=null)
         {
             check();
             if(disposed || id==0 || opening==null || opening.UnitToken(id)!=0 ||
@@ -46,7 +52,7 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException("Invalid replica unit index");
             }
             N.Call(spawned[allocated/PageSize].Value,"SetValueImpl",entity,(P)(&offset));
-            spawnSlots.Add(id,allocated++);
+            spawnSlots.Add(id,new SpawnSlot{Slot=allocated++,Bar=bar});
             check();
         }
 
@@ -89,8 +95,10 @@ namespace DnoCoop.Il2Cpp
             phase="identity";
             if(currentWorld()!=owner)throw new InvalidOperationException("Lost replica retirement boundary");
             bool direct;
+            SpawnSlot slot;
+            spawnSlots.TryGetValue(id,out slot);
             using(var actor=new Actor(this,id,token))
-                direct=actor.RetireReplica(prefab,enemy,spawnSlots.ContainsKey(id),guard,ref phase);
+                direct=actor.RetireReplica(prefab,enemy,slot.Bar,guard,ref phase);
             if(!spawnSlots.Remove(id) && (opening==null || opening.UnitToken(id)!=token))
                 throw new InvalidOperationException("Invalid replica unit index");
             return direct;
@@ -100,14 +108,14 @@ namespace DnoCoop.Il2Cpp
         {
             var box=opening==null?null:opening.Find(id,token,"units");
             if(box!=null)return box;
-            int slot;
-            if(!spawnSlots.TryGetValue(id,out slot))
+            SpawnSlot saved;
+            if(!spawnSlots.TryGetValue(id,out saved))
             {
                 if(host)return world.ReadUnitEntity(id,token);
                 throw new InvalidOperationException("Invalid replica unit index");
             }
-            int offset=slot%PageSize;
-            P value=N.Call(spawned[slot/PageSize].Value,"GetValueImpl",(P)(&offset));
+            int offset=saved.Slot%PageSize;
+            P value=N.Call(spawned[saved.Slot/PageSize].Value,"GetValueImpl",(P)(&offset));
             // Actor.Current checks the full local token, manager and Exists
             // before reading even the first component from this box.
             return new N.Ref(N.ExactObject(value,N.Class(Entity)));
@@ -173,6 +181,7 @@ namespace DnoCoop.Il2Cpp
             foreach(var page in spawned)page.Dispose();
             spawned.Clear();
             spawnSlots.Clear();
+            if(replicaLinks!=null){replicaLinks.Dispose();replicaLinks=null;}
             foreach(var held in crewEntities.Values)held.Entity.Dispose();
             crewEntities.Clear();
             if(timeSetter!=null){timeSetter.Dispose();timeSetter=null;}
@@ -274,53 +283,92 @@ namespace DnoCoop.Il2Cpp
                 return N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value)));
             }
 
-            // Only standalone roots instantiated by this replica are ours
-            // to destroy directly. A linked group may own unrelated children.
-            bool StandaloneReplica()
+            // The local birth, never a network id, authorizes removal.
+            // Certify root and bar again after detaching the UI. Never
+            // retain a borrowed DynamicBuffer while destroying an entity.
+            void CheckRemovalGroup(ulong bar,Action owned)
             {
-                return !Has(ReplicaGroup) && !Has(NativeHealthBar.Reference) && !Has(Crew) &&
-                    !Has(Tower) && !Has(BuildingBase);
+                if(Has(Crew) || Has(Tower) || Has(BuildingBase) ||
+                    Has(NativeHealthBar.Reference)!=(bar!=0) || Has(ReplicaGroup)!=(bar!=0))
+                    throw new InvalidOperationException("Invalid replica retirement root");
+                if(bar==0)return;
+                Action stable=()=>{
+                    owned();
+                    if(N.Int(N.ValueCall(manager.Value,"get_Version"))!=version ||
+                        !N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))))
+                        throw new InvalidOperationException("Invalid replica retirement root");
+                };
+                stable();
+                using(var target=NativeHealthBar.Linked(battle.components,debug.Value,Value))
+                {
+                    NativeHealthBar.Target(battle.components,manager.Value,debug.Value,target.Value,token,bar);
+                    if(battle.components.Has(manager.Value,target.Value,ReplicaGroup))
+                        throw new InvalidOperationException("Invalid replica retirement group");
+                }
+                if(battle.replicaLinks==null)battle.replicaLinks=new NativeReadBuffer(ReplicaGroup);
+                int index=0;
+                bool exact=true;
+                battle.replicaLinks.Read(manager.Value,Value,4096,stable,member=>{
+                    ulong child=N.ReadUInt64(N.Field(N.ExactObject(N.Field(member,"Value"),N.Class(Entity)),"m_RawData"));
+                    exact&=index<2 && child==(index==0?token:bar);
+                    ++index;
+                });
+                if(!exact || index!=2)throw new InvalidOperationException("Invalid replica retirement group");
             }
 
-            internal bool RetireReplica(int prefab,bool enemy,bool spawned,Action guard,ref string phase)
+            internal bool RetireReplica(int prefab,bool enemy,ulong? simpleBar,Action guard,ref string phase)
             {
-                using(var actual=Copy(SpawnPrefab))
-                    if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab ||
-                        Has(Enemy)!=enemy || !Current())
-                        throw new InvalidOperationException("Invalid replica retirement root");
-                bool direct=spawned && StandaloneReplica();
-                P destroy=direct?N.ExactMethod(N.Class(Manager),"DestroyEntity",false,"System.Void",Entity):P.Zero;
                 Action owned=()=>{
                     guard();
                     if(battle.currentWorld()!=owner || N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")!=owner ||
                         N.ValueCall(manager.Value,"get_World")!=owner || N.ReadUInt64(N.Field(Value,"m_RawData"))!=token)
                         throw new InvalidOperationException("Lost replica retirement boundary");
                 };
-                owned();
-                if(!Current())throw new InvalidOperationException("Invalid replica retirement root");
-                phase=direct?"detach":"presentation";
-                battle.world.RemoveVisual(id,token,Value,direct);
-                if(battle.world.UnitGeneration(id)!=0)throw new InvalidOperationException("Retired unit still bound");
+                using(var actual=Copy(SpawnPrefab))
+                    if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab ||
+                        Has(Enemy)!=enemy || !Current())
+                        throw new InvalidOperationException("Invalid replica retirement root");
+                bool direct=simpleBar.HasValue && !Has(Crew) && !Has(Tower) && !Has(BuildingBase);
+                ulong bar=simpleBar.GetValueOrDefault();
+                P destroy=direct?N.ExactMethod(N.Class(Manager),"DestroyEntity",false,"System.Void",Entity):P.Zero;
                 owned();
                 if(direct)
                 {
-                    // The UI may release selection, but must not mutate the
-                    // world or attach children to the unit we are removing.
-                    if(N.Int(N.ValueCall(manager.Value,"get_Version"))!=version ||
-                        !N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))) ||
-                        !Has(Unit) || Has(Prefab) || Has(Parent) || Has(Enemy)!=enemy || !StandaloneReplica())
-                        throw new InvalidOperationException("Invalid replica retirement root");
-                    using(var actual=Copy(SpawnPrefab))
-                        if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab)
-                            throw new InvalidOperationException("Invalid replica retirement root");
-                    owned();
-                    phase="destroy";
-                    N.LoadInvoke(destroy,N.Unbox(manager.Value),N.Unbox(Value));
+                    phase="group";
+                    CheckRemovalGroup(bar,owned);
                 }
-                phase="verify";
-                owned();
-                if(N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))) || battle.world.UnitGeneration(id)!=0)
-                    throw new InvalidOperationException("Replica retirement not confirmed");
+                if(!Current())throw new InvalidOperationException("Invalid replica retirement root");
+                using(var child=direct && bar!=0?NativeHealthBar.Linked(battle.components,debug.Value,Value):null)
+                {
+                    if(child!=null && N.ReadUInt64(N.Field(child.Value,"m_RawData"))!=bar)
+                        throw new InvalidOperationException("Invalid replica retirement group");
+                    phase=direct?"detach":"presentation";
+                    battle.world.RemoveVisual(id,token,Value,direct);
+                    if(battle.world.UnitGeneration(id)!=0)throw new InvalidOperationException("Retired unit still bound");
+                    owned();
+                    if(direct)
+                    {
+                        if(N.Int(N.ValueCall(manager.Value,"get_Version"))!=version ||
+                            !N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))) ||
+                            !Has(Unit) || Has(Prefab) || Has(Parent) || Has(Enemy)!=enemy)
+                            throw new InvalidOperationException("Invalid replica retirement root");
+                        using(var actual=Copy(SpawnPrefab))
+                            if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab)
+                                throw new InvalidOperationException("Invalid replica retirement root");
+                        phase="detached-group";
+                        CheckRemovalGroup(bar,owned);
+                        owned();
+                        phase="destroy";
+                        N.LoadInvoke(destroy,N.Unbox(manager.Value),N.Unbox(Value));
+                    }
+                    phase="verify";
+                    owned();
+                    if(N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))) || battle.world.UnitGeneration(id)!=0)
+                        throw new InvalidOperationException("Replica retirement not confirmed");
+                    if(child!=null && (N.ReadUInt64(N.Field(child.Value,"m_RawData"))!=bar ||
+                        N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(child.Value)))))
+                        throw new InvalidOperationException("Replica health bar still live");
+                }
                 return direct;
             }
 

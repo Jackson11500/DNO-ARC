@@ -289,7 +289,9 @@ static partial class TestCoopSession
                 var stale=d.Input("UnitCommands.UnitAttackCommand",42);
                 stale.Target=71;
                 Check(!Dispatch(d,tick,stale) && d.Seen==1,"retired entity cannot be targeted through the original UI");
-                Check(!d.Enemy && d.LocalSteps==0 && Dispatch(d,tick,d.Input("UnitCommands.UnitSwitchStateCommand",42,2)),"guest retires replica without simulation");
+                Check(!d.Enemy && d.LocalSteps==0 && d.LinkedReads==3 && !d.LinkedRead && d.VisualDeletes==1 &&
+                    d.VisualDestroyed && d.BarDestroyed && Dispatch(d,tick,d.Input("UnitCommands.UnitSwitchStateCommand",42,2)),
+                    "guest retires replica with its original bar without simulation");
                 Wait(()=>d.Seen==2,tick);
             }
         }

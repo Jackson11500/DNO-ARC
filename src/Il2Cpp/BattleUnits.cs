@@ -48,7 +48,7 @@ namespace DnoCoop.Il2Cpp
         // identity here. The caller owns all initial presentation writes.
         void RegisterInfantry(SpawnRecord spawn,IntPtr local);
         // Drop selection and the UI binding. With detachOnly, the session
-        // destroys the standalone replica. Otherwise retire the root here.
+        // destroys the replica and any verified bar. Otherwise retire the root here.
         // The box is borrowed for the duration of this call.
         void RemoveVisual(ulong id,ulong generation,IntPtr local,bool detachOnly);
     }
@@ -329,11 +329,15 @@ namespace DnoCoop.Il2Cpp
                     if(CanChangeReplicas==null || !CanChangeReplicas() || owner==null || owner!=map.WorldBinding || !owner.Matches() || currentWorld()!=owner.Root.Value)
                         throw new InvalidOperationException("Lost replica spawn boundary");
                 };
-                ulong local=NativePrefabs.CreateUnit(owner,prefab,enemy,guard,entity=>{
+                ulong local=NativePrefabs.CreateUnit(owner,prefab,enemy,guard,(entity,bar)=>{
                     ulong candidate=Native.ReadUInt64(Native.Field(entity,"m_RawData"));
                     if(localIds.ContainsKey(candidate) || world.UnitGeneration(high)!=0)
                         throw new InvalidOperationException("Duplicate spawn binding");
-                    battle.RememberSpawn(high,entity);
+                    // A local bar can never be issued as a command target or
+                    // owned by a second infantry root during this match.
+                    if(bar.HasValue && bar.Value!=0 && !localIds.TryAdd(bar.Value,0))
+                        throw new InvalidOperationException("Duplicate spawn binding");
+                    battle.RememberSpawn(high,entity,bar);
                     guard();
                     world.RegisterInfantry(value,entity);
                 },Trace);

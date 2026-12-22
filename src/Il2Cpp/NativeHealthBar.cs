@@ -24,13 +24,13 @@ namespace DnoCoop.Il2Cpp
 
         static ulong Raw(P entity){return N.ReadUInt64(N.Field(entity,"m_RawData"));}
 
-        static N.Ref Linked(NativeComponents types,P debug,P actor)
+        internal static N.Ref Linked(NativeComponents types,P debug,P actor)
         {
             using(var link=types.Read(debug,actor,Reference,"Invalid native health bar"))
                 return new N.Ref(N.ExactObject(N.Field(link.Value,"Bar"),N.Class(Entity)));
         }
 
-        static void Target(NativeComponents types,P manager,P debug,P target,ulong owner,ulong token)
+        internal static void Target(NativeComponents types,P manager,P debug,P target,ulong owner,ulong token)
         {
             Require(token!=0 && token!=owner && Raw(target)==token && N.Bool(N.ValueCall(manager,"Exists",N.Unbox(target))) &&
                 !types.Has(manager,target,"Unity.Entities.Prefab") && !types.Has(manager,target,"Components.Unit") &&

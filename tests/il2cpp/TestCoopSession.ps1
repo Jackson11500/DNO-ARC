@@ -670,7 +670,7 @@ if($ProcessPair) {
         $pose=@($rows|Where-Object action -eq 'transform-applied')
         if($role -eq 'guest'){
             $retired=@($rows|Where-Object action -eq 'unit-retire-confirmed')
-            if($retired.Count -ne 1 -or $retired[0].data.Id -ne 71 -or $retired[0].data.direct -ne $false -or
+            if($retired.Count -ne 1 -or $retired[0].data.Id -ne 71 -or $retired[0].data.direct -ne $true -or
                 $retired[0].localSteps -ne 0){
                 throw 'Guest did not confirm the linked enemy retirement exactly once'
             }

@@ -186,6 +186,8 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid native health bar": reason=stage=="copy-baseline"?"opening-bar":"unit-bar";break;
                     case "Lost replica retirement boundary": reason="unit-retire-boundary";break;
                     case "Invalid replica retirement root": reason="unit-retire-root";break;
+                    case "Invalid replica retirement group": reason="unit-retire-group";break;
+                    case "Replica health bar still live": reason="unit-retire-bar-live";break;
                     case "Replica retirement not confirmed": reason="unit-retire-live";break;
                     case "Retired unit still bound": reason="unit-retire-bound";break;
                     case "Unstable unit discovery": reason="unit-query-changed";break;

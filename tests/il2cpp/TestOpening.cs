@@ -486,10 +486,11 @@ namespace DnoCoop.Il2Cpp
             {
                 int key=(int)component-1000;
                 bool present=entity==(P)2966?key==138:key==89 || key==87 || key==13 ||
-                    key==86 && Active.CatalogKey==19 || (key==137 || key==198) && Active.LiveBars;
+                    key==86 && Active.CatalogKey==19 || (key==137 || key==198) && Active.LiveBars ||
+                    key==198 && Active.BirthFault=="linked";
                 if(receiver==(P)2)
                 {
-                    if(key==198 && present)Active.LinkedRead=true;
+                    if(key==198 && present && Active.LiveBars) {Active.LinkedRead=true;Active.ReadingRetirement=false;}
                     return (P)(present?6401:6400);
                 }
                 if(receiver!=(P)81 || !present)throw new Exception("unknown instance component");
@@ -601,8 +602,11 @@ namespace DnoCoop.Il2Cpp
                 }
                 if(type==86 && receiver==(P)2 && Active.BirthFault=="side")return (P)6400;
                 if(type==198 && receiver==(P)2)
+                {
+                    if(Active.LiveBars) {Active.LinkedRead=true;Active.ReadingRetirement=true;}
                     return (P)(Active.LiveBars || Active.BirthFault=="linked" ||
                         Active.DetachedToken!=0 && Active.BirthFault=="regroup"?6401:6400);
+                }
                 if(type==108 && receiver==(P)2 && !Active.Host && Active.TrainedCrew && Active.Subject==420)return (P)6401;
                 if(type==108 && (Active.OpeningCrew && Active.Subject==42 || Active.TrainedCrew && Active.Subject==420))
                 {

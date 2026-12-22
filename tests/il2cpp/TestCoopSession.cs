@@ -203,11 +203,13 @@ namespace DnoCoop.Il2Cpp
                 {
                     if(!d.Replica.IsolatedAtBoundary || !d.Replica.FrozenAndBound || d.DetachedToken==0 ||
                         d.UnitGeneration(d.Subject)!=0 || d.VisualDestroyed || !d.DetachOnly ||
-                        d.BirthFault=="regroup" || d.BirthFault=="linked" || d.LiveBars)
+                        d.BirthFault=="regroup" || d.BirthFault=="linked" || d.LinkedRead ||
+                        d.LiveBars && (d.LinkedReads<3 || d.BirthFault=="relinked"))
                         throw new Exception("unsafe infantry removal");
                     ++d.VisualDeletes;
                     ++d.Version;
                     d.VisualDestroyed=d.BirthFault!="survives";
+                    d.BarDestroyed=d.VisualDestroyed && d.LiveBars && d.BirthFault!="orphan";
                     return IntPtr.Zero;
                 }
                 if(method==(IntPtr)970 && entity==(IntPtr)3200)
@@ -551,7 +553,7 @@ namespace DnoCoop.Il2Cpp
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)394)
                 return (IntPtr)(Active.PreviewIssue=="gone"?0:1);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
-                return (IntPtr)(Active.BarFault=="gone"?0:1);
+                return (IntPtr)(Active.BarFault=="gone" || Active.DetachedToken!=0 && Active.BarDestroyed?0:1);
             if(value==(IntPtr)2 && name=="IsQueryValid" && args.Length==1 && args[0]==(IntPtr)895)
             {
                 ++Active.PopulationChecks;
@@ -666,9 +668,12 @@ namespace DnoCoop.Il2Cpp
             }
             if(v==2962 && name=="m_RawData")return (IntPtr)(Active.CatalogKey==19?805:1900);
             if(v==2965 && name=="m_RawData")return (IntPtr)7100;
-            if(v==2966 && name=="m_RawData")return (IntPtr)(Active.BirthFault=="alias"?7100:Active.CatalogKey==19?10071:10420);
+            if(v==2966 && name=="m_RawData")return (IntPtr)(Active.BirthFault=="shared"?(long)Active.Friendly:
+                Active.BirthFault=="alias"?7100:Active.CatalogKey==19?10071:10420);
             if((v==2963 || v==2964) && name=="Bar")return (IntPtr)(v+2);
-            if(v==2967 && name=="Value")return (IntPtr)2962;
+            if(v==2967 && name=="Value")return (IntPtr)(Active.ReadingRetirement?11:2962);
+            if(v==2968 && name=="Value" && Active.ReadingRetirement)
+                return (IntPtr)(Active.DetachedToken!=0 && Active.BirthFault=="relinked"?2965:891);
             if(v==2968 && name=="Value")return (IntPtr)(Active.BirthFault=="outside"?2965:2966);
             if(v==2969 && name=="Value"){scalar=1;return (IntPtr)17;}
             if(v==2961 && name=="value")return Number(Active.BirthFault=="wrong"?888:Active.Subject==71?19:17);
@@ -1744,7 +1749,7 @@ static partial class TestCoopSession
             else if(result.Code==ResultCode.Committed)++Seen;
             else throw new Exception("unexpected reply "+result.Code);
         }
-        internal bool LinkedRead;
+        internal bool LinkedRead,ReadingRetirement,BarDestroyed;
         internal int SpawnFences,Instances,LinkedReads,LinkedLengths;
         internal string BirthFault;
         internal ulong WaitingForPose;
@@ -2549,7 +2554,7 @@ static partial class TestCoopSession
                 int slot=fault.Contains("host")?0:1;
                 var problem=drivers[slot];
                 string issue=fault.Split('-')[2];
-                bool creation=issue=="template" || issue=="instantiate" || issue=="alias" || issue=="outside" || issue=="array";
+                bool creation=issue=="template" || issue=="instantiate" || issue=="alias" || issue=="shared" || issue=="outside" || issue=="array";
                 if(creation)g.LiveBars=true;
                 problem.BirthFault=issue;
                 h.Born=true;
@@ -2730,9 +2735,28 @@ static partial class TestCoopSession
                     "no notification or leaked temporary on failed host discovery "+issue);
                 return;
             }
+            if(fault=="retire-relinked" || fault=="retire-orphan")
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.LiveBars=g.LiveBars=true;
+                h.Born=true;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before retiring linked bar");
+                Wait(()=>g.EnemySamples>0,poll);
+                g.BirthFault=fault.Substring(7);
+                h.Dead=true;
+                Abort(()=>Wait(()=>g.Removals>0,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                bool orphan=fault=="retire-orphan";
+                Check(log.Contains("unit-retire-failed") && log.Contains(orphan?"unit-retire-bar-live":"unit-retire-group") &&
+                    g.DetachOnly && g.RemovalRequests==1 && g.VisualDestroyed==orphan && !g.BarDestroyed &&
+                    g.VisualDeletes==(orphan?1:0) && g.LinkedReads==3 && !g.LinkedRead && g.LocalSteps==0,
+                    "no foreign child deletion or second destroy on remaining bar "+fault);
+                return;
+            }
             if(fault=="retire-regroup" || fault=="retire-drift" || fault=="retire-survives" || fault=="retire-linked")
             {
                 var h=drivers[0];var g=drivers[1];
+                if(fault=="retire-linked")g.BirthFault="linked";
                 h.Born=true;
                 Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before retirement failure");
                 Wait(()=>g.EnemySamples>0,poll);
@@ -3697,7 +3721,7 @@ static partial class TestCoopSession
             foreach(string issue in new[]{"drift","incomplete","reused"})Run(2,"discover-"+issue);
             Run(2,"retire-bound");
             Run(2,"retire-wrong");
-            foreach(string issue in new[]{"regroup","drift","survives","linked"})Run(2,"retire-"+issue);
+            foreach(string issue in new[]{"regroup","drift","survives","linked","relinked","orphan"})Run(2,"retire-"+issue);
         }
         if(focus=="birth")
         {
@@ -3706,7 +3730,7 @@ static partial class TestCoopSession
         }
         if(focus==null || focus=="pose" || focus=="birth")
             foreach(string issue in new[]{"host-wrong","host-side","guest-missing","guest-wrong","guest-side","guest-pose",
-                "guest-template","guest-instantiate","guest-alias","guest-outside","guest-swapped","guest-array"})
+                "guest-template","guest-instantiate","guest-alias","guest-shared","guest-outside","guest-swapped","guest-array"})
                 Run(2,"birth-"+issue);
         if(focus==null || focus=="pose")
             foreach(string issue in new[]{"ok","missing","range","absent","ignored","drift"})

@@ -79,7 +79,7 @@ namespace DnoCoop.Il2Cpp
         // Instantiation can create linked children. If a readback fails,
         // abort this replica and let the original world unloader clean up.
         internal static ulong CreateUnit(NativeWorldBinding world,int kind,bool enemy,Action guard,
-            Action<P> register,SessionTrace trace)
+            Action<P,ulong?> register,SessionTrace trace)
         {
             return CreateRoot(world,kind,enemy,false,guard,register,trace);
         }
@@ -87,11 +87,12 @@ namespace DnoCoop.Il2Cpp
         internal static ulong CreateConstruction(NativeWorldBinding world,int kind,Action guard,
             Action<P> register,SessionTrace trace)
         {
-            return CreateRoot(world,kind,false,true,guard,register,trace);
+            Require(register!=null);
+            return CreateRoot(world,kind,false,true,guard,(entity,bar)=>register(entity),trace);
         }
 
         static ulong CreateRoot(NativeWorldBinding world,int kind,bool enemy,bool building,Action guard,
-            Action<P> register,SessionTrace trace)
+            Action<P,ulong?> register,SessionTrace trace)
         {
             string phase="boundary";
             string root=building?Building:Unit;
@@ -132,6 +133,9 @@ namespace DnoCoop.Il2Cpp
                             CheckWorld(world,m,after);
                             P e=instance.Value;
                             ulong local=Token(e);
+                            // null leaves ownership with the full display adapter.
+                            // A zero identifies a standalone instance, never a missing child.
+                            ulong? simpleBar=null;
                             phase="instance";
                             Require(local!=0 && local!=original && local!=bar && Exists(m,source) && Exists(m,e) &&
                                 types.Has(m,e,root) && types.Has(m,e,Transform) && types.Has(m,e,Id) &&
@@ -144,26 +148,36 @@ namespace DnoCoop.Il2Cpp
                                 phase="bar";
                                 ulong child=Bar(types,m,debug.Value,e);
                                 Require((child==0)==(bar==0));
+                                if(!building && child==0 && !types.Has(m,e,NativeHealthBar.Reference) &&
+                                    !types.Has(m,e,Group))simpleBar=0;
                                 if(child!=0)
                                 {
                                     Require(child!=bar && child!=local && child!=original && types.Has(m,e,Group) &&
                                         N.FieldShape(Group,"Value")==Entity);
-                                    int matches=0,roots=0;
+                                    int matches=0,roots=0,items=0;
+                                    bool rootFirst=false;
                                     using(var linked=new NativeReadBuffer(Group))
                                         linked.Read(m,e,4096,()=>CheckWorld(world,m,after),item=>{
                                             ulong member=Token(N.Field(item,"Value"));
+                                            if(items++==0)rootFirst=member==local;
                                             if(member==child)++matches;
                                             if(member==local)++roots;
                                         });
                                     Require(roots==1 && matches==1 &&
                                         NativeHealthBar.Capture(types,m,debug.Value,e,local).HasValue);
+                                    if(!building && items==2 && rootFirst)
+                                    using(var display=NativeHealthBar.Linked(types,debug.Value,e))
+                                    {
+                                        Require(Token(display.Value)==child);
+                                        if(!types.Has(m,display.Value,Group))simpleBar=child;
+                                    }
                                 }
                             }
                             guard();
                             CheckWorld(world,m,after);
                             Require(Exists(m,e) && Token(e)==local);
                             phase="register";
-                            register(e);
+                            register(e,simpleBar);
                             guard();
                             CheckWorld(world,m,after);
                             Require(Exists(m,e) && Token(e)==local);

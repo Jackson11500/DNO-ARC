@@ -15,6 +15,12 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P StaticField(string type,string member)
         {
+            if(type=="Utility.ResourceUtility" && member=="EntityContainer")
+            {
+                if(!Active.Host || Active.CurrentBoundary!=RootBoundary.Simulation)throw new Exception("guest or unfenced stock");
+                ++Active.StockDirectories;
+                return (P)860;
+            }
             if(type==FogType)return FogField(member);
             if(member=="Temp" && type=="Unity.Collections.AllocatorManager")return (P)653;
             if(member=="UIState" && type=="Systems.GameStateSystems.GameState")return (P)620;

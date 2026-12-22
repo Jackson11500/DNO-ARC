@@ -148,6 +148,9 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type=="Utility.ResourceUtility" && name=="EntityContainer")return type+"/CurrentResourceEntityContainer";
+            if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")
+                return name=="IsInitialized"?"System.Boolean":"Unity.Entities.Entity";
             if(type=="Components.HealthBarReference" && name=="Bar")return "Unity.Entities.Entity";
             if(type=="Components.BarFillPercent" && name=="Value" || name=="underAttackTimerEnd")return "System.Single";
             if(type=="Utility.EnumsStorage.UnitTowerSize" && name=="value__")return "System.Byte";
@@ -238,6 +241,8 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if((int)entity>=861 && (int)entity<=866 && method==receiver)
+                return StockComponent(receiver,(int)entity,(int)component-1000);
             if(entity==(P)851 && method==receiver)
             {
                 bool present=component==(P)1138 && Active.VisualFault!="missing" ||

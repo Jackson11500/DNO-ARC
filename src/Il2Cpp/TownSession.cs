@@ -8,8 +8,10 @@ namespace DnoCoop.Il2Cpp
 {
     // Consecutive World records form a revision. Resources is its final
     // record, even if only the buildings changed. No ECS access during Poll.
-    internal sealed partial class TownSession
+    internal sealed partial class TownSession : IDisposable
     {
+        public void Dispose(){native.Dispose();}
+
         const int Limit=32768, Window=128;
         readonly bool host;
         readonly uint epoch;
@@ -54,7 +56,7 @@ namespace DnoCoop.Il2Cpp
             this.opening=opening;
             Require(initial.Count==0 || opening!=null);
             int count=0;
-            native=new NativeTown(world,check);
+            native=new NativeTown(world,check,host,trace);
             foreach(var item in facts.References.Values)
             {
                 if(item.Kind=="farms")
@@ -495,7 +497,8 @@ namespace DnoCoop.Il2Cpp
             if(revision==1 || trace.Sample(3))
                 trace.Event(host?"town-publish":"town-apply",new { revision, count=changes.Length,
                     buildings=buildings.Count, residents=residents.Count, sources=sources.Count, research=research.Current,
-                    trainers=trainers.Count, wood=stock.Values[5], stone=stock.Values[9], money=stock.Values[17] });
+                    trainers=trainers.Count, food=stock.Values[1], wood=stock.Values[5], stone=stock.Values[9],
+                    iron=stock.Values[13], money=stock.Values[17], souls=stock.Values[21] });
         }
 
         void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)

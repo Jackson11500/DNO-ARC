@@ -20,7 +20,8 @@ namespace DnoCoop.Il2Cpp
     // in QuoteTown. Only ExecuteTown may mutate the authoritative simulation.
     internal interface ITownWorld
     {
-        Native.Ref ReadStock(int index);
+        // World identity must remain available through guarded unloading.
+        NativeWorldBinding WorldBinding {get;}
         int FreePeople { get; }
         bool TownChanged { get; }
         // Includes farm fields. A zero prefab asks if any binding survives deletion.
@@ -55,7 +56,7 @@ namespace DnoCoop.Il2Cpp
         void PresentTown(Packet[] changes,ResourcesRecord totals);
     }
 
-    internal sealed partial class NativeTown
+    internal sealed partial class NativeTown : IDisposable
     {
         const string Raw="Components.RawComponents.", Price="Components.Structs.PriceBaseData";
         static readonly string[] Names={"Food","Wood","Stone","Iron","Money","Souls"};
@@ -64,8 +65,23 @@ namespace DnoCoop.Il2Cpp
         readonly ITownWorld world;
         readonly Action check;
 
-        internal NativeTown(ITownWorld world,Action check)
+        const string Resources="Utility.ResourceUtility", Container=Resources+"/CurrentResourceEntityContainer",
+            Entity="Unity.Entities.Entity", Manager="Unity.Entities.EntityManager", Prefab="Unity.Entities.Prefab";
+        readonly NativeWorldBinding binding;
+        readonly SessionTrace trace;
+        readonly ulong[] tokens=new ulong[Names.Length];
+        readonly N.SingletonReader queries;
+        NativeComponents components;
+        bool closed,registered;
+
+        internal NativeTown(ITownWorld world,Action check,bool host,SessionTrace trace)
         {
+            this.trace=trace;
+            if(host)
+            {
+                binding=world.WorldBinding;
+                queries=new N.SingletonReader();
+            }
             this.world=world;
             this.check=check;
             foreach(var name in Names)
@@ -77,30 +93,138 @@ namespace DnoCoop.Il2Cpp
             return N.Int(N.ExactObject(N.Field(value,name),N.Class("System.Int32")));
         }
 
-        // Keep both native representations plus the daily counters. Do not
-        // derive current stock by summing changes, or trust a peer's balances.
-        internal ResourcesRecord Stock(ulong version,int[] available)
+        static void StockCheck(bool ok)
         {
-            check();
-            var result=new ResourcesRecord{Version=version};
-            for(int i=0;i<Names.Length;i++)
-            using(var copy=world.ReadStock(i))
+            if(!ok)throw new InvalidOperationException("Native stock binding changed");
+        }
+
+        void PrepareStock()
+        {
+            if(components!=null)return;
+            StockCheck(N.FieldShape(Resources,"EntityContainer")==Container &&
+                N.FieldShape(Container,"IsInitialized")=="System.Boolean");
+            N.ValueClass(N.Class(Container));
+            N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,Entity);
+            var types=new List<string>{Prefab};
+            foreach(var name in Names)
             {
-                if(copy==null)throw new InvalidOperationException("Missing native stock");
-                P raw=N.ExactObject(copy.Value,N.Class(Raw+"Current"+Names[i]));
-                using(var box=new N.Ref(N.ExactObject(N.Field(raw,"valueContainer"),N.Class(Raw+"CurrentResources"))))
-                {
-                    int n=4*i;
-                    result.Values[n]=Integer(raw,"value");
-                    result.Values[n+1]=Integer(box.Value,"value");
-                    result.Values[n+2]=Integer(box.Value,"dailyIncrease");
-                    result.Values[n+3]=Integer(box.Value,"dailyDecrease");
-                }
-                if(available!=null)
-                    available[i]=N.Int(N.ExactObject(N.ValueCall(raw,"CurrentAmount"),N.Class("System.Int32")));
+                StockCheck(N.FieldShape(Container,name)==Entity);
+                types.Add(Raw+"Current"+name);
             }
-            check();
-            return result;
+            components=new NativeComponents(types);
+        }
+
+        static N.Ref StockDirectory()
+        {
+            var box=new N.Ref(N.ExactObject(N.StaticField(Resources,"EntityContainer"),N.Class(Container)));
+            try
+            {
+                StockCheck(N.Bool(N.ExactObject(N.Field(box.Value,"IsInitialized"),N.Class("System.Boolean"))));
+                return box;
+            }
+            catch {box.Dispose();throw;}
+        }
+
+        // Verify the static container against this World independently on
+        // first use. No entity index or component is inferred from the slot.
+        void VerifySingleton(P manager,string type,ulong token)
+        {
+            P query=queries.Open(manager,type);
+            N.Ref owner=null;
+            try
+            {
+                owner=new N.Ref(query);
+                StockCheck(N.Int(N.ValueCall(owner.Value,"CalculateEntityCount"))==1);
+                using(var local=new N.Ref(N.ExactObject(N.ValueCall(owner.Value,"GetSingletonEntity"),N.Class(Entity))))
+                    StockCheck(N.ReadUInt64(N.Field(local.Value,"m_RawData"))==token);
+            }
+            finally
+            {
+                try {N.ValueCall(query,"Dispose");}
+                finally {if(owner!=null)owner.Dispose();}
+            }
+        }
+
+        static N.Ref StockEntity(P container,int slot)
+        {
+            return new N.Ref(N.ExactObject(N.Field(container,Names[slot]),N.Class(Entity)));
+        }
+
+        void CopyStock(P manager,P debug,P container,int i,ResourcesRecord result,int[] available)
+        {
+            string type=Raw+"Current"+Names[i];
+            using(var entity=StockEntity(container,i))
+            {
+                P value=entity.Value;
+                ulong token=N.ReadUInt64(N.Field(value,"m_RawData"));
+                StockCheck(token!=0 && (!registered || tokens[i]==token) &&
+                    N.Bool(N.ValueCall(manager,"Exists",N.Unbox(value))) &&
+                    !components.Has(manager,value,Prefab) && components.Has(manager,value,type));
+                if(!registered)VerifySingleton(manager,type,token);
+                using(var copy=components.Read(debug,value,type,"Missing native stock"))
+                {
+                    P raw=copy.Value;
+                    using(var box=new N.Ref(N.ExactObject(N.Field(raw,"valueContainer"),N.Class(Raw+"CurrentResources"))))
+                    {
+                        int n=4*i;
+                        result.Values[n]=Integer(raw,"value");
+                        result.Values[n+1]=Integer(box.Value,"value");
+                        result.Values[n+2]=Integer(box.Value,"dailyIncrease");
+                        result.Values[n+3]=Integer(box.Value,"dailyDecrease");
+                    }
+                    if(available!=null)
+                        available[i]=N.Int(N.ExactObject(N.ValueCall(raw,"CurrentAmount"),N.Class("System.Int32")));
+                }
+                tokens[i]=token;
+            }
+        }
+
+        // Sample all six resources in one manager revision on the host.
+        // A replaced directory cannot contribute part of a settlement.
+        internal ResourcesRecord Stock(ulong version,int[] available,string phase="publish")
+        {
+            int slot=-1;
+            try
+            {
+                check();
+                StockCheck(!closed && binding!=null && world.WorldBinding==binding && binding.Matches());
+                PrepareStock();
+                var result=new ResourcesRecord{Version=version};
+                P origin=binding.Root.Value;
+                using(var manager=new N.Ref(N.ExactObject(N.Call(origin,"get_EntityManager"),N.Class(Manager))))
+                {
+                    P m=manager.Value;
+                    int revision=N.Int(N.ValueCall(m,"get_Version"));
+                    StockCheck(N.ValueCall(m,"get_World")==origin);
+                    using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
+                    using(var container=StockDirectory())
+                        for(slot=0;slot<Names.Length;++slot)
+                            CopyStock(m,debug.Value,container.Value,slot,result,available);
+                    using(var current=StockDirectory())
+                        for(slot=0;slot<Names.Length;++slot)
+                            using(var entity=StockEntity(current.Value,slot))
+                                StockCheck(N.ReadUInt64(N.Field(entity.Value,"m_RawData"))==tokens[slot] &&
+                                    N.Bool(N.ValueCall(m,"Exists",N.Unbox(entity.Value))));
+                    StockCheck(N.Int(N.ValueCall(m,"get_Version"))==revision && N.ValueCall(m,"get_World")==origin);
+                    check();
+                    StockCheck(!closed && world.WorldBinding==binding && binding.Matches());
+                    if(!registered)trace.Event("stock-bound",new {count=Names.Length,revision});
+                    registered=true;
+                    return result;
+                }
+            }
+            catch
+            {
+                trace.Event("stock-failed",new {phase,resource=slot>=0 && slot<Names.Length?Names[slot]:"directory"});
+                throw;
+            }
+        }
+
+        public void Dispose()
+        {
+            closed=true;
+            if(components!=null)components.Dispose();
+            components=null;
         }
 
         static CommandResult Refuse(ResultCode code)
@@ -174,7 +298,7 @@ namespace DnoCoop.Il2Cpp
                 return new CommandResult{Code=ResultCode.Committed,Applied=1};
             var before=new int[Names.Length];
             var after=new int[Names.Length];
-            Stock(1,before);
+            Stock(1,before,"before");
             for(int i=0;i<due.Length;i++)
             {
                 if(due[i]<0 && (long)before[i]+due[i]<0)return Refuse(ResultCode.InsufficientResources);
@@ -190,7 +314,7 @@ namespace DnoCoop.Il2Cpp
             if(request.Operation==Operation.Disband &&
                 (long)world.FreePeople-beforePeople!=(reply.Code==ResultCode.Committed?1:0))
                 throw new InvalidOperationException("Disband population mismatch");
-            Stock(1,after);
+            Stock(1,after,"after");
             for(int i=0;i<due.Length;i++)
                 if((long)after[i]-before[i]!=(reply.Code==ResultCode.Committed?due[i]:0))
                     throw new InvalidOperationException("Town balance mismatch");

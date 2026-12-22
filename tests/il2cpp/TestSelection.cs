@@ -17,6 +17,13 @@ namespace DnoCoop.Il2Cpp
         {
             internal P Open(P manager,string component)
             {
+                if(component.StartsWith("Components.RawComponents.Current",StringComparison.Ordinal))
+                {
+                    if(!Active.Host || manager!=(P)2 || Active.StockSlot!=-1 || Active.InQuery)
+                        throw new Exception("overlapping stock query");
+                    Active.StockSlot=(int)Class(component)-30;
+                    return (P)868;
+                }
                 if(manager!=(P)2 || component!="Components.RawComponents.Selected" || Active.Selected==null ||
                     Active.InQuery || Active.InArray || !Active.Dispatching)
                     throw new Exception("selection query outside original dispatch");

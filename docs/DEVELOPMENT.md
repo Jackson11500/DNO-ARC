@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -105,6 +105,12 @@
 沿用可靠 World 通道的 Skills 记录。每个友方单位独立编号，从版本 1 起连续应用。出生确认后才会发送，退场后不能再应用。主机按部队采样轮换检查变动，操作后优先刷新。状态不变时不重发，技能被移除时清空客机显示。客机不能执行技能或推进计时。日志按单位和版本对照 `skills-publish` 与 `skills-apply`，再查 `skill-commit` 的 selected、unchanged 和 applied。错误原因见 skill-clock、skill-revision、skill-mask、skill-readback 和 skill-receipt。
 
 离线已覆盖三方交叉操作、并发开关、暂停与恢复、失效和失败回执。原版 UnitAutoCastCommand 的参数暂按 Heal 枚举值识别，未知值拒绝。技能时间字段暂按剩余秒数换算成房主模拟截止时间。仍需在游戏核对参数、计时单位、原版施法及冷却 UI，实际写入和显示由待接入的 INativeMapWorld 提供。
+
+## 共享库存和原版资源容器
+
+房主在初次同步时读取 Utility.ResourceUtility.EntityContainer，核对 IsInitialized 和六个原始实体。食物、木材、石料、铁、金币和灵魂各自按当前世界唯一的 Current 组件查询，再与原版容器对应。每次发布、扣费或退款前后，在同一世界版本内读取 value、valueContainer 和每日收支。可用数量由原生 CurrentAmount 计算。读取完再复核容器、实体存活和完整代次。原版执行前检查余额，执行后核对实际变化，不追加扣费或自动重试。
+
+房主应有且仅有一次 stock-bound。stock-failed 的 phase 区分 publish、before 和 after，resource 指向具体资源或整个目录。两端按相同城镇版本对照 town-publish 和 town-apply 的六种库存。-Scenario stock 注入资源目录替换、查询结果不唯一、缺失组件和错误结算，复用三人暂停建造与交叉退款场景。原版实体是否始终唯一、延迟结算、资源上限、人口、原始配方报价和执行器仍需游戏侧核验。
 
 ## 市场与飞艇
 

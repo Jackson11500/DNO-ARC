@@ -121,6 +121,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
+            if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
             if(type==(IntPtr)11 && value==(IntPtr)851)return value;
             if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
                 type==(IntPtr)800 && value==(IntPtr)814 || type==(IntPtr)120 && value==(IntPtr)815)return value;
@@ -155,6 +156,9 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)868)return StockQuery(name);
+            if(name=="Exists" && args.Length==1 && (int)args[0]>=861 && (int)args[0]<=866)
+                return (IntPtr)(Active.StockFault=="gone"?0:1);
             if((int)value==740)return BufferValue(name,args);
             if((int)value>=680 && (int)value<=686)return FogCall(value,name,args);
             if(value==(IntPtr)102 && name=="GetData")return (IntPtr)103;
@@ -221,6 +225,7 @@ namespace DnoCoop.Il2Cpp
                 }
                 throw new Exception("unexpected attack value");
             }
+            if(v>=860 && v<=867)return StockField(v,name);
             if(v==137 && name=="Bar")return (IntPtr)851;
             if(v==851 && name=="m_RawData")return (IntPtr)(long)(Active.VisualFault=="self"?Active.Friendly:
                 Active.Host?1101UL:2101UL);
@@ -853,6 +858,25 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("stock-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=g.Released=true;
+                string issue=fault.Substring(6);
+                bool command=issue=="before" || issue=="after";
+                if(command)Wait(()=>sessions.All(s=>s.Running),poll);
+                h.StockFault=issue;
+                if(command)Check(sessions[1].Submit(Build(2,2)),"guest request before stock replacement");
+                Abort(()=>Wait(()=>command?g.Results.Count!=0:sessions.All(s=>s.Running),poll),h,fault);
+                string log=File.ReadAllText(sessions[0].TracePath);
+                string phase=command?issue:"publish";
+                Check(log.Contains("stock-failed") && log.Contains("\"phase\":\""+phase+"\"") &&
+                    log.Contains(issue=="wrong-type"?"stock-component":"stock-binding") && h.StockSlot==-1 &&
+                    h.TownWrites==(issue=="after"?1:0) && g.TownWrites==0 && g.Results.Count==0 &&
+                    g.StockDirectories==0 && g.LocalSteps==0 && g.Displays==(command?1:0),
+                    "no success, retry or independent balance on "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("visual-",StringComparison.Ordinal))
             {
                 string issue=fault.Substring(7);
@@ -1062,7 +1086,9 @@ static partial class TestCoopSession
                 Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
-                Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
+                drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
+                drivers.Skip(1).All(d=>d.StockDirectories==0) &&
+                Native.ComponentPins<=7+players*(18+NativeBattle.SkillComponents.Length),
                 "one world and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("farm",StringComparison.Ordinal))
             {FarmPlay(drivers,sessions,poll,fault);return;}
@@ -1744,6 +1770,12 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="stock")
+        {
+            foreach(string issue in new[]{"uninitialized","duplicate","foreign","gone","missing","prefab","wrong-type",
+                "version","rebound","before","after"})Run(2,"stock-"+issue);
+            if(focus=="stock"){Run(3,"town");Run(2,"settlement");}
+        }
         if(focus==null || focus=="garrison")
             foreach(string name in new[]{"destroyed","length","size","owner","count","generation","position","holder","index"})
                 Run(2,"seat-"+name);

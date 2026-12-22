@@ -40,9 +40,6 @@ namespace DnoCoop.Il2Cpp
         MapReplica CaptureCheckpoints(NativeCapture mapping, NativeSaveFacts facts);
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
-        // Keep the binding stable through replica restoration after Stop. Inventory,
-        // input and entity references all use Generation, not Unity's raw number.
-        NativeWorldBinding WorldBinding { get; }
         bool OwnsWorld { get; }
         bool ControlsAllowed { get; }
         // Consume confirmed UI events once, with the revision displayed to the
@@ -914,6 +911,7 @@ namespace DnoCoop.Il2Cpp
                 if(fogView!=null)fogView.Dispose();
                 if(pings!=null)pings.Dispose();
                 if(inputReader!=null)inputReader.Dispose();
+                if(town!=null)town.Dispose();
                 if(units!=null)units.Dispose();
                 if(motion!=null) motion.Freeze();
                 if(orders!=null) orders.Freeze();

@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -241,8 +241,13 @@ if($Members){
     foreach($name in 'Food','Wood','Stone','Iron','Money'){
         $wanted.Add("DNO.Main|$resource|field|$name||$resource".Replace('|',"`t"),0)
     }
+    $directory='Utility.ResourceUtility/CurrentResourceEntityContainer'
+    $wanted.Add("DNO.Main|Utility.ResourceUtility|field|EntityContainer||$directory".Replace('|',"`t"),0)
+    $wanted.Add("DNO.Main|$directory|field|IsInitialized||System.Boolean".Replace('|',"`t"),0)
+    $wanted.Add("Unity.Entities|Unity.Entities.EntityQuery|method|GetSingletonEntity|0|Unity.Entities.Entity".Replace('|',"`t"),0)
     $raw='Components.RawComponents'
     foreach($name in 'Food','Wood','Stone','Iron','Money','Souls'){
+        $wanted.Add("DNO.Main|$directory|field|$name||Unity.Entities.Entity".Replace('|',"`t"),0)
         $type="$raw.Current$name"
         $wanted.Add("DNO.Main|$type|method|CurrentAmount|0|System.Int32".Replace('|',"`t"),0)
         $wanted.Add("DNO.Main|$type|field|value||System.Int32".Replace('|',"`t"),0)
@@ -461,9 +466,13 @@ if($ProcessPair) {
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
+        $stockBind=@($rows|Where-Object action -eq 'stock-bound')
+        if(($role -eq 'host' -and ($stockBind.Count -ne 1 -or $stockBind[0].data.count -ne 6)) -or
+            ($role -eq 'guest' -and $stockBind.Count -ne 0)){throw "Unexpected $role resource access"}
         $stock=@($rows|Where-Object {$_.action -in 'town-publish','town-apply'})
         $build=@($rows|Where-Object action -eq 'construction')
         if(($stock.data.revision -join ',') -ne '1,2,3,4,5' -or
+            @($stock|Where-Object {$_.data.food -ne 30 -or $_.data.iron -ne 4 -or $_.data.souls -ne 1 -or $_.data.money -ne 30}).Count -or
             ($stock.data.wood -join ',') -ne '50,20,50,20,50' -or
             ($stock.data.stone -join ',') -ne '8,6,8,6,8' -or
             ($stock.data.buildings -join ',') -ne '1,2,1,2,1' -or

@@ -42,6 +42,7 @@ namespace DnoCoop.Il2Cpp
         }
         static P TownClass(string type)
         {
+            if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")return (P)860;
             if(type=="Components.UnitBase")return (P)102;
             if(type=="Components.Structs.UnitBaseData")return (P)103;
             if(type=="Components.Citizen")return (P)104;
@@ -71,6 +72,40 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.Structs.PriceBaseData")return (P)50;
             if(type=="System.Int32")return (P)51;
             throw new Exception(type);
+        }
+        static P StockField(int v,string name)
+        {
+            var d=Active;
+            if(v==860)
+            {
+                if(name=="IsInitialized")return (P)(d.StockFault=="uninitialized"?6400:6401);
+                int offset=Array.IndexOf(names,name);
+                if(offset<0)throw new Exception("unknown resource directory slot");
+                return (P)(861+offset);
+            }
+            if(name!="m_RawData")throw new Exception("untyped stock read");
+            if(v==867)return (P)9000;
+            bool stale=v==862 && (d.StockFault=="before" || d.StockFault=="after" && d.TownWrites>0 ||
+                d.StockFault=="rebound" && d.StockDirectories>1);
+            return (P)(long)((ulong)v+(stale?1UL<<39:0));
+        }
+        static P StockQuery(string method)
+        {
+            var d=Active;
+            if(d.StockSlot<0 || !d.Host)throw new Exception("no active resource lookup");
+            if(method=="CalculateEntityCount")return Number(d.StockFault=="duplicate"?2:1);
+            if(method=="GetSingletonEntity")return (P)(d.StockFault=="foreign"?867:861+d.StockSlot);
+            if(method=="Dispose"){d.StockSlot=-1;++d.StockDisposals;return P.Zero;}
+            throw new Exception("unknown stock query");
+        }
+        static P StockComponent(P receiver,int v,int kind)
+        {
+            bool present=kind==v-861+30 && Active.StockFault!="missing" || kind==91 && Active.StockFault=="prefab";
+            if(receiver==(P)2)return (P)(present?6401:6400);
+            if(receiver!=(P)81 || !present)throw new Exception("unknown resource type");
+            ++Active.StockCopies;
+            if(kind==34 && Active.StockFault=="version")++Active.Version;
+            return (P)(Active.StockFault=="wrong-type"?40:kind);
         }
         static P TownField(int v,string name)
         {
@@ -368,11 +403,8 @@ static partial class TestCoopSession
         readonly List<Packet> changes=new List<Packet>();
         ulong nextBuilding=150;
         public bool TownChanged {get{return changes.Count>0;}}
-        public Native.Ref ReadStock(int i)
-        {
-            if(!Host || CurrentBoundary!=RootBoundary.Simulation)throw new Exception("guest or unfenced stock");
-            return new Native.Ref((P)(30+i));
-        }
+        internal int StockDirectories,StockSlot=-1,StockDisposals,StockCopies;
+        internal string StockFault;
         internal bool RefuseBuilding;
         internal string BuildingFault;
         internal int FrozenReads;

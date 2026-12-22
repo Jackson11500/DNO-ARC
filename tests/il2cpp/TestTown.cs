@@ -953,6 +953,9 @@ static partial class TestCoopSession
                 path.Modifiers=(P)62;
                 path.Direction=(P)67;
                 driver.UiDirX=.6f;driver.UiDirZ=-.8f;
+                Check(guest.Translate(path.Key(),path)==null,"dragged facing requires its preview "+key);
+                path.Formation=new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,
+                    Groups=new[]{new FormationGroup{ObjectId=17}}};
                 var order=guest.Translate(path.Key(),path);
                 Check(order.Mode==CommandMode.Replace && order.X==11 && order.Z==15 &&
                     order.DirectionX==.6f && order.DirectionZ==-.8f,"resolved command and facing "+key);

@@ -34,7 +34,6 @@ namespace DnoCoop.Il2Cpp
         bool ConfirmedUnload(ulong generation);
         void RequestUnload();
         bool Unloaded {get;}
-        P Menu {get;}
         void ValidatePayload(string path,SessionManifest manifest);
         void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts);
         void Stop();
@@ -123,7 +122,7 @@ namespace DnoCoop.Il2Cpp
             hooks=new NativeGameHooks(port,binding);
             sites=expected;
             Require(Owner &&
-                port.Menu==menu && port.OpeningActors==null && !port.Unloaded &&
+                Menu==menu && port.OpeningActors==null && !port.Unloaded &&
                 hooks.Snapshot().Same(default(NativeCallbackTable)) && Live && InputIntercepted &&
                 NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence));
         }
@@ -142,7 +141,24 @@ namespace DnoCoop.Il2Cpp
         public bool CaptureContractVerified {get{return host && DecoderVerified && port.CaptureContractVerified;}}
         public bool Unloaded {get{return Owner && port.Unloaded;}}
         public bool OwnsWorld {get{return Live && !port.Unloaded && launch!=null && port.OwnsWorld;}}
-        public P Menu {get{return Owner?port.Menu:P.Zero;}}
+        public P Menu {get{return Owner && !disconnected?NativeLoad.CurrentMenu():P.Zero;}}
+
+        bool reportedReturnWait,reportedReturn;
+        bool UnloadReported
+        {
+            get{return Registered && port.Unloaded && (host || port.ConfirmedUnload(binding.Generation));}
+        }
+        public bool CanReleaseAfterUnload
+        {
+            get
+            {
+                if(!UnloadReported)return false;
+                bool ready=NativeLoad.ReturnedMenu(binding.Root.Value,binding.RawSequence) && UnloadReported;
+                if(launch!=null && !ready && !reportedReturnWait){reportedReturnWait=true;launch.Report("menu-return-wait");}
+                if(launch!=null && ready && !reportedReturn){reportedReturn=true;launch.Report("menu-return-verified");}
+                return ready;
+            }
+        }
 
         // Bind the mapped ECS inventory privately first. Normal UI and
         // command access stay unavailable until the session publishes this
@@ -167,8 +183,7 @@ namespace DnoCoop.Il2Cpp
 
         bool INativeReplicaHooks.Unloaded(ulong generation)
         {
-            return Registered && !host && generation==binding.Generation &&
-                port.Unloaded && port.ConfirmedUnload(generation);
+            return !host && generation==binding.Generation && CanReleaseAfterUnload;
         }
 
         IOpeningActors INativeReplicaHooks.BoundActors {get{return mapped;}}
@@ -206,7 +221,7 @@ namespace DnoCoop.Il2Cpp
             if(!Owner || role!=host || stopping || choice==null || !port.Armed(role,choice.Freeze()) ||
                 !Live || !InputIntercepted || port.Unloaded)return false;
             if(launch!=null)return selected.Same(choice) && launch.Callbacks.Table.Same(ReadCallbacks());
-            return port.Menu==menu && hooks.Snapshot().Same(default(NativeCallbackTable)) &&
+            return Menu==menu && hooks.Snapshot().Same(default(NativeCallbackTable)) &&
                 NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence);
         }
 
@@ -214,7 +229,7 @@ namespace DnoCoop.Il2Cpp
         {
             Require(next!=null && launch==null && !stopping && next.Game==this && next.WorldBinding==binding &&
                 next.Callbacks.Table.Generation==binding.Generation && sites.Same(next.Callbacks.Table.Sites) &&
-                InputIntercepted && !port.Unloaded && port.Menu==menu &&
+                InputIntercepted && !port.Unloaded && Menu==menu &&
                 hooks.Snapshot().Same(default(NativeCallbackTable)));
             selected=next.SelectedMap;
             selected.Validate();
@@ -273,9 +288,9 @@ namespace DnoCoop.Il2Cpp
         void Install(NativeHookPoint point,P method,P entry,int size,NativeCallbackTable expected)
         {
             Require(method!=P.Zero && entry!=P.Zero && size>=0 && !stopping && Live && InputIntercepted &&
-                !port.Unloaded && port.Menu==menu);
+                !port.Unloaded && Menu==menu);
             hooks.Install(launch,point,method,entry,size);
-            Require(!stopping && Live && InputIntercepted && !port.Unloaded && port.Menu==menu &&
+            Require(!stopping && Live && InputIntercepted && !port.Unloaded && Menu==menu &&
                 expected.Same(hooks.Snapshot()));
         }
 

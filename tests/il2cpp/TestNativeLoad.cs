@@ -323,6 +323,7 @@ namespace DnoCoop.Il2Cpp
                 if (manager == OtherManager && DefaultWorld == Replacement) return 0;
                 if (manager != Manager || ManagerWorld != World || DefaultWorld != World || Retired)
                     throw new Exception("Stale manager query");
+                if(Fault=="changing menu")++readVersion;
                 if (Fault == name) return 1;
                 return Entities.Contains(Get(TypeOf(name)) as Type) ? 1 : 0;
             }
@@ -332,7 +333,7 @@ namespace DnoCoop.Il2Cpp
             switch (name)
             {
                 case "CurrentThreadIsMainThread": return Box(Fault != "thread");
-                case "get_Instance": return Menu;
+                case "get_Instance": return Fault=="no menu"?P.Zero:Menu;
                 case "GetSceneByBuildIndex":
                     if(type!="UnityEngine.SceneManagement.SceneManager" || args.Length!=1 || *(int*)args[0]!=17 ||
                         Entities.Contains(typeof(LoadSceneData)) || Fault=="Components.RawComponents.LoadSceneInProgress")
@@ -568,23 +569,44 @@ namespace DnoCoop.Il2Cpp
                 !NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence+1),"menu bound to live world sequence");
             Check(NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0,
                 "idle menu proof uses the original manager");
+            foreach(string cause in new[]{"thread","game","editor","no menu"})
+            {
+                Native.Reset(cause);
+                Check(NativeLoad.CurrentMenu()==P.Zero && !NativeLoad.ReturnedMenu(Native.World,Native.Sequence) &&
+                    Native.Pins==0,"ignore unavailable or foreign menu "+cause);
+            }
+            Native.Reset("changing menu");
+            Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) &&
+                !NativeLoad.ReturnedMenu(Native.World,Native.Sequence) && Native.Pins==0,"reject structural drift during menu check");
+            Native.Reset("");
             NativeStart.PendingStart=true;
+            Check(NativeLoad.CurrentMenu()==Native.Menu && NativeLoad.ReturnedMenu(Native.World,Native.Sequence) &&
+                !NativeLoad.ReturnedMenu(Native.World,Native.Sequence+1) && NativeStart.PendingStart && Native.Pins==0,
+                "observe original menu without freeing pending settings");
             Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence),"pending host settings retain the gate");
             NativeStart.PendingStart=false;
             Native.State=4;
-            Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence),"mission transition is not idle");
-            foreach(var marker in new[]{"Components.RawComponents.LoadData","Components.RawComponents.LoadSceneInProgress",
+            Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) &&
+                !NativeLoad.ReturnedMenu(Native.World,Native.Sequence),"mission transition is not idle");
+            foreach(var marker in new[]{"Components.RawComponents.LoadSceneData","Components.RawComponents.UnloadSceneInProgress",
+                "Components.RawComponents.LoadData","Components.RawComponents.LoadSceneInProgress",
                 "Components.RawComponents.UnloadSceneData","Components.SingletonComponents.BeginGameWorldUnloadingSingleton",
                 "Components.SingletonComponents.GameRunningSingleton"})
             {
                 Native.Reset(marker);
                 Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0 &&
-                    Native.Mutations==0,"busy scene cannot be retired "+marker);
+                    !NativeLoad.ReturnedMenu(Native.World,Native.Sequence) && Native.Mutations==0,"busy scene cannot be retired "+marker);
             }
             Native.Reset("");
             Native.MenuManager=Native.OtherManager;
             Check(!NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0,
                 "menu manager cannot transfer to a different world");
+            Check(!NativeLoad.ReturnedMenu(Native.World,Native.Sequence),"reject foreign menu manager");
+            Native.DefaultWorld=Native.Replacement;
+            Check(!NativeLoad.ReturnedMenu(Native.World,Native.Sequence),"new menu cannot retire a live world");
+            Native.Retired=true;
+            Check(NativeLoad.ReturnedMenu(Native.World,Native.Sequence) && Native.Pins==0,
+                "allow replacement after original world retirement");
             Native.Reset("");
             string message = null;
             NativeLoad.Inspect(s => message = s);
@@ -743,8 +765,12 @@ namespace DnoCoop.Il2Cpp
             Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "wrapper retained in active world");
             Native.Fault = "";
             Native.Loading = true;
-            Check(!NativeLoad.ReleaseAfterUnload(Native.Menu), "loader-owned wrapper retained");
+            Native.State=8;
+            Check(!NativeLoad.ReturnedMenu(Native.World,Native.Sequence) &&
+                !NativeLoad.ReleaseAfterUnload(Native.Menu), "loader-owned wrapper retained");
             Native.Loading = false;
+            Check(NativeLoad.ReturnedMenu(Native.World,Native.Sequence) && Native.Pins==3 && Native.Destroyed==0,
+                "menu return check retains owned payload until release");
             Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && NativeLoad.ReleaseAfterUnload(Native.Menu) &&
                 Native.Destroyed == 1 && Native.Pins == 0, "only release once after unload");
             Console.WriteLine("Checks passed " + checks);

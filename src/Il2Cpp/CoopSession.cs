@@ -52,6 +52,7 @@ namespace DnoCoop.Il2Cpp
         IntPtr Menu { get; }
         bool DecoderVerified { get; }
         bool Unloaded { get; }
+        bool CanReleaseAfterUnload { get; }
         bool CaptureContractVerified { get; }
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);

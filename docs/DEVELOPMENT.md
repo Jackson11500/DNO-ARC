@@ -14,6 +14,8 @@ NativeGameScenes 以本机 GameWorldSceneIndex、GameUISceneIndex 和 GameWorldL
 
 正式入口和双进程测试共用 NativeMapWorld.Prepare。先核对开局所需的本机接口，取得默认 Unity 世界强引用，核对菜单空闲状态。游戏端须通过 NativeMapWorld.Register 在本进程登记一次，提供原版调用位置、真实的输入和更新拦截及战场对象。本局绑定由开局流程创建，游戏端不能另选世界。当前仅测试提供 INativeGamePort。未登记时日志显示 missing-game-port，仍只允许选图。若本地实现无法取得已安装的拦截器，记录 sites-not-installed。成功时记录 Room adapter stage=bound 和本地代次。正式入口没有测试替身或强制放行开关。
 
+NativeLoad.CurrentMenu 在 Unity 主线程读取原版菜单实例，排除游戏中、编辑器和失效实例。开图前和卸载确认都核对菜单所属世界、原始序号、任务状态和七项场景标志，读取期间实体管理器结构版本不得变化。已提交的会话收到原版卸载信号后，若菜单尚未空闲，记录一次 menu-return-wait，保留客机隔离并停止重复调用卸载系统。返回不同世界的菜单还需看到原世界已经销毁。加载器持有客机载入对象时继续等待。读回通过记录 menu-return-verified，原世界强引用保留至回调全部撤销。确认过程不会释放载入对象，仍由各自的退出路径处理。
+
 NativeMapWorld 在连接时锁定当前选择、世界及回调来源，对收到的地图再次比对本地游戏、模组、结构、地图内容、局号和难度。客机仅在模拟组已隔离且没有独立步进时接收一次载入准备。开图登记与游玩使用同一套本地战场对象。已卸载的世界不能接受指令，物理回调仍需保持至原版循环恢复并确认清空。
 
 NativeMapWorld 现也实现 INativeReplicaHooks。客机侧分别核对本次安装的来源、回调表、调度实例和世界代次。ReadSites 必须读回实际有效的拦截点，失效时清零相应位置，不能只枚举原版方法当成安装成功。加载器完成映射，原版作业排空后，绑定代码把本地实体索引与本次已核实目录逐一核对，覆盖单位、建筑、田地和关联乘员。检查期间禁止外部输入、普通帧重入和独立模拟。guest-map-bound 应在 loader-held 之后和 loader-started 之前，公开登记须使用同一份索引。退出请求只发一次，卸载证据必须匹配代次。

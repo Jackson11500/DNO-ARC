@@ -409,7 +409,7 @@ namespace DnoCoop.Il2Cpp
         {
             // A throw may follow an irreversible native write. Keep the
             // fence until observed removal, never replay a failed request.
-            if(invalid)return;
+            if(invalid || game.Unloaded)return;
             try
             {
                 Begin(RootBoundary.Initialization);

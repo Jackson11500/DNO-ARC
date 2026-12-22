@@ -398,17 +398,53 @@ namespace DnoCoop.Il2Cpp
                 return SameWorld(menu,manager.Value,world,sequence);
         }
 
+        internal static P CurrentMenu()
+        {
+            if(!N.Bool(N.Static("UnityEngine.Object","CurrentThreadIsMainThread")))return P.Zero;
+            P menu=N.Static(Menu,"get_Instance");
+            return menu!=P.Zero && InMenu(menu)?menu:P.Zero;
+        }
+
+        // A menu can be visible while a transition still owns the ECS world.
+        // A read-only check must never destroy the guest payload or settings.
+        static bool StableMenu(P menu,P world,ulong sequence)
+        {
+            if(!CanSubmit(menu,world,sequence))return false;
+            using(var manager=new N.Ref(N.ExactObject(N.Field(menu,"entityManager"),N.Class(Manager))))
+            using(var options=new N.Ref(N.StaticField(Options,"Instance")))
+            {
+                P m=manager.Value;
+                int idle=N.Int(N.StaticField(Open,"Menu"));
+                if(!SameWorld(menu,m,world,sequence) ||
+                    N.Int(N.Field(options.Value,"currentMissionOpenState"))!=idle)return false;
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                return Vacant(new N.SingletonReader(),m) && (owned==null || !LoaderUsesWrapper(world)) &&
+                    SameWorld(menu,m,world,sequence) && N.Int(N.ValueCall(m,"get_Version"))==version &&
+                    N.StaticField(Options,"Instance")==options.Value &&
+                    N.Int(N.Field(options.Value,"currentMissionOpenState"))==idle;
+            }
+        }
+
+        internal static bool ReturnedMenu(P prior,ulong sequence)
+        {
+            if(starting || prior==P.Zero || (origin!=null &&
+                (origin.Value!=prior || originSequence!=sequence)))return false;
+            P menu=CurrentMenu();
+            if(menu==P.Zero)return false;
+            P world=N.Static(World,"get_DefaultGameObjectInjectionWorld");
+            if(world==P.Zero || !N.Bool(N.Call(world,"get_IsCreated")))return false;
+            ulong actual=N.ReadUInt64(N.Call(world,"get_SequenceNumber"));
+            if(world==prior ? actual!=sequence : N.Bool(N.Call(prior,"get_IsCreated")))return false;
+            return StableMenu(menu,world,actual) && !starting &&
+                (world==prior || !N.Bool(N.Call(prior,"get_IsCreated")));
+        }
+
         // A cancelled handshake has no scene to unload. An unchanged menu
         // alone is insufficient while another scene or game is transitioning.
         internal static bool IdleMenu(P menu,P world,ulong sequence)
         {
-            if(starting || owned!=null || NativeStart.PendingStart || !CanSubmit(menu,world,sequence))return false;
-            using(var manager=new N.Ref(N.ExactObject(N.Field(menu,"entityManager"),N.Class(Manager))))
-            using(var options=new N.Ref(N.StaticField(Options,"Instance")))
-                return SameWorld(menu,manager.Value,world,sequence) &&
-                    N.Int(N.Field(options.Value,"currentMissionOpenState"))==N.Int(N.StaticField(Open,"Menu")) &&
-                    Vacant(new N.SingletonReader(),manager.Value) && SameWorld(menu,manager.Value,world,sequence) &&
-                    !starting && owned==null && !NativeStart.PendingStart;
+            return !starting && owned==null && !NativeStart.PendingStart && StableMenu(menu,world,sequence) &&
+                !starting && owned==null && !NativeStart.PendingStart;
         }
 
         static bool InMenu(P menu)

@@ -1012,6 +1012,14 @@ namespace DnoCoop.Il2Cpp
     }
     internal static class NativeLoad
     {
+        internal static IntPtr CurrentMenu(){return Native.Active.Menu;}
+        internal static bool ReturnedMenu(IntPtr prior,ulong sequence)
+        {
+            var d=Native.Active;
+            if(prior!=d.Pointer || d.WorldBinding.Root.Value!=prior || d.RawSequence!=sequence || !d.Unloaded)
+                throw new Exception("lost unload world");
+            return !d.MenuBusy && d.Menu==(IntPtr)200;
+        }
         internal static void VerifyContract(){++Native.Active.LoadChecks;}
         internal static bool ReadingSubmission(IntPtr world,ulong sequence,IntPtr loader)
         {
@@ -1399,6 +1407,7 @@ static partial class TestCoopSession
         internal bool GameQuery;
         internal int GameReads;
         public bool Unloaded {get;set;}
+        public bool CanReleaseAfterUnload {get{return Unloaded;}}
         public bool CanRelease {get{return Unloaded;}}
         internal bool MenuBusy,FailStop;
         public int Jobs,Loads;

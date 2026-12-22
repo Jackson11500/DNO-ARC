@@ -551,7 +551,7 @@ namespace DnoCoop.Il2Cpp
                 return true;
             }
         }
-        public bool CanRelease { get {return stopped && (game.Unloaded || CancelledInMenu);} }
+        public bool CanRelease { get {return stopped && (game.Unloaded ? game.CanReleaseAfterUnload : CancelledInMenu);} }
 
         public void Stop()
         {

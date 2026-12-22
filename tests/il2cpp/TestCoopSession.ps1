@@ -563,7 +563,7 @@ if($ProcessPair) {
             'guest-hud-disabled','guest-hud-refresh')}
         $expected+=@('producer-enter-Confirm','original-input-queued','stopping')
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}
-        $expected+=@('producers-released','detached')
+        $expected+=@('menu-return-wait','menu-return-verified','producers-released','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
         $elapsed=0L
         for($i=0;$i -lt $expected.Count;$i++){

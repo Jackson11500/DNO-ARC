@@ -691,7 +691,8 @@ namespace DnoCoop.Il2Cpp
 
         void ReleaseBinding()
         {
-            if(binding!=null)binding.Dispose();
+            // A launch owns this root through menu verification and callback drain.
+            if(binding!=null && !(hooks is NativeLaunch))binding.Dispose();
             binding=null;
         }
 

@@ -863,7 +863,8 @@ static partial class TestCoopSession
         public NativeCallbackTable ReadCallbacks(){return Connected?Launch.Game.ReadCallbacks():callbacks;}
         public bool Disconnect(NativeLaunch owner)
         {
-            if(owner!=Launch || RootDispatch.Active!=null || Stopped!=1)
+            if(owner!=Launch || RootDispatch.Active!=null || Stopped!=1 ||
+                (Connected && WorldBinding.Root.Value!=Pointer))
                 throw new Exception("callbacks disconnected before schedule retirement");
             ++DrainAttempts;
             if(HoldDrain){HoldDrain=false;return false;}
@@ -1222,8 +1223,13 @@ static partial class TestCoopSession
                         Launch.BeforeReplicaManaged(Pointer,(IntPtr)977))return false;
                 }
             }
+            MenuBusy=true;
             Unloaded=true;
             if(!Host)World.Removed=World.SequenceNumber;
+            loop.Frame();
+            if(!Scheduled(false) || Launch.CanRelease || WorldBinding.Root.Value!=Pointer || loop.Closing ||
+                loop.Simulations!=before || !Host && (World.State[8] || UnloadUpdates!=2))return false;
+            MenuBusy=false;
             loop.Frame();
             if(!Scheduled(false) || Native.Pins==0)return false;
             loop.Frame();

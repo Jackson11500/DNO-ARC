@@ -176,6 +176,9 @@ namespace DnoCoop.Il2Cpp
 
         internal static string FieldShape(string type,string name)
         {
+            if(type==LayoutComponent && name=="Container")return LayoutData;
+            if(type==LayoutData)return LayoutShapes[Array.IndexOf(LayoutFields,name)];
+            if(type=="Unity.Mathematics.int2" && (name=="x" || name=="y"))return "System.Int32";
             if(type=="Unity.Entities.WorldTime" && name=="Time")return "Unity.Core.TimeData";
             if(type=="Unity.Core.TimeData" && name=="DeltaTime")return "System.Single";
             if(type==PrefabRegistry && name=="PrefabsMap")return PrefabTable;
@@ -264,6 +267,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static string BoxShape(P p)
         {
+            if((int)p>=181 && (int)p<=184)return LayoutShapes[(int)p-181];
             if(p==(P)983)return Active.CatalogFault=="shape"?"System.Int32":PrefabTable;
             if(p==(P)850)return Active.IndexFault=="shape"?"System.UInt64[]":"Unity.Entities.Entity[]";
             if(p==(P)681 || p==(P)682)return Active.FogFault=="shape"?"System.Int32[]":GridType;
@@ -323,6 +327,11 @@ namespace DnoCoop.Il2Cpp
                 if(receiver==(P)2)return (P)(exists?6401:6400);
                 if(receiver==(P)81 && exists)return (P)key;
                 throw new Exception("wrong crew component");
+            }
+            if(entity==(P)180 && method==receiver && component==(P)1176 && Active.Dispatching && !Active.LayoutQuery)
+            {
+                if(receiver==(P)2)return (P)6401;
+                if(receiver==(P)81)return (P)176;
             }
             if(entity==(P)169 && method==receiver && Active.SceneQuery)
             {

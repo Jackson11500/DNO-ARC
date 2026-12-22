@@ -13,6 +13,46 @@ namespace DnoCoop.Il2Cpp
         internal static P ParameterClass(P method,uint index)
         {if(method!=(P)650 || index!=0)throw new Exception();return (P)653;}
 
+        const string LayoutComponent="Components.SharedContainerSingletons.FormationEnvironmentSingleton";
+        const string LayoutData="Utility.NativeContainers.FormationEnvironmentContainer";
+        static readonly string[] LayoutFields={"PriorityMap","AlignUnitHashSet","FormationFactor","FormationDensity"};
+        static readonly string[] LayoutShapes={
+            "Unity.Collections.NativeArray`1<Door407.DOTS.Core.Runtime.Components.ObjectId>",
+            "Unity.Collections.NativeParallelHashSet`1<Door407.DOTS.Core.Runtime.Components.ObjectId>",
+            "Unity.Collections.NativeReference`1<Unity.Mathematics.int2>",
+            "Unity.Collections.NativeReference`1<System.Single>"};
+        static unsafe P LayoutCall(P value,string name,P[] args)
+        {
+            var d=Active;
+            if(!d.Dispatching || d.InQuery || d.InArray)throw new Exception("late formation read");
+            if(value==(P)179 && d.LayoutQuery)
+            {
+                if(name=="CalculateEntityCount")return (P)1;
+                if(name=="GetSingletonEntity")return (P)180;
+                if(name=="Dispose"){d.LayoutQuery=false;return P.Zero;}
+            }
+            if(name=="get_IsCreated")return (P)(d.LayoutFault=="disposed" && value==(P)183?0:1);
+            if(value==(P)181)
+            {
+                if(name=="get_Length")return Number(2);
+                if(name=="get_Item")
+                {
+                    int i=*(int*)args[0];
+                    if(i<0 || i>=2)throw new Exception("priority index");
+                    d.PriorityKey=i==0?31:d.LayoutFault=="missing"?41:17;
+                    return (P)185;
+                }
+            }
+            if(value==(P)182 && name=="Contains" && args[0]==(P)185 && d.PriorityKey==17)return (P)1;
+            if(value==(P)183 && name=="get_Value")return (P)178;
+            if(value==(P)184 && name=="get_Value")
+            {
+                scalar=d.LayoutFault=="density"?float.NaN:.75f;
+                return (P)17;
+            }
+            throw new Exception("unexpected formation read "+name);
+        }
+
         internal sealed class SingletonReader
         {
             internal int Count(P manager,string marker)
@@ -48,6 +88,13 @@ namespace DnoCoop.Il2Cpp
                     Active.QueryUnload=component.EndsWith(".UnloadSceneData");
                     Active.SceneQuery=true;
                     return (P)168;
+                }
+                if(component==LayoutComponent)
+                {
+                    if(!Active.Dispatching || Active.LayoutQuery || manager!=(P)2)
+                        throw new Exception("late formation query");
+                    Active.LayoutQuery=true;
+                    return (P)179;
                 }
                 if(component==PrefabRegistry)
                 {
@@ -190,6 +237,9 @@ static partial class TestCoopSession
         }
         public ulong[] Selected;
         public string SelectionIssue;
+        internal int LayoutWidth=2,PriorityKey;
+        internal string LayoutFault;
+        internal bool LayoutQuery;
         public bool InQuery,InArray;
         public int Queries,Arrays;
     }
@@ -266,6 +316,40 @@ static partial class TestCoopSession
                 h.LastUnit.Targets.Single()==42,"host and guest confirmations preserve the clicked unit");
         }
 
+        guest.CurrentBoundary=RootBoundary.None;
+        guest.World.AtBoundary=false;
+        foreach(var p in new[]{guest,h})
+        {
+            int slot=p.Host?0:1;
+            guest.CurrentBoundary=p.Host?RootBoundary.Simulation:RootBoundary.None;
+            guest.World.AtBoundary=p.Host;
+            p.CurrentBoundary=RootBoundary.None;
+            p.Selected=new[]{p.Friendly,p.UnitGeneration(420)};
+            int count=h.FormationOrders;
+            foreach(string issue in new[]{"missing","density","disposed"})
+            {
+                p.LayoutFault=issue;
+                Check(!p.Confirm(p.Input("UnitCommands.UnitMoveCommand",0,0,28,13),s[slot]) &&
+                    !p.LayoutQuery && h.FormationOrders==count,"no invented formation "+issue);
+                p.Selected=new[]{p.Friendly,p.UnitGeneration(420)};
+            }
+            p.LayoutFault=null;
+            p.LayoutWidth=2;
+            var march=p.Input("UnitCommands.UnitMoveCommand",0,0,28,13);
+            march.Direction=(P)67;
+            p.UiDirX=.8f;p.UiDirZ=-.6f;
+            Check(p.Confirm(march,s[slot]) && !p.LayoutQuery && h.FormationOrders==count,"freeze original formation");
+            p.LayoutWidth=1;
+            p.Selected=new[]{p.Friendly};
+            p.CurrentBoundary=RootBoundary.Simulation;
+            guest.World.AtBoundary=true;
+            Wait(()=>h.FormationOrders==count+1,poll);
+            var plan=h.LastUnit.Formation;
+            Check(h.LastUnit.Targets.SequenceEqual(new ulong[]{42,420}) && h.LastUnit.DirectionX==.8f &&
+                h.LastUnit.DirectionZ==-.6f && plan.Width==2 && plan.ReferenceCount==5 && plan.Density==.75f &&
+                plan.Groups.Length==1 && plan.Groups[0].ObjectId==17 && plan.Groups[0].Align &&
+                guest.MoveCopies==0 && guest.LocalSteps==0,"same original formation and drag direction at host");
+        }
         guest.CurrentBoundary=RootBoundary.None;
         guest.World.AtBoundary=false;
         var overflow=guest.Input(state,0,11);

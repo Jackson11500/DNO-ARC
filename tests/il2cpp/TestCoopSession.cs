@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -59,6 +59,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.FightSystems.UnitCommandSystem")return (IntPtr)991;
             if(type=="Systems.FightSystems.UnitCommandSystem/Context")return (IntPtr)992;
             if(type=="Systems.FightSystems.UnitCommandSystem/EnqueueCommand")return (IntPtr)990;
+            if(type==LayoutComponent)return (IntPtr)176;
+            if(type==LayoutData)return (IntPtr)177;
+            if(type=="Unity.Mathematics.int2")return (IntPtr)178;
             if(type=="Unity.Entities.WorldTime")return (IntPtr)144;
             if(type=="Unity.Core.TimeData")return (IntPtr)145;
             if(type=="Unity.Entities.EntityCommandBuffer")return (IntPtr)146;
@@ -190,6 +193,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)11 && (int)value>=2100 && (int)value<2200 && Active.SelectedForJob!=null)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)180 || type==(IntPtr)87 && value==(IntPtr)185)return value;
             if(type==(IntPtr)11 && value==(IntPtr)169)return value;
             if(type==(IntPtr)171 && (int)value>=172 && (int)value<=174)return value;
             if(type==(IntPtr)160 && value==(IntPtr)165)return value;
@@ -323,6 +327,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=179 && (int)value<=184)return LayoutCall(value,name,args);
+            if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)180)return (IntPtr)1;
             if(value==(IntPtr)170 && name=="ToUlong")return (IntPtr)15;
             if(value==(IntPtr)168 && Active.SceneQuery)
             {
@@ -482,6 +488,11 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.CrewFault=="kind"?22:21);
             }
             if(v>=2100 && v<2200 && name=="m_RawData")return (IntPtr)(long)Active.SelectionBoxes[v-2100];
+            if(v==176 && name=="Container")return (IntPtr)177;
+            if(v==177)return (IntPtr)(181+Array.IndexOf(LayoutFields,name));
+            if(v==178 && name=="x")return Number(Active.LayoutWidth);
+            if(v==178 && name=="y")return Number(5);
+            if(v==185 && name=="value")return Number(Active.PriorityKey);
             if(v==169 && name=="m_RawData")return (IntPtr)(100+Active.Stream+(Active.QueryUnload && Active.LoaderFault!="same-event"?100:0));
             if((v==166 || v==167) && name=="sceneIndex")
                 return (IntPtr)(Active.LoaderFault=="transition-foreign"?6:v==167?4:Active.Stream==1?2:3);

@@ -758,6 +758,24 @@ namespace DnoCoop.Il2Cpp
                         var action=decoded.Time(clock.State);
                         return deferred?DeferControl(decoded,key,null,action):clock.Request(action);
                     }
+                    if(input.ReadSelected && decoded.Formation==null && decoded.Ground!=IntPtr.Zero &&
+                        decoded.Target==0 && decoded.Selection!=null && decoded.Selection.Length>0 &&
+                        (decoded.Selection.Length>1 || decoded.Direction!=IntPtr.Zero) &&
+                        (key=="UnitCommands.UnitMoveCommand" || key=="UnitCommands.UnitMoveAttackCommand" ||
+                            key=="UnitCommands.UnitPatrolCommand"))
+                    {
+                        reason="formation";
+                        try {decoded.Formation=NativeFormation.Capture(driver.WorldBinding,decoded.Selection,units.FormationKey);}
+                        catch(InvalidDataException)
+                        {
+                            if(trace.Sample(32))trace.Event("formation-unavailable",new {input.Serial,count=decoded.Selection.Length});
+                            return false;
+                        }
+                        CheckInputSource(deferred);
+                        var plan=decoded.Formation;
+                        if(trace.Sample(33))trace.Event("formation-captured",new {input.Serial,count=decoded.Selection.Length,
+                            plan.Width,plan.ReferenceCount,plan.Density,groups=plan.Groups.Length});
+                    }
                     var command=town.Translate(key,decoded);
                     if(command==null)return false;
                     op=(int)command.Operation;

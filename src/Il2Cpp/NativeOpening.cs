@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using DnoCoop.Core;
 using N = DnoCoop.Il2Cpp.Native;
@@ -37,6 +38,31 @@ namespace DnoCoop.Il2Cpp
                 }
             }
             catch { Dispose();throw; }
+        }
+
+        internal static N.Ref Single(P manager,string component,string error)
+        {
+            N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,Entity);
+            var reader=new N.SingletonReader();
+            P query=reader.Open(manager,component);
+            N.Ref pin=null,entity=null;
+            try
+            {
+                try
+                {
+                    pin=new N.Ref(query);
+                    if(N.Int(N.ValueCall(query,"CalculateEntityCount"))!=1)
+                        throw new InvalidDataException(error);
+                    entity=new N.Ref(N.ExactObject(N.ValueCall(query,"GetSingletonEntity"),N.Class(Entity)));
+                }
+                finally
+                {
+                    try { N.ValueCall(query,"Dispose"); }
+                    finally {if(pin!=null)pin.Dispose();}
+                }
+                return entity;
+            }
+            catch {if(entity!=null)entity.Dispose();throw;}
         }
 
         internal bool Has(P manager,P entity,string name)

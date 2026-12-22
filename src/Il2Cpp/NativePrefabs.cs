@@ -21,30 +21,6 @@ namespace DnoCoop.Il2Cpp
             if(!valid)throw new InvalidDataException("Invalid local opening prefab");
         }
 
-        static N.Ref Singleton(P manager)
-        {
-            N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,Entity);
-            var reader=new N.SingletonReader();
-            P query=reader.Open(manager,Registry);
-            N.Ref pin=null,entity=null;
-            try
-            {
-                try
-                {
-                    pin=new N.Ref(query);
-                    Require(N.Int(N.ValueCall(query,"CalculateEntityCount"))==1);
-                    entity=new N.Ref(N.ExactObject(N.ValueCall(query,"GetSingletonEntity"),N.Class(Entity)));
-                }
-                finally
-                {
-                    try { N.ValueCall(query,"Dispose"); }
-                    finally {if(pin!=null)pin.Dispose();}
-                }
-                return entity;
-            }
-            catch {if(entity!=null)entity.Dispose();throw;}
-        }
-
         static void CheckWorld(NativeWorldBinding world,P manager,int revision)
         {
             Require(world.Matches() && N.ValueCall(manager,"get_World")==world.Root.Value &&
@@ -84,7 +60,7 @@ namespace DnoCoop.Il2Cpp
                     int version=N.Int(N.ValueCall(m,"get_Version"));
                     CheckWorld(world,m,version);
                     stage="singleton";
-                    using(var source=Singleton(m))
+                    using(var source=NativeComponents.Single(m,Registry,"Invalid local opening prefab"))
                     using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
                     {
                         CheckWorld(world,m,version);

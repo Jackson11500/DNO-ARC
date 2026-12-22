@@ -661,12 +661,18 @@ namespace DnoCoop.Il2Cpp
         // A plain ground click on one unit may carry no formation preview.
         // There is no row spacing to infer. Resolve the group locally and
         // still require the authoritative roster to match it at commit.
-        internal FormationPlan SingleFormation(ulong id)
+        internal int FormationKey(ulong id)
         {
-            if(!Live(id,false))return null;
+            if(!Live(id,false))return 0;
             ulong token=units[id].Token;
             int group=world.FormationGroupFor(id,token);
-            if(group==0 || !Live(id,false) || units[id].Token!=token)return null;
+            return Live(id,false) && units[id].Token==token?group:0;
+        }
+
+        internal FormationPlan SingleFormation(ulong id)
+        {
+            int group=FormationKey(id);
+            if(group==0)return null;
             return new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,
                 Groups=new[]{new FormationGroup{ObjectId=group}}};
         }

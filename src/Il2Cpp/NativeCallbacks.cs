@@ -130,8 +130,8 @@ namespace DnoCoop.Il2Cpp
         }
 
         // Only final, exclusively owned, job-free events whose data is on
-        // the command and selection. Never infer a missing placement preview
-        // or formation. Those still use the typed managed confirmation path.
+        // the command, selection and original formation singleton. Placement
+        // previews still require the typed managed confirmation path.
         int Confirm(ulong id,P world,P producer,ulong serial,ulong revision,P entity)
         {
             if(!Current(id,world) || entity==P.Zero || serial==0)return 0;

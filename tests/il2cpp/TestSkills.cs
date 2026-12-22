@@ -106,6 +106,30 @@ static partial class TestCoopSession
     static void NativeSpeed(Driver[] d,CoopSession[] s,Action poll,string issue)
     {
         d[1].Released=true;
+        if(issue.StartsWith("reset-",StringComparison.Ordinal))
+        {
+            var g=d[1];
+            g.ClockFault=issue;
+            if(issue=="reset-on-start")
+            {
+                Wait(()=>s.All(x=>x.Running),poll);
+                Check(d.All(x=>x.Paused && x.SavedSpeed==951 && x.SavedLast==952) &&
+                    g.LocalSteps==0 && g.World.Starts==1 && g.TimeChanges==2 && d[0].TimeChanges==1,
+                    "RunGame resetting speed is paused again before Ready");
+                Check(s[1].RequestTime(SessionTimeAction.Resume),"guest resumes the repaired startup clock");
+                Wait(()=>d.All(x=>!x.Paused && x.SavedSpeed==952),poll);
+                Check(g.LocalSteps==0 && d[0].LocalSteps>730,"one host simulation after repaired start");
+                s[1].Dispose();
+                Check(File.ReadAllText(s[1].TracePath).Contains("\"restored\":true"),"clock restoration recorded");
+                return;
+            }
+            Abort(()=>Wait(()=>s.All(x=>x.Running),poll),g,issue);
+            Check(!s[0].Running && g.World.Starts==1 && g.LocalSteps==0 &&
+                g.TimeChanges==(issue=="reset-time"?1:2) &&
+                File.ReadAllText(s[1].TracePath).Contains(issue=="reset-time"?"skill-clock-failed":"opening-pause-failed"),
+                "drift or a failed pause never sends Ready "+issue);
+            return;
+        }
         if(issue=="play" || issue=="live")
         {
             Wait(()=>s.All(x=>x.Running),poll);

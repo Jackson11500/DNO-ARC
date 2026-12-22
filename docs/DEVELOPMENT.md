@@ -130,6 +130,10 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 观察首次 bar-applied、会话结束 barUpdates、失败 bar-failed 及 unit-bar、bar-readback。-Scenario bar 在接收初始暂停帧后再注入故障，覆盖错绑、父对象不符、换代、缺失组件和写回不生效。-ProcessPair 同时检查友军与敌军的独立数值。仍需确认真实血条创建时序、父级结构、泛型实例及渲染刷新，尚未安装游戏回调。
 
+## 原版启动后的暂停核验
+
+确认开局时先核对冻结帧和原版 elapsedTime，再回读 timeSpeed 与 lastTimeSpeed。只有客机运行了原版启动、模拟步数仍为零、时间和世界均未漂移，且速度仍是已识别枚举时，才允许修复被原版重设的暂停。只重写一次并立即核对。房主偏移、客机时间推进或读回失败时中止，不发 Ready。opening-pause-verified 的 restored 区分是否补写，失败查 opening-pause-failed 与 skill-clock-failed。-Scenario timer 覆盖重设速度、重设时间和写入未生效。重设条件是假设，实际是否发生仍待观察。
+
 ## 同一世界中的对局切换
 
 Unity 的默认世界可能跨地图复用。客机通知启动完成前、双方开始处理对局前、每次模拟边界处理排队指令前和房主执行一步后，检查本端原版游戏是否仍有效。EntityManager.Version 变化时重新读取唯一的 GameRunningSingleton，核对完整实体代次和 BeginGameWorldUnloadingSingleton。两端编号各自保存，不互相比较。丢失本局后队列失效，关停时不得向替代世界补写暂停。首次绑定记录 running-world-bound，异常记录 running-world-lost 或 unexpected-unload。仍需实测原版在过场、暂停和载入完成后是否保持同一运行实体。

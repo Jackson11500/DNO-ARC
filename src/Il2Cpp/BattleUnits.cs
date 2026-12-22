@@ -166,6 +166,7 @@ namespace DnoCoop.Il2Cpp
             return item;
         }
 
+        internal bool OpeningPauseHeld() { return battle.OpeningPauseHeld(); }
         internal void ApplyTime(SessionTimeState state) { battle.ApplyTime(state); }
         public void Dispose() { battle.Dispose(); }
 

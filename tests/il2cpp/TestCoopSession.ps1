@@ -475,6 +475,10 @@ if($ProcessPair) {
         }
         $start=@($rows|Where-Object action -eq 'synchronized-paused')
         $initialClock=@($rows|Where-Object action -eq 'native-clock-applied')
+        $verifiedClock=@($rows|Where-Object action -eq 'opening-pause-verified')
+        if($verifiedClock.Count -ne 1 -or $verifiedClock[0].data.restored -ne $false -or
+            $verifiedClock[0].data.tick -ne 0 -or $verifiedClock[0].line -le $initialClock[0].line -or
+            $verifiedClock[0].line -ge $start[0].line){throw "Missing $role pause confirmation after startup"}
         $playClock=@($rows|Where-Object {$_.action -in 'paused','resumed'})
         if($initialClock.Count -ne 1 -or $initialClock[0].line -ge $start[0].line -or
             $initialClock[0].data.Speed -ne 0 -or $initialClock[0].data.LastSpeed -ne 1 -or

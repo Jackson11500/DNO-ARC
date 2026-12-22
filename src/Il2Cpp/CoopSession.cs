@@ -325,15 +325,44 @@ namespace DnoCoop.Il2Cpp
         {
             CheckFrozen();
             trace.Mark("check-frozen-units",new {phase,count=frozenUnits.Length});
+            units.SampleTime(frame.Value.Tick,native.FrozenSeconds,phase);
+            if(confirmed)VerifyOpeningPause();
             native.Opening.CheckNewMapSpells(phase,trace);
             units.CheckBaseline(frozenUnits,native.Opening);
             native.VerifyOrders(frozenUnits,phase);
-            units.SampleTime(frame.Value.Tick,native.FrozenSeconds,phase);
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
             if(!host && !confirmed)frozenFog.Apply(files.Baseline,fogView,trace);
             frozenFog.Verify(phase,host,fogView,CheckFrozen,trace);
+        }
+
+        void VerifyOpeningPause()
+        {
+            CheckFrozen();
+            bool restored=false;
+            try
+            {
+                if(!units.OpeningPauseHeld())
+                {
+                    // Only the held guest start can reset a speed. Never
+                    // repair a changed host clock or a simulated guest.
+                    if(host || !replica.PartyStarted || driver.SimulatedSteps!=0)
+                        throw new InvalidOperationException("Unexpected opening clock change");
+                    CheckFrozen();
+                    WriteClock(LaunchSession.InitialPause);
+                    CheckFrozen();
+                    if(!units.OpeningPauseHeld())throw new InvalidOperationException("Initial pause was lost");
+                    restored=true;
+                }
+                CheckFrozen();
+                trace.Event("opening-pause-verified",new {restored,tick=driver.CompletedTick});
+            }
+            catch
+            {
+                trace.Event("opening-pause-failed",new {tick=driver.CompletedTick});
+                throw;
+            }
         }
 
         void CaptureHost()

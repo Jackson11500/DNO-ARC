@@ -110,6 +110,29 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        static int ReadSpeed(P copy,string field)
+        {
+            P speed=N.ExactObject(N.Field(copy,field),N.Class(SpeedType));
+            byte raw=N.ComponentByte(N.Field(speed,"value__"));
+            foreach(int value in new[]{0,1,2,4})
+                if(raw==N.EnumByte(SpeedType,Speed(value)))return value;
+            throw new InvalidOperationException("Unknown opening playback speed");
+        }
+
+        internal bool OpeningPauseHeld()
+        {
+            // The game's RunGame call may initialize the speed after we
+            // have already applied the first pause. Observe fresh ECS data.
+            ClockCheck(timeSetter!=null);
+            bool held=false;
+            WithClock((m,e,debug,copy,fence)=>{
+                int speed=ReadSpeed(copy,"timeSpeed");
+                int previous=ReadSpeed(copy,"lastTimeSpeed");
+                held=speed==0 && previous==1;
+            });
+            return held;
+        }
+
         static void PutSpeed(P copy,string field,int value)
         {
             string name=Speed(value);

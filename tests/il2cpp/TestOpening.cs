@@ -583,7 +583,17 @@ static partial class TestCoopSession
             c.BeforeLoadPickableResources(seq,()=>{});
             c.AfterLoadNavigations(seq,(P)700,()=>{});
             c.AfterPrepareSystems(seq);
-            c.AfterWorldLoadingFinished(seq,()=>++World.Starts);
+            c.AfterWorldLoadingFinished(seq,()=>{
+                ++World.Starts;
+                if(ClockFault=="reset-on-start" || ClockFault=="reset-write" || ClockFault=="reset-time")
+                {
+                    NextSpeed=SavedSpeed=953;
+                    NextLast=SavedLast=953;
+                    Paused=false;
+                    if(ClockFault=="reset-write")ClockFault="ignored";
+                    if(ClockFault=="reset-time")SkillTime+=1;
+                }
+            });
         }
     }
 }

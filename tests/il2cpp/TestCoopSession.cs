@@ -2563,7 +2563,7 @@ static partial class TestCoopSession
             foreach(string issue in new[]{"orphan","map","missing","reverse","foreign","double","overflow","citizen",
                 "ghost","prefab","kind","gone","version","late","ok","wire-owner","wire-kind","wire-worker"})Run(2,"crew-"+issue);
         if(focus==null || focus=="timer")
-            foreach(string issue in new[]{"play","alias-speed","dirty","ignored","write-drift","live"})
+            foreach(string issue in new[]{"play","alias-speed","dirty","ignored","write-drift","live","reset-on-start","reset-time","reset-write"})
                 Run(2,"speed-"+issue);
         if(focus==null || focus=="timer")
             foreach(string issue in new[]{"clear","shape","map","guest","late","prefab","missing","duplicate",

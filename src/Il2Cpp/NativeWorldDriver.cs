@@ -359,7 +359,9 @@ namespace DnoCoop.Il2Cpp
                         finally {if(holder!=null)holder.Dispose();}
                     }
                     stage="generation";
+                    var launch=hooks as NativeLaunch;
                     if(token==0 || runningToken!=0 && token!=runningToken ||
+                        host && launch!=null && token!=launch.HostGameToken ||
                         N.Int(N.ValueCall(m,"get_Version"))!=revision || N.ValueCall(m,"get_World")!=world)
                         throw new InvalidOperationException("Running game changed");
                     CheckWorld();
@@ -661,6 +663,7 @@ namespace DnoCoop.Il2Cpp
                     drained=true;
                     CheckWorld();
                 }
+                if(host && runningToken==0 && hooks is NativeLaunch)CheckPlaying();
                 int revision=N.Int(N.ValueCall(value,"get_Version"));
                 CheckWorld();
                 if(host && hooks.FrozenRevision!=revision)

@@ -74,6 +74,8 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 房主在 ReadyToRun 且已出现运行标记后，核对本局提交设置并只读观察加载画面卸载请求。host-wait-scene-exit 期间不采集也不主动调度场景系统。必须先见到指向加载画面的请求，待其消失、目标场景已退出且战场仍在才继续。未观察到请求的异步卸载、整局卸载、设置更换或同类请求多于一个时拒绝。
 
+房主在本局首次观察到运行实体时记下 Entity.m_RawData 的完整 64 位值。后续等待、冻结和最终交接都须匹配，消失或替换分别记录 host-game-lost 和 host-game-replaced。完成任务后、首次采集前通过 NativeWorldDriver 独立读取并核对，同一标识继续用于对局阶段。该值只在本机使用，两端不用相同。TestHostFrameGate 会在场景到达前和最后冻结时分别复用相同低位编号，TestHostReadiness 覆盖空标识、查询期间结构变化和释放。仍需在真实原版加载过程中确认该实体的生命周期。
+
 房主提交开图后，在允许原版模拟执行加载工作的前后各自查询 GameRunningSingleton。若首次在更新返回时发现运行标记，立即登记并记录一次 host-hold-after-loading-step。若在放行前发现，则记录一次 host-hold-simulation。此后只允许初始化和显示继续加载，放行前也要检查标记仍在。加载更新返回时丢失输入保护或世界不再有效，记录 host-loading-step-failed 后停止。TestHostFrameGate 覆盖最后一次加载更新内生成游戏、进入显示前标记消失和输入保护丢失。原版更新内部是否还有战斗系统运行，仍需实机核对。此时还不能采集，继续等原版场景与设置完全就绪后才冻结全部根。标记消失、重复或发生卸载时停止。双进程场景把运行标记提前两次帧回调，检查等待期间零模拟且不采集。
 
 日志中 host-wait-menu、host-wait-loader、host-wait-generation、host-wait-running、host-wait-scene 表示当前等待条件，只在变化时记录，每次开图最多 12 条。异常时对照 host-submit-failed、host-freeze-failed 与会话日志。TestNativeStart、TestHostReadiness、TestHostFrameGate 分别检查提交归属、世界冻结和调度。

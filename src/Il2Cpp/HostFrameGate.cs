@@ -24,7 +24,8 @@ namespace DnoCoop.Il2Cpp
         readonly RootDispatch dispatch;
         CoopSession session;
         RootBoundary boundary;
-        bool gameSeen;
+        ulong gameToken;
+        internal ulong GameToken {get{return confirmed?gameToken:0;}}
         bool entered, submitted, held, confirmed, running, stepped, advancing, failed, cancelling, detached, retiring;
         int revision;
         ulong steps;
@@ -138,7 +139,7 @@ namespace DnoCoop.Il2Cpp
                 held = false;
                 return;
             }
-            Require(tick == steps && steps == 0);
+            Require(tick == steps && steps == 0 && ObserveGame()!=0 && SchedulingFrozen);
             revision = current;
         }
 
@@ -152,6 +153,7 @@ namespace DnoCoop.Il2Cpp
             Require(HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
                 () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
                 out tick,out current,Settings(),waiting,scenes) && SchedulingFrozen && tick == steps && current == revision);
+            Require(ObserveGame()!=0 && SchedulingFrozen);
             confirmed = true;
             return true;
         }
@@ -186,13 +188,25 @@ namespace DnoCoop.Il2Cpp
         // Generation can publish the running singleton inside the last
         // loading update. Remember it before presentation gets control,
         // even if the loader or menu still says the scene is pending.
+        ulong ObserveGame()
+        {
+            ulong token=HostReadiness.RunningGame(binding);
+            if(gameToken!=0 && token!=gameToken)
+            {
+                if(progress!=null)try {progress(token==0?"host-game-lost":"host-game-replaced",null);}catch { }
+                Require(false);
+            }
+            gameToken=token;
+            return token;
+        }
+
         bool LiveDuringLoad(bool afterStep)
         {
-            bool live=HostReadiness.HasRunningGame(binding);
-            Require(Armed && inputsBlocked() && (!gameSeen || live));
-            if(live && !gameSeen)
+            bool first=gameToken==0;
+            bool live=ObserveGame()!=0;
+            Require(Armed && inputsBlocked());
+            if(live && first)
             {
-                gameSeen=true;
                 if(progress!=null)try
                 {
                     progress(afterStep?"host-hold-after-loading-step":"host-hold-simulation",null);
@@ -215,7 +229,7 @@ namespace DnoCoop.Il2Cpp
                 if (submitted && !held && !running)
                 {
                     Probe();
-                    if(gameSeen && !held && root!=Root.Simulation)LiveDuringLoad(false);
+                    if(gameToken!=0 && !held && root!=Root.Simulation)LiveDuringLoad(false);
                 }
                 if (root == Root.Initialization)
                 {

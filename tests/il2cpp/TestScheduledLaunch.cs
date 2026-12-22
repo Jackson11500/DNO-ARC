@@ -254,12 +254,12 @@ namespace DnoCoop.Il2Cpp
 
     internal static class HostReadiness
     {
-        internal static bool HasRunningGame(NativeWorldBinding binding)
+        internal static ulong RunningGame(NativeWorldBinding binding)
         {
             var d=Native.Active;
-            if(!d.Host || d.WorldBinding!=binding || d.Started!=1 || d.Released && d.HudScene)
+            if(!d.Host || d.WorldBinding!=binding || d.Started!=1 || !binding.Matches())
                 throw new Exception("unexpected submitted game marker lookup");
-            return d.Started==1;
+            return 966UL;
         }
         internal static bool TryConfirmFrozen(NativeWorldBinding binding,LobbySelection selected,int version,int cells,
             Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision,IntPtr submitted,Action<string> wait,Func<bool,bool> scenes)

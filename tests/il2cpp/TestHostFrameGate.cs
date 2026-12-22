@@ -86,10 +86,11 @@ namespace DnoCoop.Il2Cpp
         internal static LobbySelection Selection;
         internal static int Probes, Revision;
         internal static bool Generated,Marker;
-        internal static bool HasRunningGame(NativeWorldBinding world)
+        internal static ulong MarkerToken;
+        internal static ulong RunningGame(NativeWorldBinding world)
         {
             if(world!=Expected || !world.Matches())throw new Exception("unexpected pending simulation check");
-            return Marker || Generated;
+            return Marker || Generated?MarkerToken:0;
         }
         internal static Action DuringProbe;
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection selected,
@@ -181,6 +182,7 @@ namespace DnoCoop.Il2Cpp
             HostReadiness.Selection = selected.Freeze();
             HostReadiness.DuringProbe = null;
             HostReadiness.Generated = HostReadiness.Marker = false;
+            HostReadiness.MarkerToken=11;
             holds=lateHolds=loadErrors=0;
             HostReadiness.Probes = waitMessages = 0;
             HostReadiness.Revision = 19;
@@ -243,6 +245,22 @@ namespace DnoCoop.Il2Cpp
             Closed("lost input at the end of a loading step","IS");
 
             Start();
+            HostReadiness.Marker=true;
+            loop.Frame();
+            HostReadiness.MarkerToken+=1UL<<32;
+            HostReadiness.Generated=true;
+            loop.Frame();
+            Check(!session.Fenced && gate.GameToken==0,"replacement cannot enter capture");
+            Closed("same Unity world, recycled game marker before scene arrival","IP");
+
+            Start();
+            HostReadiness.Generated=true;
+            loop.Frame();
+            HostReadiness.MarkerToken+=1UL<<32;
+            loop.Frame();
+            Closed("recycled game marker at final fence","I");
+
+            Start();
             session.OnBoundary=()=>HostReadiness.Marker=true;
             loop.Frame();
             loop.Frame();
@@ -250,7 +268,7 @@ namespace DnoCoop.Il2Cpp
                 gate.CompletedTick==0 && gate.FrozenRevision==null,"live host holds only simulation during scene work");
             HostReadiness.Generated=true;
             loop.Frame();
-            Check(!gate.Faulted && session.Fenced && loop.Originals=="IPIP" && gate.CompletedTick==0,
+            Check(!gate.Faulted && session.Fenced && loop.Originals=="IPIP" && gate.CompletedTick==0 && gate.GameToken==11,
                 "no hidden step before live host capture");
             Stop();
 

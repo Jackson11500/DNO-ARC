@@ -443,6 +443,7 @@ namespace DnoCoop.Il2Cpp
         }
         public ulong CompletedTick {get{return !host?guest.CompletedTick:authority==null?0:authority.CompletedTick;}}
         public ulong SimulatedSteps {get{return host?CompletedTick:guest.SimulatedSteps;}}
+        internal ulong HostGameToken {get{return host && authority!=null?authority.GameToken:0;}}
         public int? FrozenRevision {get{return host && authority!=null?authority.FrozenRevision:null;}}
         public bool SchedulingFrozen {get{return host?authority!=null && authority.SchedulingFrozen:guest.SchedulingFrozen;}}
 

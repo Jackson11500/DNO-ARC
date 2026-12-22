@@ -67,6 +67,7 @@ namespace DnoCoop.Il2Cpp
             {
                 case "inGame": case "inMapEditor": case "_saveStarted": case "_loadStarted": case "isNewGame":
                 case "waveUnitsHealthIncrease": case "onlyCutscene": shape = "System.Boolean"; break;
+                case "m_RawData": shape="System.UInt64";break;
                 case "_worldLoadState": shape = State; break;
                 case "_loadData": shape = "Components.RawComponents.LoadDataManagedWrapper"; break;
                 case "_currentSettings": shape = Single + "CurrentSettingsSingletonManagedWrapper"; break;
@@ -129,6 +130,11 @@ namespace DnoCoop.Il2Cpp
                 ExactMethod(Class("Unity.Entities.EntityQuery"), "CalculateEntityCount", false, "System.Int32");
                 ExactMethod(Class("Unity.Entities.EntityQuery"), "Dispose", false, "System.Void");
             }
+            internal P Open(P manager,string name)
+            {
+                if(name!=Single+"GameRunningSingleton" || RunningQuery!=P.Zero)throw new Exception("foreign query");
+                return RunningQuery=Box(Count(manager,name));
+            }
             internal int Count(P manager, string name)
             {
                 if (manager != Manager || Pins < 2 || Default != World) throw new Exception("Unprotected query");
@@ -165,6 +171,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch (name)
             {
+                case "m_RawData":return Box(Fault=="null game"?0UL:(1UL<<40)+91);
                 case "inGame": return Box(Fault != "outside game");
                 case "inMapEditor": return Box(Fault == "editor");
                 case "_worldLoadState": return Box(25 + Array.IndexOf(states, Stage));
@@ -196,8 +203,16 @@ namespace DnoCoop.Il2Cpp
             }
             throw new Exception("Unknown field " + name);
         }
+        internal static P RunningQuery;
         internal static P ValueCall(P p, string name)
         {
+            if(p!=P.Zero && p==RunningQuery)
+            {
+                if(name=="CalculateEntityCount")return p;
+                if(name=="GetSingletonEntity" && Int(p)==1)return Box("running");
+                if(name=="Dispose"){RunningQuery=P.Zero;if(Fault=="marker-drift")++Revision;return P.Zero;}
+                throw new Exception("unexpected game query");
+            }
             if (p != Manager) throw new Exception("Unexpected manager");
             if (name == "get_World") return Fault == "manager" ? Replacement : World;
             if (name == "get_Version") return Box(Revision);
@@ -279,16 +294,22 @@ namespace DnoCoop.Il2Cpp
                 }
                 Native.Stage = "ReadyToRun";
                 Native.Fault="LoadSceneInProgress";
-                Check(HostReadiness.HasRunningGame(b) && !Read(b,Selection(),out v) && Native.Pins==1,
+                Check(HostReadiness.RunningGame(b)==(1UL<<40)+91 && !Read(b,Selection(),out v) && Native.Pins==1,
                     "live simulation blocked before scene readiness");
                 Native.Fault="outside game";
-                Check(HostReadiness.HasRunningGame(b),"live simulation blocked while menu still present");
+                Check(HostReadiness.RunningGame(b)!=0,"live simulation blocked while menu still present");
                 Native.Fault="GameRunningSingleton";
-                Check(!HostReadiness.HasRunningGame(b),"loading may run while the game is absent");
+                Check(HostReadiness.RunningGame(b)==0,"loading may run while the game is absent");
                 Native.Fault="duplicate GameRunningSingleton";
-                Reject("ambiguous host during load",()=>HostReadiness.HasRunningGame(b));
+                Reject("ambiguous host during load",()=>HostReadiness.RunningGame(b));
+                Native.Fault="null game";
+                Reject("empty running token",()=>HostReadiness.RunningGame(b));
+                Native.Fault="marker-drift";
+                Reject("marker changed before query closed",()=>HostReadiness.RunningGame(b));
+                Check(Native.Pins==1 && Native.RunningQuery==P.Zero,"release game marker on failure");
+                Native.Revision=219;
                 Native.Fault="BeginGameWorldUnloadingSingleton";
-                Reject("unload cannot release simulation",()=>HostReadiness.HasRunningGame(b));
+                Reject("unload cannot release simulation",()=>HostReadiness.RunningGame(b));
                 Native.Fault="UnloadSceneData";
                 string reason=null;
                 Check(!HostReadiness.TryConfirmFrozen(b,Selection(),32,81,()=>true,()=>0UL,out tick,out v,

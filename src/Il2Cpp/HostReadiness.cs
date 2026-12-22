@@ -53,6 +53,8 @@ namespace DnoCoop.Il2Cpp
             N.ExactMethod(N.Class(SystemBase), "get_World", false, World);
             N.ExactMethod(N.Class(Manager), "get_World", false, World);
             N.ExactMethod(N.Class(Manager), "get_Version", false, "System.Int32");
+            N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,"Unity.Entities.Entity");
+            Field("Unity.Entities.Entity","m_RawData","System.UInt64");
             N.ExactMethod(N.Class(Menu), "get_Instance", true, Menu);
             N.ExactMethod(N.Class(Current), "get_missionDifficultyConfiguration", false, Difficulty);
             N.ExactMethod(N.Class(Difficulty), "get_GlobalFieldSizeSqr", false, "System.Int32");
@@ -145,7 +147,7 @@ namespace DnoCoop.Il2Cpp
         // Scene and menu readiness may lag behind the running marker.
         // Even when a full capture is not ready, a live game must not
         // receive an uncounted simulation update during initial loading.
-        internal static bool HasRunningGame(NativeWorldBinding binding)
+        internal static ulong RunningGame(NativeWorldBinding binding)
         {
             Require(binding!=null && binding.Matches() && binding.Generation!=0,"stale host before simulation");
             var counts=Contract();
@@ -155,11 +157,31 @@ namespace DnoCoop.Il2Cpp
                 P m=manager.Value;
                 Require(N.ValueCall(m,"get_World")==world,"foreign host before simulation");
                 int version=N.Int(N.ValueCall(m,"get_Version"));
-                int live=counts.Count(m,Single+"GameRunningSingleton");
-                Require(live>=0 && live<=1 && counts.Count(m,Single+"BeginGameWorldUnloadingSingleton")==0 &&
+                ulong token=0;
+                P query=counts.Open(m,Single+"GameRunningSingleton");
+                N.Ref holder=null;
+                try
+                {
+                    holder=new N.Ref(query);
+                    int live=N.Int(N.ValueCall(holder.Value,"CalculateEntityCount"));
+                    Require(live==0 || live==1,"ambiguous running game");
+                    if(live==1)
+                    using(var entity=new N.Ref(N.ExactObject(N.ValueCall(holder.Value,"GetSingletonEntity"),
+                        N.Class("Unity.Entities.Entity"))))
+                    {
+                        token=N.ReadUInt64(N.Field(entity.Value,"m_RawData"));
+                        Require(token!=0,"missing running game generation");
+                    }
+                }
+                finally
+                {
+                    try {N.ValueCall(query,"Dispose");}
+                    finally {if(holder!=null)holder.Dispose();}
+                }
+                Require(counts.Count(m,Single+"BeginGameWorldUnloadingSingleton")==0 &&
                     binding.Matches() && N.ValueCall(m,"get_World")==world &&
                     N.Int(N.ValueCall(m,"get_Version"))==version,"game changed before simulation");
-                return live==1;
+                return token;
             }
         }
 

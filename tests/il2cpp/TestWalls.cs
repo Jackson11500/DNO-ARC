@@ -24,7 +24,8 @@ namespace DnoCoop.Il2Cpp
                 return (IntPtr)735;
             }
             if(type=="System.Object" && arguments.Length==2 && arguments[1]==(IntPtr)6401 &&
-                (arguments[0]==(IntPtr)708 || arguments[0]==(IntPtr)750 || arguments[0]==(IntPtr)701 && (Active.OrderAccess || Active.CrewAccess)))
+                (arguments[0]==(IntPtr)708 || arguments[0]==(IntPtr)750 || arguments[0]==(IntPtr)701 && (Active.OrderAccess || Active.CrewAccess) ||
+                    arguments[0]==(IntPtr)11 && Active.CrewAccess && Active.Host))
             {
                 readingPlaces=arguments[0]==(IntPtr)750;
                 return (IntPtr)736;

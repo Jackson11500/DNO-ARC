@@ -50,6 +50,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownWalls.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeReadBuffer.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeWalls.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeGarrison.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeCrew.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownSpells.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
@@ -460,13 +461,18 @@ if($ProcessPair) {
         $index=@($rows|Where-Object action -eq 'opening-index-bound')
         $closed=@($rows|Where-Object action -eq 'opening-index-released')
         $mapping=@($rows|Where-Object action -eq 'replica-mapping-copied')
-        if($bound.Count -ne 1 -or $bound[0].data.count -ne 2 -or $released.Count -ne 1 -or
-            $index.Count -ne 1 -or $closed.Count -ne 1 -or $index[0].data.count -ne 2 -or $closed[0].data.reads -le 0 -or
+        if($bound.Count -ne 1 -or $bound[0].data.count -ne 3 -or $released.Count -ne 1 -or
+            $index.Count -ne 1 -or $closed.Count -ne 1 -or $index[0].data.count -ne 3 -or $closed[0].data.reads -le 0 -or
             $index[0].line -le $bound[0].line -or $index[0].line -ge $start[0].line -or $closed[0].line -le $released[0].line -or
             $bound[0].line -ge $start[0].line -or $released[0].line -le $start[0].line -or
             ($role -eq 'host' -and $mapping.Count -ne 0) -or
             ($role -eq 'guest' -and ($mapping.Count -ne 1 -or $mapping[0].line -ge $bound[0].line))){
             throw "Unverified $role opening entity lifecycle"
+        }
+        $crew=@($rows|Where-Object action -eq 'crew-buffers-verified')
+        if($crew.Count -ne 2 -or ($crew.data.phase -join ',') -ne 'hello,ready' -or
+            ($crew.data.verified -join ',') -ne '1,1' -or $crew[1].line -ge $start[0].line -or $directory[0].data.crew -ne 1){
+            throw "Unverified $role passenger identity"
         }
         $prefs=@($rows|Where-Object {$_.action -in 'defense-publish','defense-apply'})
         if(($prefs.data.id -join ',') -ne '42,42' -or ($prefs.data.filter -join ',') -ne '1,2' -or
@@ -509,6 +515,7 @@ if($ProcessPair) {
             ($stock.data.wood -join ',') -ne '50,20,50,20,50' -or
             ($stock.data.stone -join ',') -ne '8,6,8,6,8' -or
             ($stock.data.buildings -join ',') -ne '1,2,1,2,1' -or
+            ($stock.data.crew -join ',') -ne '1,1,1,1,1' -or
             @($stock|Where-Object {$_.localSteps -ne 0}).Count -or
             ($role -eq 'host' -and (($build.data.slot -join ',') -ne '1,0,0,1' -or
                 ($build.data.orientation -join ',') -ne '2,0,3,0' -or $rows[-1].data.rejected -ne 1)) -or

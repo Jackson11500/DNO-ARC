@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using DnoCoop.Core;
 using P = System.IntPtr;
 using N = DnoCoop.Il2Cpp.Native;
@@ -201,16 +202,22 @@ namespace DnoCoop.Il2Cpp
             return v;
         }
 
-        // One regular human infantryman returns one resident. Crew and
-        // garrison transitions need their own native release contract.
-        internal bool CanDisband(ulong id,ulong token)
+        // Only a crew matching the registered citizens and the current
+        // original buffer can contribute to the disband quote.
+        internal bool CanDisband(ulong id,ulong token,List<SpawnRecord> passengers)
         {
             if(!host)throw new InvalidOperationException("Replica cannot disband");
             using(var actor=new Actor(this,id,token))
             {
                 if(!actor.Exists || !actor.Has(UnitBase) || !actor.Has(Citizen) || actor.Has(Enemy) ||
                     actor.Has(Dead) || actor.Has(Dying) || actor.Has(Disabled) || actor.Has(Destroy) ||
-                    actor.Has(Summoned) || actor.Has(Exploded) || actor.Has(Tower) || actor.Has(Crew))return false;
+                    actor.Has(Summoned) || actor.Has(Exploded) || actor.Has(Tower))return false;
+                if(passengers!=null)
+                {
+                    CheckCrew(actor.Has(Crew));
+                    VerifyCrew(passengers,actor,token);
+                }
+                else if(actor.Has(Crew))return false;
                 N.ExactMethod(N.Class(UnitBase),"GetData",false,UnitData);
                 using(var hp=actor.Copy(Health))
                 using(var unit=actor.Copy(UnitBase))

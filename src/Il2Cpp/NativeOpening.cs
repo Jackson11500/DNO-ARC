@@ -234,6 +234,14 @@ namespace DnoCoop.Il2Cpp
                 return new N.Ref(value);
             }
 
+            internal N.Ref Citizen(ulong id,out ulong token)
+            {
+                Entry entry;
+                Validate(slots.TryGetValue(id,out entry) && entry.Kind=="citizens");
+                token=entry.Token;
+                return Find(id,token,"citizens");
+            }
+
             // Null only for a post-launch birth. The caller verifies raw data,
             // Exists and manager revision within its own component read scope.
             internal N.Ref Find(ulong id,ulong token,string kind)

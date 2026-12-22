@@ -567,8 +567,16 @@ static partial class TestCoopSession
             }
             else if(c.Operation==Operation.Disband)
             {
-                if(!Recruit || c.Targets.Single()!=420)throw new Exception("wrong disband quote");
-                PeopleCost=DisbandFault=="crew-price"?2:1;
+                if(OpeningCrew)
+                {
+                    if(c.Targets.Single()!=42 || Friendly==0)throw new Exception("wrong vehicle quote");
+                    PeopleCost=CrewFault=="price"?1:2;
+                }
+                else
+                {
+                    if(!Recruit || c.Targets.Single()!=420)throw new Exception("wrong disband quote");
+                    PeopleCost=DisbandFault=="crew-price"?2:1;
+                }
                 Quote[4]=1;
             }
             else if(c.Operation==Operation.Build && IsSection(c.Build.ObjectId))
@@ -645,10 +653,22 @@ static partial class TestCoopSession
                 return ExecuteMarket(c);
             if(c.Operation==Operation.Disband)
             {
-                if(c.Targets.Single()!=420 || !Recruit)throw new Exception("wrong disband target");
+                if(OpeningCrew)
+                {
+                    if(c.Targets.Single()!=42 || Friendly==0)throw new Exception("wrong vehicle target");
+                    People+=CrewFault=="population"?1:2;
+                    Census[2]+=2;
+                    Friendly=0;
+                    ReportDriver=true;
+                    if(CrewFault!="omitted")Passenger(0);
+                }
+                else
+                {
+                    if(c.Targets.Single()!=420 || !Recruit)throw new Exception("wrong disband target");
+                    People+=DisbandFault=="population"?2:1;
+                    if(DisbandFault!="bound"){Recruit=false;ReportDismissal=true;}
+                }
                 ChangeStock(true);
-                People+=DisbandFault=="population"?2:1;
-                if(DisbandFault!="bound"){Recruit=false;ReportDismissal=true;}
                 ++Dismissals;
                 result.Created=new[]{525UL};
                 if(DisbandFault!="resident")
@@ -991,6 +1011,44 @@ static partial class TestCoopSession
         poll();
         Check(!player.Accepted && player.Results.Count==index,label);
     }
+    static void ReleaseCrew(CoopSession[] sessions,Driver[] d,Action poll,string issue)
+    {
+        var h=d[0];
+        foreach(var p in d)p.OpeningCrew=p.Released=p.TownTest=true;
+        Wait(()=>sessions.All(s=>s.Running),poll);
+        int before=h.People,money=h.Stock[4],free=h.Census[2];
+        var player=issue=="host"?h:d[1];
+        h.CrewFault=issue;
+        var input=player.Input("UnitCommands.UnitDisbandCommand",42);
+        if(issue=="host" || issue=="guest")
+        {
+            var receipt=Click(player,input,poll);
+            Wait(()=>d.All(v=>v.Friendly==0 && v.Dismissals==1 && v.Stock[4]==money+1),poll);
+            Check(receipt.Applied==1 && h.People==before+2 && h.TownWrites==1 && h.CrewReads==3 &&
+                d.Skip(1).All(v=>v.LocalSteps==0 && v.CrewShown==0 && v.TownWrites==0 && v.Removals==1 &&
+                    v.Census[2]==free+2 && v.CrewReads==2),"one driver plus original passenger released once "+issue);
+            NoClick(player,input,poll,"replayed crew order cannot pay twice");
+            var partner=player==h?d[1]:h;
+            NoClick(partner,partner.Input("UnitCommands.UnitDisbandCommand",42),poll,"partner cannot dismiss retired vehicle");
+            Check(h.People==before+2 && h.TownWrites==1 && h.Stock[4]==money+1,"no second credit");
+            return;
+        }
+        if(issue=="price" || issue=="protected")
+        {
+            Click(player,input,poll,issue=="price"?ResultCode.UnsupportedState:ResultCode.InvalidTarget);
+            Check(h.TownWrites==0 && h.People==before && h.Stock[4]==money && h.Friendly!=0,"short quote cannot release any crew");
+            return;
+        }
+        player.NextInput=input;
+        Action attempt=()=>Wait(()=>player.Results.Count!=0,poll);
+        if(issue=="omitted")Invalid(attempt,"incomplete crew release");
+        else Abort(attempt,h,"crew release refused "+issue);
+        string reason=issue=="population"?"disband-population":issue=="omitted"?"crew-rejected":"crew-native";
+        Check(File.ReadAllText(sessions[0].TracePath).Contains(reason) && player.Results.Count==0 &&
+            h.TownWrites==(issue=="reverse" || issue=="double"?0:1) && player.Removals==0 &&
+            player.CrewShown==42 && player.LocalSteps==0 && player.Stock[4]==money,"no partial passenger result "+issue);
+    }
+
     static void CountPlay(CoopSession[] s,Driver[] d,Action poll,string fault)
     {
         var h=d[0];var g=d[1];

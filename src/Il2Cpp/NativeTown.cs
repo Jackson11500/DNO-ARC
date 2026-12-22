@@ -485,7 +485,7 @@ namespace DnoCoop.Il2Cpp
         // The quote is the exact aggregate amount the original action will
         // consume or return, including multipliers, rounding and storage caps.
         // Never debit a second time or manufacture a percentage refund.
-        internal CommandResult Settle(CommandEnvelope request,byte slot,bool refund,bool priced,bool alreadySet=false)
+        internal CommandResult Settle(CommandEnvelope request,byte slot,bool refund,bool priced,bool alreadySet=false,int disbandPeople=1)
         {
             check();
             N.Ref quote;
@@ -503,7 +503,7 @@ namespace DnoCoop.Il2Cpp
                     int people=Integer(price,"peoplePrice");
                     if(request.Operation==Operation.Trade && people!=0)
                         throw new InvalidOperationException("Market quote mismatch");
-                    if(request.Operation==Operation.Disband && people!=1)return Refuse(ResultCode.UnsupportedState);
+                    if(request.Operation==Operation.Disband && (disbandPeople<1 || disbandPeople>8 || people!=disbandPeople))return Refuse(ResultCode.UnsupportedState);
                     if(people<0)throw new InvalidDataException("Invalid town price");
                     if(!refund && people>0)
                     {
@@ -543,7 +543,7 @@ namespace DnoCoop.Il2Cpp
                 (reply.Code==ResultCode.Committed ? reply.Applied<=0 : reply.Applied!=0))
                 throw new InvalidOperationException("Ambiguous town settlement");
             if(request.Operation==Operation.Disband &&
-                (long)FreePeople("after")-beforePeople!=(reply.Code==ResultCode.Committed?1:0))
+                (long)FreePeople("after")-beforePeople!=(reply.Code==ResultCode.Committed?disbandPeople:0))
                 throw new InvalidOperationException("Disband population mismatch");
             Stock(1,after,"after");
             for(int i=0;i<due.Length;i++)

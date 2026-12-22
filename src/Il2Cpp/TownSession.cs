@@ -47,6 +47,7 @@ namespace DnoCoop.Il2Cpp
         internal bool Ready {get{return granted;}}
         internal bool Pending {get{return !granted || (host && acknowledged!=revision);}}
         internal ulong Revision {get{return revision;}}
+        internal ulong Acknowledged {get{return acknowledged;}}
 
         internal TownSession(bool host,uint epoch,NativeSaveFacts facts,ITownWorld world,Action check,
             SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial,NativeOpening opening,
@@ -233,35 +234,47 @@ namespace DnoCoop.Il2Cpp
             return result;
         }
 
-        // Requote every soldier against the original game. A resident is
-        // a fresh spawn, never a unit rebind carrying selection/squad tags.
+        // Only the driver becomes a new resident. Other passengers retain
+        // their identities and must all return in this same town revision.
         CommandResult Disband(CommandEnvelope order,byte slot)
         {
             if(!units.CanRetire(order.Targets.Length))return Reject(ResultCode.QueueFull);
             var residentsCreated=new HashSet<ulong>();
+            var retired=new List<ulong>();
+            releasing.Clear();
             var refused=ResultCode.InvalidTarget;
             foreach(ulong id in order.Targets)
             {
+                List<SpawnRecord> members;
                 GarrisonUnit place;
                 if((placements.TryGetValue(id,out place) && (place.Tower!=0 || place.Approach!=0)) ||
-                    !units.CanDisband(id))continue;
+                    !units.CanDisband(id,out members))continue;
                 var one=new CommandEnvelope{Operation=Operation.Disband,Epoch=order.Epoch,
                     Sequence=order.Sequence,Targets=new[]{id}};
-                var reply=native.Settle(one,slot,true,true);
+                int people=1+(members==null?0:members.Count);
+                var reply=native.Settle(one,slot,true,true,disbandPeople:people);
+                if(members!=null && trace.Sample(3))
+                    trace.Event("crew-disband",new {id,slot,order.Sequence,revision,people,reply.Code});
                 if(reply.Code!=ResultCode.Committed){refused=reply.Code;continue;}
                 if(reply.Applied!=1 || reply.Created==null || reply.Created.Length!=1 ||
                     reply.Created[0]==0 || reserved.Contains(reply.Created[0]) ||
                     !residentsCreated.Add(reply.Created[0]))
                     throw new InvalidOperationException("Missing disband resident");
-                units.ConfirmDisband(id);
+                units.VerifyRelease(id,members);
+                if(members!=null)foreach(var person in members)Require(releasing.Add(person.State.Id));
+                retired.Add(id);
             }
             int applied=residentsCreated.Count;
             if(applied==0)return Reject(refused);
             Publish(false);
             foreach(ulong id in residentsCreated)
-                if(!residents.ContainsKey(id))throw new InvalidOperationException("Missing disband resident");
+                if(!residents.ContainsKey(id) || !residents[id].Citizen || residents[id].CrewOwner!=0)
+                    throw new InvalidOperationException("Missing disband resident");
+            int passengers=releasing.Count;
+            releasing.Clear();
+            foreach(ulong id in retired)units.ConfirmDisband(id,passengers==0?0:revision);
             if(trace.Sample(3))trace.Event("disband",new {slot,order.Sequence,revision,requested=order.Targets.Length,
-                applied,residents=residents.Count});
+                applied,passengers,residents=residents.Count});
             return new CommandResult{Applied=applied,
                 Code=applied==order.Targets.Length?ResultCode.Committed:ResultCode.Partial};
         }

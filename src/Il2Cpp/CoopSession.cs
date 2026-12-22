@@ -765,7 +765,7 @@ namespace DnoCoop.Il2Cpp
                 clock.Boundary();
                 trace.Stage="unit-lifecycle";
                 if(host)units.SampleTime(simulated,null,"play");
-                if(!pause.Sending) units.Boundary(play.Transport,now);
+                if(!pause.Sending) units.Boundary(play.Transport,now,town.Acknowledged);
                 trace.Stage="pause-frame";
                 if(host && pause.Pending && town.Pending)return;
                 pause.Boundary(play.Transport,clock.State,now);

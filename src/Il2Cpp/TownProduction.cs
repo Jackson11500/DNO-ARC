@@ -11,6 +11,7 @@ namespace DnoCoop.Il2Cpp
         Dictionary<ulong,ulong> frozenCrew;
         Dictionary<ulong,int> crewPrefabs=new Dictionary<ulong,int>();
         int crewSize;
+        readonly HashSet<ulong> releasing=new HashSet<ulong>();
         readonly Dictionary<ulong,SpawnRecord> residents=new Dictionary<ulong,SpawnRecord>();
         readonly Dictionary<ulong,ResourceSourceRecord> sources=new Dictionary<ulong,ResourceSourceRecord>();
         readonly Dictionary<ulong,BuildingManagementRecord> management=new Dictionary<ulong,BuildingManagementRecord>();
@@ -81,7 +82,13 @@ namespace DnoCoop.Il2Cpp
         // but the same citizen cannot work a second job while riding.
         void ValidateCrew(HashSet<ulong> assigned,ulong next)
         {
-            var owners=new Dictionary<ulong,int>();
+            foreach(ulong id in releasing)
+            {
+                SpawnRecord person;
+                CrewCheck(residents.TryGetValue(id,out person) && person.Citizen && person.State.Version==next &&
+                    person.CrewOwner==0 && !assigned.Contains(id),"release",id,0,next);
+            }
+            var owners=new Dictionary<ulong,List<SpawnRecord>>();
             int total=0;
             foreach(var person in residents.Values)
             {
@@ -96,11 +103,14 @@ namespace DnoCoop.Il2Cpp
                 }
                 if(holder==0)continue;
                 CrewCheck(person.Citizen && member!=holder && !assigned.Contains(member),"occupation",member,holder,next);
-                int count;
-                if(!owners.TryGetValue(holder,out count))
+                List<SpawnRecord> aboard;
+                if(!owners.TryGetValue(holder,out aboard))
+                {
                     CrewCheck(units.CrewHolder(holder),"holder",member,holder,next);
-                CrewCheck(count<7,"capacity",member,holder,next);
-                owners[holder]=count+1;
+                    owners.Add(holder,aboard=new List<SpawnRecord>());
+                }
+                CrewCheck(aboard.Count<7,"capacity",member,holder,next);
+                aboard.Add(person);
                 ++total;
             }
             if(next==1)CrewCheck(total==frozenCrew.Count,"count",0,0,next);
@@ -158,7 +168,8 @@ namespace DnoCoop.Il2Cpp
                         {
                             Require(old.ObjectId==citizen.ObjectId && old.Male==citizen.Male &&
                                 old.State.HostTime<=citizen.State.HostTime);
-                            CrewCheck(citizen.CrewOwner==old.CrewOwner,"changed",id,citizen.CrewOwner,next);
+                            CrewCheck(citizen.CrewOwner==old.CrewOwner || citizen.CrewOwner==0 && citizen.Citizen &&
+                                (!host || releasing.Contains(id)),"changed",id,citizen.CrewOwner,next);
                         }
                         else
                         {

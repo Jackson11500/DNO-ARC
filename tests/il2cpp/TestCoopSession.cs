@@ -261,7 +261,11 @@ namespace DnoCoop.Il2Cpp
                 Active.CrewFault=="late" && Active.CrewReads==2?1UL:Active.Friendly);
             if(v==108 && name=="ghost")return (IntPtr)941;
             if(v==141 && name=="rootUnit")return (IntPtr)942;
-            if(v==87 && name=="value" && Active.CrewAccess)return Number(Active.CrewFault=="kind"?22:21);
+            if(v==87 && name=="value" && (Active.CrewAccess || Active.CrewInspection))
+            {
+                Active.CrewInspection=false;
+                return Number(Active.CrewFault=="kind"?22:21);
+            }
             if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
             if(v==140 && name=="elapsedTime")return Elapsed();
             if(v==139 || v>=920 && v<=924)return OrderValue(v,name);
@@ -340,7 +344,7 @@ namespace DnoCoop.Il2Cpp
             if(v>=620 && v<=622)return MarketField(v,name);
             if(v>=110 && v<=121)return SkillField(v,name);
             if(v>=601 && v<=603)return PingField(v,name);
-            if(v==103 && name=="disbandDisabled")return (IntPtr)(Active.Subject==42?6401:6400);
+            if(v==103 && name=="disbandDisabled")return (IntPtr)(Active.Subject==42 && (!Active.OpeningCrew || Active.CrewFault=="protected")?6401:6400);
             if(v==96 && name=="currentFilter")return (IntPtr)97;
             if(v==97 && name=="value__")return (IntPtr)101;
             if(v==93 && name=="value")return (IntPtr)704;
@@ -850,6 +854,7 @@ static partial class TestCoopSession
         {
             if(!Host)throw new Exception("guest collection");
             if(ReportDismissal){ReportDismissal=false;retire(420,1700);}
+            if(ReportDriver){ReportDriver=false;retire(42,9);}
             if(SummonPending && !Paused)
             {
                 SummonPending=false;
@@ -889,6 +894,12 @@ static partial class TestCoopSession
         }
         public void RemoveVisual(ulong id,ulong generation)
         {
+            if(!Host && id==42 && OpeningCrew && generation==Friendly)
+            {
+                if(CrewShown!=0 || Dismissals!=1)throw new Exception("vehicle retired before crew release");
+                Friendly=0;++Removals;
+                return;
+            }
             if(!Host && id==420 && Recruit && generation==1900){Recruit=false;++Removals;return;}
             if(Host || !Enemy || id!=71 || generation!=EnemyToken)throw new Exception("wrong removal");
             Enemy=false;Removals++;
@@ -898,7 +909,7 @@ static partial class TestCoopSession
         public System.Collections.Generic.IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice)
         {
             if(!Host || !Bound || !Released)throw new Exception("capture before binding");
-            if(!OmitUnit && slice.Contains(42UL))yield return new StateRecord{Id=42,HostTime=Sample,Flags=1,BarFill=Hp/100};
+            if(!OmitUnit && Friendly!=0 && slice.Contains(42UL))yield return new StateRecord{Id=42,HostTime=Sample,Flags=1,BarFill=Hp/100};
             if(Enemy && slice.Contains(71UL))yield return new StateRecord{Id=71,HostTime=Sample,Flags=5,BarFill=EnemyHp/100};
             if(Recruit && slice.Contains(420UL))yield return new StateRecord{Id=420,HostTime=Sample,Flags=1,BarFill=1};
         }
@@ -1048,6 +1059,11 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("release-",StringComparison.Ordinal))
+            {
+                ReleaseCrew(sessions,drivers,poll,fault.Substring(8));
+                return;
+            }
             if(fault!=null && fault.StartsWith("crew-",StringComparison.Ordinal))
             {
                 foreach(var p in drivers)p.OpeningCrew=p.Released=true;
@@ -1880,7 +1896,7 @@ static partial class TestCoopSession
         deletion.Epoch=20;
         Invalid(()=>replica.Receive(Channel.World,deletion),"wrong epoch death");
         hostUnits.Receive(Channel.Control,ack);
-        Invalid(()=>hostUnits.Boundary(null,0),"ack with no pending birth");
+        Invalid(()=>hostUnits.Boundary(null,0,0),"ack with no pending birth");
         foreach(string fault in new[]{"id","prefab","visibility","version","crew"})
         {
             var spawn=new SpawnRecord{ObjectId=19,State=new StateRecord{Id=71,Health=50,Version=1,Flags=4,RotationW=1}};
@@ -1891,7 +1907,7 @@ static partial class TestCoopSession
             if(fault=="crew")spawn.CrewCount=1;
             var receiver=create(false);
             receiver.Receive(Channel.World,new Packet{Kind=MessageKind.Spawn,Epoch=21,Spawn=spawn});
-            Invalid(()=>receiver.Boundary(null,0),"refused before visual creation "+fault);
+            Invalid(()=>receiver.Boundary(null,0,0),"refused before visual creation "+fault);
         }
     }
     static void PauseFailures()
@@ -1951,7 +1967,7 @@ static partial class TestCoopSession
             foreach(var wrong in new[]{packet(42,2),packet(71,1),packet(99,1)})
             {
                 guest.Receive(Channel.World,wrong);
-                Invalid(()=>guest.Boundary(null,0),"no preference gap, enemy or unknown entity "+wrong.Defense.Id);
+                Invalid(()=>guest.Boundary(null,0,0),"no preference gap, enemy or unknown entity "+wrong.Defense.Id);
             }
             Check(d.Preferences==0 && d.PreferenceWrites==0,"invalid preferences never reach display or AI");
         }
@@ -2201,6 +2217,11 @@ static partial class TestCoopSession
         {Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");}
         if(focus==null || focus=="market")
         {Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");}
+        if(focus==null || focus=="crew" || focus=="disband")
+        {
+            foreach(string issue in new[]{"host","guest","protected","price","reverse","sticky","population","omitted","double"})
+                Run(issue=="guest"?3:2,"release-"+issue);
+        }
         if(focus==null || focus=="crew")
             foreach(string issue in new[]{"orphan","map","missing","reverse","foreign","double","overflow","citizen",
                 "ghost","prefab","kind","gone","version","late","ok","wire-owner","wire-kind","wire-worker"})Run(2,"crew-"+issue);

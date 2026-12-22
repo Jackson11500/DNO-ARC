@@ -65,6 +65,7 @@ namespace DnoCoop.Il2Cpp
         {
             internal byte[] Bytes;
             internal Binding Birth;
+            internal ulong AfterTown,RetirementId;
         }
 
         readonly Dictionary<ulong,Binding> units = new Dictionary<ulong,Binding>();
@@ -301,10 +302,10 @@ namespace DnoCoop.Il2Cpp
             return binding;
         }
 
-        void Enqueue(Packet packet)
+        void Enqueue(Packet packet,ulong afterTown=0)
         {
             if (outbound.Count>=Backlog) throw new InvalidDataException("Unit send backlog");
-            outbound.Enqueue(new Outgoing { Bytes=Protocol.Encode(packet,6) });
+            outbound.Enqueue(new Outgoing { Bytes=Protocol.Encode(packet,6),AfterTown=afterTown,RetirementId=packet.Id });
         }
 
         void Born(SpawnRecord value)
@@ -323,41 +324,47 @@ namespace DnoCoop.Il2Cpp
 
         internal bool CanRetire(int count) { return count>0 && count<=Backlog-outbound.Count; }
 
-        Dictionary<ulong,int> crewOwners=new Dictionary<ulong,int>();
+        Dictionary<ulong,List<SpawnRecord>> crewOwners=new Dictionary<ulong,List<SpawnRecord>>();
 
         internal bool CrewHolder(ulong id)
         {
             return Live(id,false) && !units[id].Summoned;
         }
 
-        internal void SetCrew(Dictionary<ulong,int> owners)
+        internal void SetCrew(Dictionary<ulong,List<SpawnRecord>> owners)
         {
             crewOwners=owners;
         }
 
         void CheckRetirement(ulong id)
         {
-            int count;
-            if(!crewOwners.TryGetValue(id,out count))return;
+            List<SpawnRecord> members;
+            if(!crewOwners.TryGetValue(id,out members))return;
+            int count=members.Count;
             if(Trace!=null)Trace.Event("crew-retirement-blocked",new {id,count});
             throw new InvalidDataException("Unreleased unit crew");
         }
 
-        internal bool CanDisband(ulong id)
+        internal bool CanDisband(ulong id,out List<SpawnRecord> members)
         {
-            // Temporary infantry must never be converted to a paid resident,
-            // even during native teardown after its Summoned tag is removed.
-            return host && !crewOwners.ContainsKey(id) && CrewHolder(id) && battle.CanDisband(id,units[id].Token);
+            crewOwners.TryGetValue(id,out members);
+            return host && CrewHolder(id) && battle.CanDisband(id,units[id].Token,members);
         }
 
-        internal void ConfirmDisband(ulong id)
+        internal void VerifyRelease(ulong id,List<SpawnRecord> members)
+        {
+            if(!host || world.UnitGeneration(id)!=0)throw new InvalidOperationException("Disbanded unit still bound");
+            if(members!=null)battle.VerifyReleased(members,units[id].Token);
+        }
+
+        internal void ConfirmDisband(ulong id,ulong afterTown)
         {
             Binding item;
             if(!host || !units.TryGetValue(id,out item) || item.Enemy || !item.Published ||
                 item.Retired || world.UnitGeneration(id)!=0)
                 throw new InvalidOperationException("Disbanded unit still bound");
             item.Disbanded=true;
-            Retire(item);
+            Retire(item,afterTown);
         }
 
         void Retired(ulong id, ulong token)
@@ -378,7 +385,7 @@ namespace DnoCoop.Il2Cpp
             Retire(item);
         }
 
-        void Retire(Binding item)
+        void Retire(Binding item,ulong afterTown=0)
         {
             CheckRetirement(item.Id);
             item.Retired=true;
@@ -387,7 +394,7 @@ namespace DnoCoop.Il2Cpp
             if(item.Summoned && Trace!=null && Trace.Sample(15))
                 Trace.Event("summon-retired",new {id=item.Id,prefab=item.ObjectId,item.BornAt});
             // Terminal even when one of the previous state datagrams is late.
-            Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.Delete,Id=item.Id,Version=ulong.MaxValue });
+            Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.Delete,Id=item.Id,Version=ulong.MaxValue },afterTown);
         }
 
         internal bool Receive(Channel channel, Packet packet)
@@ -439,7 +446,7 @@ namespace DnoCoop.Il2Cpp
             Changed("retire",item);
         }
 
-        internal void Boundary(UdpTransport transport, double now)
+        internal void Boundary(UdpTransport transport, double now,ulong townAcknowledged)
         {
             check();
             int budget=Burst;
@@ -460,8 +467,13 @@ namespace DnoCoop.Il2Cpp
             budget=Math.Min(Burst,128-transport.ReliableQueued(channel));
             while (budget-- > 0 && outbound.Count!=0)
             {
+                // Control acknowledgements must cover the complete resident
+                // revision even when a large batch spans several send windows.
+                if(outbound.Peek().AfterTown>townAcknowledged)break;
                 var item=outbound.Dequeue();
                 transport.Send(channel,item.Bytes);
+                if(item.AfterTown!=0 && Trace!=null && Trace.Sample(3))
+                    Trace.Event("crew-release-acked",new {id=item.RetirementId,revision=item.AfterTown,townAcknowledged});
                 if (item.Birth!=null)
                 {
                     if (awaiting.Count>=Backlog) throw new InvalidDataException("Too many unconfirmed units");

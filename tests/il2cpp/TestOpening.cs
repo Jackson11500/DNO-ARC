@@ -211,6 +211,12 @@ namespace DnoCoop.Il2Cpp
             if(d.CurrentBoundary!=RootBoundary.Simulation || !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))
                 throw new Exception("index outside guarded world");
             ++d.IndexReads;
+            if(item==(P)940)
+            {
+                if(!d.Host || !d.OpeningCrew)throw new Exception("guest touched live passenger");
+                d.CrewInspection=true;
+                return item;
+            }
             if(item==(P)701){d.Subject=42;return (P)11;}
             if(d.ReadingBuilding!=0)throw new Exception("nested building read");
             d.ReadingBuilding=item==(P)702?57UL:item==(P)893?58UL:(ulong)((int)item+91);
@@ -257,10 +263,10 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
-            if(entity==(P)940 && method==receiver && Active.CrewAccess)
+            if(entity==(P)940 && method==receiver && (Active.CrewAccess || Active.CrewInspection))
             {
                 int key=(int)component-1000;
-                bool exists=key==104 && Active.CrewFault!="citizen" || key==141 && Active.CrewFault!="ghost" ||
+                bool exists=key==104 && Active.CrewFault!="citizen" || key==141 && Active.CrewFault!="ghost" && (Active.Friendly!=0 || Active.CrewFault=="sticky") ||
                     key==87 || key==91 && Active.CrewFault=="prefab";
                 if(receiver==(P)2)return (P)(exists?6401:6400);
                 if(receiver==(P)81 && exists)return (P)key;
@@ -310,6 +316,13 @@ namespace DnoCoop.Il2Cpp
             {
                 int type=(int)component-1000;
                 string issue=Active.CombatFault;
+                if(type==108 && Active.OpeningCrew && Active.Subject==42)
+                {
+                    if(!Active.Host || receiver!=(P)2 || Active.CrewAccess)throw new Exception("invalid disband lookup");
+                    Active.CrewAccess=true;
+                    Active.CrewStarted=false;
+                    return (P)6401;
+                }
                 if(type==137)
                 {
                     if(receiver==(P)2)return (P)(Active.LiveBars && Active.BarFault!="absent"?6401:6400);
@@ -391,7 +404,7 @@ namespace DnoCoop.Il2Cpp
         static P CrewBuffer(string name)
         {
             var d=Active;
-            if(!d.Paused || !d.Frozen || d.CurrentBoundary!=RootBoundary.Simulation ||
+            if((!d.Host && (!d.Paused || !d.Frozen)) || d.CurrentBoundary!=RootBoundary.Simulation ||
                 !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unguarded crew");
             if(name=="get_IsCreated")return (P)1;
             if(name=="get_Length")
@@ -536,7 +549,7 @@ static partial class TestCoopSession
         internal string OpeningFault,IndexFault,VisualFault;
         internal int BarReads;
         internal P[] IndexItems;
-        internal bool OpeningCrew,CrewAccess,CrewStarted;
+        internal bool OpeningCrew,CrewAccess,CrewStarted,CrewInspection,ReportDriver;
         internal int CrewReads;
         internal string CrewFault;
         internal bool OrderAccess,OrderStarted;

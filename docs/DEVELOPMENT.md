@@ -104,11 +104,19 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 第一批城镇记录以可靠 Resident.CrewOwner 表达同一关系，允许居民有住所，禁止同时在建筑工作。归属丢失、换人、换预制体或器械先于乘员退场均停止同步。客机只消费完整版本，不开经济和死亡结算。-Scenario crew 覆盖断链、跨端编号、代次变化、重复、超员和错误首批居民。日志按角色和阶段对照 crew-buffers-verified、crew-buffer-failed、crew-publish、crew-apply、crew-rejected 与 crew-retirement-blocked。原生乘员标志、加载时序、人物外观以及战斗中动态乘员变化仍待接入或实测。
 
+### 器械解散和退还人口
+
+原版 UnitDisbandCommand 对两端走同一条队列。房主按已确认的乘员名单逐人读取原实体、预制体、GhostCitizen.rootUnit 以及器械上的 GhostCitizenReference 缓冲。若原版禁止解散、乘员未登记或人口报价不符，不执行。成功要求原版空闲人数增加一名驾驶员加所有乘员，六种资源按实际报价只变化一次。驾驶员应创建一名新居民，乘员应保留原身份并解除标记，全部在同一版城镇更新里出现。收到全部客机对该版的回执后，房主才发送器械删除。原命令回执和已完成的删除分开核对。
+
+对照 crew-disband、disband、crew-release-acked，核对 id、slot、序号、人口与版本。crew-native、disband-population 和 crew-rejected 表示原生双向关系、人口或人员名单异常。失败时即使原版已执行也不能假定回滚或重发。-Scenario crew 和 disband 共用解散用例。双进程原有建造和战斗场景使用一名乘员，同时检查五个城镇版本。
+
+仅适用于开局已登记的友方器械。驾驶员新建、乘员保留实体、同步解除标记和即时返还空闲人口均为适配假设，真实执行和解散动画待测。
+
 ## 普通人类士兵解散
 
 仅消费原版确认后的 UnitDisbandCommand，原版长按和取消仍由输入拦截器区分。整次选择先去重并核对队列容量，按 p103 每批最多 96 人发出，每批独立回执。房主逐个检查军籍、生命、驻军及原版 disbandDisabled，按原版报价处理一次人口和资源变化。混合选择可返回部分成功。新居民以独立编号登记，旧士兵通过可靠删除退场。新居民不沿用士兵的选择或编队标记。客机只接收城镇与部队结果。
 
-`disband` 记录请求者、序号、版本和数量。disband-population、disband-resident、disband-binding 分别表示返还人口、居民登记或单位移除异常，均须停止同步，不能盲目重试。当前仅支持普通一人单位，存在乘员缓冲、驻军、召唤物及特殊阵营结算的情况保持保护。原版是否在本次回调内完成退场、释放人口和创建有效居民仍需实测。
+`disband` 记录请求者、序号、版本和数量。disband-population、disband-resident、disband-binding 分别表示返还人口、居民登记或单位移除异常，均须停止同步，不能盲目重试。普通士兵按一人结算。未登记的乘员缓冲、驻军、召唤物及特殊阵营结算仍受保护。原版是否在本次回调内完成退场、释放人口和创建有效居民仍需实测。
 
 ## J 键战场标记
 

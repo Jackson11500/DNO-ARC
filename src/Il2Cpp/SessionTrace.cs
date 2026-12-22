@@ -153,6 +153,7 @@ namespace DnoCoop.Il2Cpp
                     case "Native stock binding changed": reason="stock-binding";break;
                     case "Invalid frozen order": reason="map-order";break;
                     case "Opening queue target changed": reason="opening-queue-target";break;
+                    case "Native crew changed": reason="crew-native";break;
                     case "Unreleased unit crew": reason="crew-retirement";break;
                     case "Invalid town crew": reason="town-crew";break;
                     case "Invalid frozen crew": reason="map-crew";break;

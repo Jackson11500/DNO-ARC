@@ -102,7 +102,7 @@ static partial class TestCoopSession
             room.Start(selection.Revision);
         }
         Wait(()=>room.Started,lobby);
-        d.OpeningBuilding=d.OpeningOrders=d.LiveBars=true;
+        d.OpeningCrew=d.OpeningBuilding=d.OpeningOrders=d.LiveBars=true;
         if(!host){d.Friendly=(1UL<<42)+9;d.Primary=0;}
         var launch=d.Schedule(room);
         if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
@@ -114,7 +114,8 @@ static partial class TestCoopSession
             d.Released=true;
             Wait(()=>session.Running,tick);
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
-                d.IndexItems!=null && d.IndexItems.Length==2 && d.FrozenReads==(host?4:3) && d.BarReads==(host?3:2) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
+                d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
+                d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==(host?4:3) && d.BarReads==(host?3:2) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
                 d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :

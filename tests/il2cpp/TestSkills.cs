@@ -158,7 +158,7 @@ static partial class TestCoopSession
             foreach(var bad in new[]{packet(42,2),packet(71,1),packet(99,1)})
             {
                 guest.Receive(Channel.World,bad);
-                Invalid(()=>guest.Boundary(null,0),"skill revision gap or unbound target "+bad.Skills.Id);
+                Invalid(()=>guest.Boundary(null,0,0),"skill revision gap or unbound target "+bad.Skills.Id);
             }
             Check(d.SkillShows==0 && d.SkillWrites==0,"rejected skills cannot change HUD or simulation");
         }

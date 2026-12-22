@@ -385,8 +385,10 @@ namespace DnoCoop.Il2Cpp
         void CheckLaunch()
         {
             if (!Started || !HasFullRoster() || connection.Error.Length != 0 ||
-                (launchMask != 0 && launchMask != connection.Roster.OccupiedMask) || !CanTakeOver(Selection))
-                throw new InvalidOperationException("对局交接中断，队员或联机后端不可用。");
+                (launchMask != 0 && launchMask != connection.Roster.OccupiedMask))
+                throw new IOException("对局交接中断，队伍连接已变化。");
+            if (!CanTakeOver(Selection))
+                throw new InvalidOperationException("对局交接中断，联机后端不可用。");
             launchMask = connection.Roster.OccupiedMask;
         }
 

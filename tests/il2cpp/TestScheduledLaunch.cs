@@ -438,6 +438,8 @@ static partial class TestCoopSession
             });
             Check(!session.WorldSubmitted && d.Started==0 && d.Loads==0 && !d.Unloaded &&
                 loop.Simulations==0 && d.Stopped==1,"disconnect before world transfer "+fault);
+            Check(File.ReadAllText(session.TracePath).Contains("launch-party-lost"),
+                "disconnect during polling or final receipt is reported as party loss "+fault);
             bool held=launch.Poll(2,true);
             for(int k=3;held && k<9;++k){loop.Frame();held=launch.Poll(k,false);}
             Check(!held && !d.Unloaded && RootDispatch.Active==null && d.Stopped==1 && Native.Pins==0,

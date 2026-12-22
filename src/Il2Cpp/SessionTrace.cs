@@ -107,6 +107,10 @@ namespace DnoCoop.Il2Cpp
                 string reason;
                 switch(error.Message)
                 {
+                    case "对局交接中断，队伍连接已变化。":
+                    case "Lobby closed or changed before world transfer":
+                    case "Host changed during capture": reason="launch-party-lost";break;
+                    case "对局交接中断，联机后端不可用。": reason="launch-backend-lost";break;
                     case "Guest advanced before launch": reason="guest-early-step";break;
                     case "Guest launch schema mismatch": reason="guest-schema-mismatch";break;
                     case "Conflicting guest frame": reason="guest-frame-conflict";break;

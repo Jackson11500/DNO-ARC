@@ -194,7 +194,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.FightSystems.UnitCommandSystem/QueueCommandJob" && name=="FormationUtility")return DestType+"/Reader";
             if(type==DestType && name=="_initializeData")return DestType+"/InitializeData";
             if(type==DestType && name=="CurrentSettings")return DestType+"/Settings";
-            if(type==DestType+"/Settings" && name=="targetPosition")return "Unity.Mathematics.float2";
+            if(type==DestType+"/Settings" && (name=="targetPosition" || name=="targetDirection"))return "Unity.Mathematics.float2";
+            if(type==DestType+"/Settings" && name=="hasDirection")return "System.Boolean";
             if(type=="UnityEngine.SceneManagement.SceneHandle" && name=="m_Value")return "UnityEngine.EntityId";
             if(type=="UnityEngine.EntityId" && name=="m_rawData")return "System.UInt64";
             if(type==LayoutComponent && name=="Container")return LayoutData;
@@ -586,7 +587,8 @@ namespace DnoCoop.Il2Cpp
             }
             if(Active.JobOpen && component==(P)1139 && method==receiver && receiver==(P)2)
             {
-                if(!Active.Host || (!Active.EnqueueTarget && (!Active.Allocated || !Active.CheckedPoint)) || Active.OrderAccess ||
+                if(!Active.Host || !Active.DirectJob || (!Active.EnqueueTarget &&
+                    (Active.AfterJob? !Active.Allocated || !Active.CheckedPoint : Active.Allocated)) || Active.OrderAccess ||
                     !Active.IsMoveActor(entity))
                     throw new Exception("unowned move read");
                 if(Active.JobFault=="move-no-buffer")return (P)6400;

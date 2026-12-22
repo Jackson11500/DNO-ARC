@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -239,7 +240,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ExactObject(IntPtr value,IntPtr type)
         {
-            if(type==(IntPtr)2800 && value==(IntPtr)2806 || type==(IntPtr)63 && value==(IntPtr)2807 ||
+            if(type==(IntPtr)2800 && value==(IntPtr)2806 ||
+                type==(IntPtr)63 && (value==(IntPtr)2807 || value==(IntPtr)2811 || value==(IntPtr)2812) ||
                 type==(IntPtr)680 && (value==(IntPtr)2809 || value==(IntPtr)2810))return value;
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
@@ -444,7 +446,7 @@ namespace DnoCoop.Il2Cpp
             if((int)value>=2800 && (int)value<=2810 || value==(IntPtr)995 && name=="AsParallelWriter")
                 return DestinationCall(value,name,args);
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
-                Active.MoveAction=="ForceMove")
+                Active.DirectJob && !Active.EnqueueTarget)
             {Active.PendingDestination=false;return IntPtr.Zero;}
             if(value==(IntPtr)2 && !Active.Host && (name=="CompleteAllTrackedJobs" || name=="Instantiate"))
             {
@@ -663,7 +665,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
-            if(v==991 && name=="_formationUtility" || v>=2800 && v<=2810)return DestinationField(v,name);
+            if(v==991 && name=="_formationUtility" || v>=2800 && v<=2812)return DestinationField(v,name);
             if((v==2953 || v==2954) && name=="m_Value")return (IntPtr)(v+2);
             if(v==2955 && name=="m_rawData")return (IntPtr)Active.GameSceneId;
             if(v==2956 && name=="m_rawData")return (IntPtr)Active.HudSceneId;
@@ -715,10 +717,12 @@ namespace DnoCoop.Il2Cpp
             if(v==176 && name=="Container")return (IntPtr)177;
             if((v==177 || v==189 && Active.GroupAttached) && name=="GroupId")return (IntPtr)190;
             if(v==177 && name=="SubGroupMap")return (IntPtr)186;
+            if(v==177 && name=="FormationFactor" && Active.JobFault=="layout-replaced" && Active.Processed)
+                return (IntPtr)2814;
             if(v==187 && name=="value")return Number(Active.SubgroupResult);
             if(v==177)return (IntPtr)(181+Array.IndexOf(LayoutFields,name));
             if(v==178 && name=="x")return Number(Active.LayoutWidth);
-            if(v==178 && name=="y")return Number(5);
+            if(v==178 && name=="y")return Number(Active.LayoutCount);
             if(v==185 && name=="value")return Number(Active.PriorityKey);
             if(v==169 && name=="m_RawData")return (IntPtr)(100+Active.Stream+(Active.QueryUnload && Active.LoaderFault!="same-event"?100:0));
             if((v==166 || v==167) && name=="sceneIndex")
@@ -917,6 +921,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(obj==(IntPtr)2807 && Active.Allocated && (name=="x" || name=="y"))
             {if(name=="x")Active.EndX=value;else Active.EndZ=value;return;}
+            if(obj==(IntPtr)2811 && Active.Allocated && (name=="x" || name=="y"))
+            {if(name=="x")Active.FaceX=value;else Active.FaceZ=value;return;}
             if(obj==(IntPtr)197 && name=="Value" && !Active.Host && Active.Subject==71)
             {Active.NextUnitFog=value;return;}
             if(!Active.Host && Active.Replica.ApplyingBaseline && Active.Subject==42)
@@ -936,6 +942,7 @@ namespace DnoCoop.Il2Cpp
         internal static void PutBool(IntPtr obj,string name,bool value)
         {
             if(obj==(IntPtr)2802 && name=="isMoveCommand" && Active.Allocated){Active.IsMove=value;return;}
+            if(obj==(IntPtr)2802 && name=="hasDirection" && Active.Allocated){Active.HasFacing=value;return;}
             if(obj!=(IntPtr)140 || name!="dirty" || !value)throw new Exception("unexpected clock flag");
             Active.Dirty=Active.ClockFault!="dirty";
         }
@@ -944,6 +951,8 @@ namespace DnoCoop.Il2Cpp
             if(obj==(IntPtr)83 && Active.SiteCreating && value==(IntPtr)3201 && name=="value")return;
             if(obj==(IntPtr)2802 && name=="targetPosition" && value==(IntPtr)2807 && Active.Allocated)
             {Active.HasPoint=true;return;}
+            if(obj==(IntPtr)2802 && name=="targetDirection" && value==(IntPtr)2811 && Active.Allocated)
+            {Active.FacingSet=true;return;}
             if(obj==(IntPtr)991 && name=="_formationUtility" && Active.Allocated &&
                 (value==(IntPtr)2800 || value==(IntPtr)2806))
             {
@@ -1418,13 +1427,18 @@ static partial class TestCoopSession
             }
             LocalSteps+=ExtraStep ? 2UL : 1UL;
             Tick=LocalSteps;
-            if(MarchDestination.HasValue)
+            if(Match!=null && Host && MoveRows(Friendly).Count!=0)
             {
-                if(!Host || !Released || Paused)throw new Exception("unowned synthetic movement");
-                Position=Math.Min(Position+16,MarchDestination.Value);
+                if(!Released || Paused)throw new Exception("unowned synthetic movement");
+                var path=MoveRows(Friendly);
+                Position=Math.Min(Position+16,path[0].X);
                 ++MarchSteps;
                 ++Sample;
-                if(Position==MarchDestination.Value)MarchDestination=null;
+                if(Position==path[0].X)
+                {
+                    Reached.Add(Position);
+                    path.RemoveAt(0);
+                }
             }
             if(Strike){Strike=false;EnemyHp-=25;}
             if(PendingHeal>0){Hp=Math.Min(100,Hp+15);++HealTicks;--PendingHeal;Sample++;}
@@ -1645,7 +1659,7 @@ static partial class TestCoopSession
             return Host && Enemy && id==71 && generation==EnemyToken && !Hidden;
         }
         public int MoveCopies,MarchSteps;
-        internal float? MarchDestination;
+        internal readonly List<float> Reached=new List<float>();
         public string MoveAction,MoveFault;
         public float[] MovePoint;
         public bool MovedGroup;
@@ -1686,7 +1700,7 @@ static partial class TestCoopSession
         }
         public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action schedule)
         {
-            if(PlainMove(command) || command.Operation==Operation.AttackTarget && command.Mode!=CommandMode.Limited)
+            if(DirectMovement(command) || command.Operation==Operation.AttackTarget && command.Mode!=CommandMode.Limited)
                 throw new Exception("direct order reached gameplay adapter");
             if(!Host || JobOpen || InQuery || InArray || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
                 EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
@@ -1728,7 +1742,7 @@ static partial class TestCoopSession
             }
             if(Host && TownTest && attack==(IntPtr)810 && Protocol.RequiresFormation(command.Operation))
             {
-                if(PlainMove(command) || Match!=null)throw new Exception("unexpected movement commit");
+                if(DirectMovement(command) || Match!=null)throw new Exception("unexpected movement commit");
                 return UnitOrder(command);
             }
             if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||

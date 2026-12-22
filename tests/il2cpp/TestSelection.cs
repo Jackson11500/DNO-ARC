@@ -30,6 +30,12 @@ namespace DnoCoop.Il2Cpp
             "Unity.Collections.NativeParallelHashSet`1<Door407.DOTS.Core.Runtime.Components.ObjectId>",
             "Unity.Collections.NativeReference`1<Unity.Mathematics.int2>",
             "Unity.Collections.NativeReference`1<System.Single>"};
+        internal static bool SameFormationReference(P a,P b,string type)
+        {
+            if(a!=(type=="Unity.Mathematics.int2"?(P)183:(P)184) || !Active.Host || !Active.Allocated)
+                throw new Exception("foreign layout reference");
+            return a==b;
+        }
         static unsafe P LayoutCall(P value,string name,P[] args)
         {
             var d=Active;
@@ -73,8 +79,29 @@ namespace DnoCoop.Il2Cpp
             if(value==(P)183 && name=="get_Value")return (P)178;
             if(value==(P)184 && name=="get_Value")
             {
-                scalar=d.LayoutFault=="density"?float.NaN:.75f;
+                scalar=d.LayoutFault=="density"?float.NaN:d.LayoutDensity;
                 return (P)17;
+            }
+            if(name=="set_Value" && d.Host && d.Allocated && d.Preview==2806 && !d.PendingDestination && !d.AfterJob)
+            {
+                if(value==(P)183 && args[0]==(P)2813)
+                {
+                    ++d.FactorWrites;
+                    if(d.JobFault=="restore-throw" && d.FactorWrites==2)
+                        throw new InvalidOperationException("restore factor failed");
+                    if(d.JobFault=="ignore-factor" || d.JobFault=="stuck-factor" && d.FactorWrites==2)return P.Zero;
+                    d.LayoutWidth=d.PendingWidth;
+                    d.LayoutCount=d.PendingCount;
+                    return P.Zero;
+                }
+                if(value==(P)184)
+                {
+                    ++d.DensityWrites;
+                    d.LayoutDensity=*(float*)args[0];
+                    if(d.JobFault=="density-throw" && d.DensityWrites==1)
+                        throw new InvalidOperationException("partial layout write");
+                    return P.Zero;
+                }
             }
             throw new Exception("unexpected formation read "+name);
         }
@@ -305,6 +332,8 @@ static partial class TestCoopSession
         internal int OrderGroup=51,OrderJobs,OrderDrains;
         internal bool GroupAttached;
         internal int LayoutWidth=2,PriorityKey,SubgroupResult;
+        internal int LayoutCount=5,PendingWidth,PendingCount,FactorWrites,DensityWrites;
+        internal float LayoutDensity=.75f;
         internal string LayoutFault;
         internal bool LayoutQuery;
         public bool InQuery,InArray;
@@ -405,11 +434,18 @@ static partial class TestCoopSession
             }
             p.LayoutFault=null;
             p.LayoutWidth=2;
+            p.LayoutCount=5;
+            p.LayoutDensity=.75f;
             var march=p.Input("UnitCommands.UnitMoveCommand",0,0,28,13);
             march.Direction=(P)67;
             p.UiDirX=.8f;p.UiDirZ=-.6f;
             Check(p.Confirm(march,s[slot]) && !p.LayoutQuery && h.FormationOrders==count,"freeze original formation");
             p.LayoutWidth=1;
+            // A new preview can appear on the host after either player clicks.
+            h.LayoutWidth=1;
+            h.LayoutCount=3;
+            h.LayoutDensity=.5f;
+            int resized=h.FactorWrites,spaced=h.DensityWrites;
             p.Selected=new[]{p.Friendly};
             p.CurrentBoundary=RootBoundary.Simulation;
             guest.World.AtBoundary=true;
@@ -419,6 +455,9 @@ static partial class TestCoopSession
                 h.LastUnit.DirectionZ==-.6f && plan.Width==2 && plan.ReferenceCount==5 && plan.Density==.75f &&
                 plan.Groups.Length==1 && plan.Groups[0].ObjectId==17 && plan.Groups[0].Align &&
                 guest.MoveCopies==0 && guest.LocalSteps==0,"same original formation and drag direction at host");
+            Check(h.LayoutWidth==1 && h.LayoutCount==3 && h.LayoutDensity==.5f &&
+                h.FactorWrites==resized+2 && h.DensityWrites==spaced+2 &&
+                guest.FactorWrites==0 && guest.DensityWrites==0,"restore newer host preview after squad drag");
 
             // Both peers can replace the orders of the very same pair.
             int jobs=h.QueueJobs,reads=h.OrderReads,points=h.PointReads;

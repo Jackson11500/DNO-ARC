@@ -122,6 +122,12 @@ namespace DnoCoop.Il2Cpp
 
         internal static void PutInt(P box,string field,int value)
         {
+            if(box==(P)2813 && Active.Allocated && (field=="x" || field=="y"))
+            {
+                if(field=="x")Active.PendingWidth=value;
+                else Active.PendingCount=value;
+                return;
+            }
             if(box==(P)2802 && field=="maxUnitCount" && Active.Allocated){Active.DestinationCount=value;return;}
             if(Active.Host)throw new Exception("host HUD write");
             int v=(int)box;

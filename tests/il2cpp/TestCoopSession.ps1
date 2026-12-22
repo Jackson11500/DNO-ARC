@@ -132,10 +132,14 @@ if($Members){
         "DNO.Main|$formation/InitializeData|field|maxUnitTypeCount||System.Int32",
         "DNO.Main|$formation|field|CurrentSettings||$formation/Settings",
         "DNO.Main|$formation/Settings|field|targetPosition||Unity.Mathematics.float2",
+        "DNO.Main|$formation/Settings|field|targetDirection||Unity.Mathematics.float2",
+        "DNO.Main|$formation/Settings|field|hasDirection||System.Boolean",
+        "DNO.Main|$formation/Settings|field|isMoveCommand||System.Boolean",
         "DNO.Main|$formation|method|.ctor|2|System.Void|$formation/InitializeData initializeData, Unity.Collections.Allocator allocator",
         "DNO.Main|$formation|method|ResetStates|1|System.Void|$formation/Settings settings",
         "DNO.Main|$formation|method|AsReader|0|$formation/Reader",
         "DNO.Main|$formation/Reader|method|TryGetUnitPosition|2|System.Boolean|Unity.Entities.Entity e, Unity.Mathematics.float2& position",
+        "DNO.Main|$formation/Reader|method|GetTargetDirection|0|Unity.Mathematics.float2",
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeReference`1|field|m_Data||System.Void*',
         'UnityEngine.ManagedKernelModule|Unity.Collections.Allocator|field|TempJob||Unity.Collections.Allocator',
         'Unity.Entities|Unity.Entities.EntityCommandBuffer|method|AsParallelWriter|0|Unity.Entities.EntityCommandBuffer/ParallelWriter',
@@ -827,12 +831,13 @@ if($ProcessPair) {
         }
         $queues=@($rows|Where-Object action -eq 'host-unit-queue')
         if($role -eq 'host'){
-            if(($queues.data.slot -join ',') -ne '0,1,1' -or ($queues.data.mode -join ',') -ne '0,0,1' -or
+            if(($queues.data.slot -join ',') -ne '0,1,1' -or
+                ($queues.data.mode -join ',') -ne $(if($LocalHooks){'0,1,1'}else{'0,0,1'}) -or
                 ($queues.data.adapter -join ',') -ne 'False,False,False' -or
                 ($queues.data.attackVerified -join ',') -ne 'False,False,True' -or
                 ($queues.data.destinationVerified -join ',') -ne 'True,True,False' -or
                 @($queues|Where-Object {$null -eq $_.data.ms -or $_.data.ms -lt 0}).Count -or
-                ($queues.data.append -join ',') -ne 'False,False,True' -or
+                ($queues.data.append -join ',') -ne $(if($LocalHooks){'False,True,True'}else{'False,False,True'}) -or
                 ($queues.data.Applied -join ',') -ne '1,1,1'){throw "Native movement and attack modes differ"}
         }elseif($queues.Count){throw "Guest submitted a native unit queue"}
         $moves=@($rows|Where-Object action -eq 'movement-submit')
@@ -922,6 +927,7 @@ if($ProcessPair) {
             Defense=$prefs.data.filter;AcceptedInputs=$accepted.Count;Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
             FogChecks=$fog.Count;FogCells=$fog[0].data.cells;FogUploads=$uploads.Count
             UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
+            MovementModes=@($orders | ForEach-Object {$_.data.mode})
             Retirements=$rows[-1].data.retirements}
     }
     foreach($field in 'Epoch','Revision','Pair','MapBytes'){

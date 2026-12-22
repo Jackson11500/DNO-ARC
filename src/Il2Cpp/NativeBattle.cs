@@ -798,10 +798,20 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        static string MovementKind(Operation operation)
+        {
+            switch(operation)
+            {
+                case Operation.Move:return "ForceMove";
+                case Operation.AttackMove:return "AttackInMove";
+                case Operation.Patrol:return "Patrol";
+                default:throw new InvalidOperationException("Unknown movement kind");
+            }
+        }
+
         CommandResult Move(CommandEnvelope order,byte slot,BattleUnits roster)
         {
-            string kind=order.Operation==Operation.Move?"ForceMove":
-                order.Operation==Operation.AttackMove?"AttackInMove":"Patrol";
+            string kind=MovementKind(order.Operation);
             P owner=currentWorld();
             var status=world.PrepareMovement(order.Freeze(),slot);
             if(status!=ResultCode.Committed)return Reject(status);
@@ -868,7 +878,7 @@ namespace DnoCoop.Il2Cpp
                 // A failed selection restore invalidates the transaction too.
                 if(roster.Trace!=null && roster.Trace.Sample(31))
                     roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
-                        group,direct,destinationVerified=direct,adapter=!native,
+                        group,direct,destinationVerified=direct && result.Code==ResultCode.Committed,adapter=!native,
                         attackVerified=attack!=null && result.Code==ResultCode.Committed,
                         mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied,
                         ms=elapsed.ElapsedMilliseconds});
@@ -1143,7 +1153,7 @@ namespace DnoCoop.Il2Cpp
                             else
                             {
                                 phase="destination";
-                                WithDestination(order,roster,owner,instance,ctx.Value,manager.Value,revision,dep.Value,group,submit);
+                                status=WithDestination(order,roster,owner,instance,ctx.Value,manager.Value,revision,dep.Value,group,submit);
                             }
                             phase="restore-ray";
                         });

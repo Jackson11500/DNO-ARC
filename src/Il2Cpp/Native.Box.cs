@@ -194,21 +194,29 @@ namespace DnoCoop.Il2Cpp
         // NativeReference.Equals can compare the pointed-to values. Check
         // storage identity via the declared pointer field instead. Do not
         // dereference or publish the pointer, including in diagnostics.
+        static P FormationStorage(P reference,string element)
+        {
+            if(BoxShape(reference)!="Unity.Collections.NativeReference`1<"+element+">")
+                throw new InvalidOperationException("Unexpected formation storage");
+            P field=Need(il2cpp_class_get_field_from_name(ObjectClass(reference),"m_Data"),"formation storage");
+            if((il2cpp_field_get_flags(field)&16)!=0 || ShapeOf(il2cpp_field_get_type(field))!="System.Void*")
+                throw new InvalidOperationException("Unexpected formation reference");
+            P value;
+            il2cpp_field_get_value(reference,field,out value);
+            return Need(value,"formation data");
+        }
+
+        internal static bool SameFormationReference(P left,P right,string element)
+        {
+            return FormationStorage(left,element)==FormationStorage(right,element);
+        }
+
         static P FormationTarget(P utility)
         {
             const string type="Utility.NativeContainers.NativeFormationUtility";
             ExactObject(utility,Class(type));
             using(var target=new Ref(Field(utility,"_targetData")))
-            {
-                if(BoxShape(target.Value)!="Unity.Collections.NativeReference`1<"+type+"/TargetData>")
-                    throw new InvalidOperationException("Unexpected formation storage");
-                P field=Need(il2cpp_class_get_field_from_name(ObjectClass(target.Value),"m_Data"),"formation storage");
-                if((il2cpp_field_get_flags(field)&16)!=0 || ShapeOf(il2cpp_field_get_type(field))!="System.Void*")
-                    throw new InvalidOperationException("Unexpected formation reference");
-                P value;
-                il2cpp_field_get_value(target.Value,field,out value);
-                return Need(value,"formation data");
-            }
+                return FormationStorage(target.Value,type+"/TargetData");
         }
 
         internal static bool SameFormationTarget(P left,P right)

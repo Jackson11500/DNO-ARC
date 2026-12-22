@@ -7,8 +7,6 @@ using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
-    // Only at the original, job-free confirmation. Read the player's current
-    // layout before retiring the event, never when the remote request arrives.
     internal static class NativeFormation
     {
         const string Environment="Components.SharedContainerSingletons.FormationEnvironmentSingleton";
@@ -73,14 +71,11 @@ namespace DnoCoop.Il2Cpp
                     }
                 }
                 Require(requested.Count==0);
-                using(var pair=new N.Ref(N.ExactObject(N.ValueCall(factor.Value,"get_Value"),N.Class(Pair))))
-                {
-                    var plan=new FormationPlan{Width=N.Int(N.Field(pair.Value,"x")),ReferenceCount=N.Int(N.Field(pair.Value,"y")),
-                        Density=N.Float(N.ExactObject(N.ValueCall(density.Value,"get_Value"),N.Class("System.Single"))),
-                        Groups=selected.ToArray()};
-                    plan.Validate();
-                    return plan;
-                }
+                var layout=ReadLayout(factor.Value,density.Value);
+                var plan=new FormationPlan{Width=layout.Width,ReferenceCount=layout.Count,
+                    Density=layout.Density,Groups=selected.ToArray()};
+                plan.Validate();
+                return plan;
             }
         }
 
@@ -172,11 +167,123 @@ namespace DnoCoop.Il2Cpp
             if(group<=0 || actual!=group)throw new InvalidOperationException("Native order group mismatch");
         }
 
+        struct Layout
+        {
+            internal int Width,Count;
+            internal float Density;
+            internal bool SameFactor(Layout other){return Width==other.Width && Count==other.Count;}
+            internal bool Same(Layout other){return SameFactor(other) && Density==other.Density;}
+        }
+
+        static Layout ReadLayout(P factor,P density)
+        {
+            using(var pair=new N.Ref(N.ExactObject(N.ValueCall(factor,"get_Value"),N.Class(Pair))))
+            {
+                float value=N.Float(N.ExactObject(N.ValueCall(density,"get_Value"),N.Class("System.Single")));
+                Require(!float.IsNaN(value) && !float.IsInfinity(value));
+                return new Layout{Width=N.Int(N.Field(pair.Value,"x")),Count=N.Int(N.Field(pair.Value,"y")),Density=value};
+            }
+        }
+
+        static void WriteFactor(P reference,Layout value)
+        {
+            using(var pair=new N.Ref(N.EmptyBox(N.Class(Pair))))
+            {
+                N.PutInt(pair.Value,"x",value.Width);
+                N.PutInt(pair.Value,"y",value.Count);
+                N.ValueCall(reference,"set_Value",N.Unbox(pair.Value));
+            }
+        }
+
+        static unsafe void WriteDensity(P reference,float value)
+        {
+            N.ValueCall(reference,"set_Value",(P)(&value));
+        }
+
+        static bool RestoreLayout(P live,Action guard,P factor,P density,Layout original,Layout requested,bool completed)
+        {
+            using(var width=new N.Ref(N.Field(live,"FormationFactor")))
+            using(var spacing=new N.Ref(N.Field(live,"FormationDensity")))
+            {
+                P a=width.Value,b=spacing.Value;
+                if(!N.SameFormationReference(factor,a,Pair) || !N.SameFormationReference(density,b,"System.Single") ||
+                    Created(a,Width)!=N.ObjectClass(factor) || Created(b,Density)!=N.ObjectClass(density))
+                    throw new InvalidOperationException("Formation references replaced");
+                var observed=ReadLayout(a,b);
+                guard();
+                try
+                {
+                    if(!original.SameFactor(requested) && observed.SameFactor(requested))WriteFactor(a,original);
+                }
+                finally
+                {
+                    guard();
+                    if(original.Density!=requested.Density && observed.Density==requested.Density)
+                        WriteDensity(b,original.Density);
+                }
+                if(!ReadLayout(a,b).Same(original) || completed && !observed.Same(requested))
+                    throw new InvalidOperationException("Formation settings drifted");
+                return true;
+            }
+        }
+
+        // Formation jobs consult the singleton even with a private utility.
+        // Restore the host's local settings before the queue job. Never write
+        // through an old reference or overwrite a newer edit during cleanup.
+        internal static void WithLayout(Func<P> current,Action guard,FormationPlan plan,Action prepare,Action drain)
+        {
+            guard();
+            plan.Validate();
+            Require(N.FieldShape(Container,"FormationFactor")==Width && N.FieldShape(Container,"FormationDensity")==Density &&
+                N.FieldShape(Pair,"x")=="System.Int32" && N.FieldShape(Pair,"y")=="System.Int32");
+            var requested=new Layout{Width=plan.Width,Count=plan.ReferenceCount,Density=plan.Density};
+            Read(current,data=>{
+                using(var factor=new N.Ref(N.Field(data,"FormationFactor")))
+                using(var density=new N.Ref(N.Field(data,"FormationDensity")))
+                {
+                    P f=factor.Value,d=density.Value;
+                    P ft=Created(f,Width),dt=Created(d,Density);
+                    Require(N.SameFormationReference(f,f,Pair) && N.SameFormationReference(d,d,"System.Single"));
+                    N.ExactMethod(ft,"get_Value",false,Pair);
+                    N.ExactMethod(dt,"get_Value",false,"System.Single");
+                    var original=ReadLayout(f,d);
+                    bool resize=!requested.SameFactor(original),space=requested.Density!=original.Density;
+                    if(resize)N.ExactMethod(ft,"set_Value",false,"System.Void",Pair);
+                    if(space)N.ExactMethod(dt,"set_Value",false,"System.Void","System.Single");
+                    guard();
+                    bool running=false,completed=false;
+                    try
+                    {
+                        if(resize)WriteFactor(f,requested);
+                        if(space)WriteDensity(d,requested.Density);
+                        if(!ReadLayout(f,d).Same(requested))
+                            throw new InvalidOperationException("Formation settings not applied");
+                        guard();
+                        running=true;
+                        prepare();
+                        running=false;
+                        completed=true;
+                    }
+                    finally
+                    {
+                        guard();
+                        if(running)drain();
+                        guard();
+                        Read(current,live=>RestoreLayout(live,guard,f,d,original,requested,completed));
+                    }
+                    return true;
+                }
+            });
+            guard();
+        }
+
         internal static HashSet<int> Groups(Func<P> current,HashSet<int> prefabs)
         {
             return Read(current,data=>Resolve(data,prefabs));
         }
 
+        // Read the player's current layout at confirmation, before retiring
+        // the event and independently of the host's selection at execution.
         internal static FormationPlan Capture(NativeWorldBinding world,ulong[] ids,Func<ulong,int> prefab)
         {
             Require(world!=null && world.Matches() && ids!=null && ids.Length>0 && ids.Length<=100000);

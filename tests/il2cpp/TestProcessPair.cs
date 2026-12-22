@@ -88,13 +88,17 @@ static partial class TestCoopSession
         Wait(()=>d.Primary==2,tick);
         Check(d.Paused && d.LocalSteps==0 && (d.Host?d.PreferenceWrites==1 && d.Preferences==0:
             d.PreferenceWrites==0 && d.Preferences==2),"guest sets strongest on shared unit while paused");
+        // The two runs distinguish replacing a teammate's destination
+        // from appending to it. Both end at 83 after the guest resumes.
+        bool append=Driver.UseLocalHooks;
         if(d.Host)Wait(()=>d.FormationOrders==2,tick);
-        else Click(d,d.Input("UnitCommands.UnitMoveCommand",42,0,83,4),tick);
+        else Click(d,d.Input("UnitCommands.UnitMoveCommand",42,append?1:0,83,4),tick);
         if(!d.Paused || d.Position!=3 || d.LocalSteps!=0 ||
             d.CursorRay!=192 || d.RayWrites!=(d.Host?4:0) ||
+            d.Host && !d.MoveRows(d.Friendly).Select(r=>r.X).SequenceEqual(append?new[]{13f,83f}:new[]{83f}) ||
             (d.Host?d.OrderReads!=6 || d.OrderAccess || d.MoveCopies!=2 || d.MovePoint[0]!=83 || d.OrderJobs!=2 || d.OrderGroup!=53:
                 d.MoveCopies!=0 || d.OrderJobs!=0 || d.OrderGroup!=51))
-            throw new Exception("move must replace the previous order without moving while paused");
+            throw new Exception("wrong path or movement while paused");
         d.TownTest=false;
     }
 
@@ -249,7 +253,9 @@ static partial class TestCoopSession
             Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);
             ulong stopped=launch.CompletedTick;
             Check(stopped>0 && d.SavedSpeed==951 && d.SavedLast==953 && d.Enemy && d.EnemyHp==100 &&
-                d.Position==83 && (host?d.MarchSteps==5:d.MarchSteps==0),"paused at host tick "+stopped);
+                d.Position==83 && (host?d.MarchSteps==(Driver.UseLocalHooks?6:5) &&
+                    d.Reached.SequenceEqual(Driver.UseLocalHooks?new[]{13f,83f}:new[]{83f}):
+                    d.MarchSteps==0 && d.Reached.Count==0),"paused at host tick "+stopped);
             if(!host)
             {
                 var attack=d.Input("UnitCommands.UnitAttackCommand",42,1);

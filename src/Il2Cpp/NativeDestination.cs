@@ -21,7 +21,8 @@ namespace DnoCoop.Il2Cpp
                 N.FieldShape(Commands+"/QueueCommandJob","FormationUtility")==Reader &&
                 N.FieldShape(Utility,"_initializeData")==Initialize &&
                 N.FieldShape(Utility,"CurrentSettings")==Settings &&
-                N.FieldShape(Settings,"targetPosition")==Pair);
+                N.FieldShape(Settings,"targetPosition")==Pair && N.FieldShape(Settings,"targetDirection")==Pair &&
+                N.FieldShape(Settings,"hasDirection")=="System.Boolean");
             P type=N.Class(Utility);
             N.ValueClass(type);
             N.ExactMethod(type,".ctor",false,"System.Void",Initialize,Allocator);
@@ -30,6 +31,7 @@ namespace DnoCoop.Il2Cpp
             N.ExactMethod(type,"ResetStates",false,"System.Void",Settings);
             N.ExactMethod(type,"AsReader",false,Reader);
             N.ExactMethod(N.Class(Reader),"TryGetUnitPosition",false,"System.Boolean",Entity,Pair+"&");
+            N.ExactMethod(N.Class(Reader),"GetTargetDirection",false,Pair);
             N.ExactMethod(N.Class(Ecb),"AsParallelWriter",false,Writer);
             N.ExactMethod(N.Class(Commands),"ScheduleParallelPrepareFormationJob",false,Job,
                 Context,"System.Boolean",Job);
@@ -45,8 +47,14 @@ namespace DnoCoop.Il2Cpp
 
         static bool DirectMove(CommandEnvelope order)
         {
-            return order.Operation==Operation.Move && order.Mode==CommandMode.Replace && !order.Append &&
-                order.Targets.Length>0 && order.DirectionX==0 && order.DirectionZ==0;
+            return (order.Operation==Operation.Move || order.Operation==Operation.AttackMove ||
+                order.Operation==Operation.Patrol) && order.Targets.Length>0 &&
+                (order.Mode==CommandMode.Replace || order.Mode==CommandMode.Append);
+        }
+
+        static bool Directed(CommandEnvelope order)
+        {
+            return order.DirectionX!=0 || order.DirectionZ!=0;
         }
 
         static void SetDestination(P utility,CommandEnvelope order)
@@ -57,6 +65,14 @@ namespace DnoCoop.Il2Cpp
                 N.PutFloat(point.Value,"x",order.X);
                 N.PutFloat(point.Value,"y",order.Z);
                 N.PutValue(settings.Value,"targetPosition",point.Value);
+                if(Directed(order))
+                using(var direction=new N.Ref(N.EmptyBox(N.Class(Pair))))
+                {
+                    N.PutFloat(direction.Value,"x",order.DirectionX);
+                    N.PutFloat(direction.Value,"y",order.DirectionZ);
+                    N.PutValue(settings.Value,"targetDirection",direction.Value);
+                    N.PutBool(settings.Value,"hasDirection",true);
+                }
                 N.PutInt(settings.Value,"maxUnitCount",order.Targets.Length);
                 N.PutBool(settings.Value,"isMoveCommand",true);
                 N.ValueCall(utility,"ResetStates",N.Unbox(settings.Value));
@@ -70,9 +86,12 @@ namespace DnoCoop.Il2Cpp
             {
                 P s=settings.Value;
                 QueueGuard(N.Int(N.Field(s,"maxUnitCount"))==order.Targets.Length && N.Bool(N.Field(s,"isMoveCommand")) &&
-                    !N.Bool(N.Field(s,"isViewOnly")) && !N.Bool(N.Field(s,"hasDirection")) &&
+                    !N.Bool(N.Field(s,"isViewOnly")) && N.Bool(N.Field(s,"hasDirection"))==Directed(order) &&
                     !N.Bool(N.Field(s,"updateFormationFactor")) && !N.Bool(N.Field(s,"updateFormationDensity")) &&
                     Read(point.Value,"x")==order.X && Read(point.Value,"y")==order.Z);
+                if(Directed(order))
+                using(var direction=Field(s,"targetDirection",Pair))
+                    QueueGuard(Read(direction.Value,"x")==order.DirectionX && Read(direction.Value,"y")==order.DirectionZ);
             }
         }
 
@@ -100,10 +119,11 @@ namespace DnoCoop.Il2Cpp
 
         // Each unit can have a different resolved point. Only retain local
         // generations and values across the job, never native buffer views.
-        struct MovePoint
+        struct QueuePlan
         {
             internal ulong Token;
-            internal float X,Z;
+            internal float X,Z,DX,DZ;
+            internal List<PriorOrder> Prefix;
         }
 
         int ReadUnitOrders(BattleUnits roster,ulong id,P manager,P entity,ulong token,Action current,Action<P> visit)
@@ -120,38 +140,6 @@ namespace DnoCoop.Il2Cpp
             int total=orderBuffer.Read(manager,entity,CommandCheckpoint.MaxOrdersPerUnit,guard,visit);
             guard();
             return total;
-        }
-
-        void ReadMoveQueue(CommandEnvelope order,BattleUnits roster,ulong id,P manager,P entity,ulong token,
-            int group,float x,float z,Action current,bool submitted)
-        {
-            int count=0;
-            string phase="buffer";
-            try
-            {
-                int total=ReadUnitOrders(roster,id,manager,entity,token,current,row=>{
-                    ++count;
-                    if(submitted)
-                    {
-                        phase="replacement";
-                        QueueGuard(count==1);
-                        VerifyQueue(row,group,0,"ForceMove",x,z);
-                    }
-                    else
-                    {
-                        phase="prior-group";
-                        QueueGuard(N.Int(N.ExactObject(N.Field(row,"groupId"),N.Class("System.Int32")))!=group);
-                    }
-                });
-                phase="count";
-                QueueGuard(total==count && (!submitted || total==1));
-            }
-            catch(Exception error)
-            {
-                if(roster.Trace!=null)roster.Trace.Event("host-move-readback-failed",
-                    new {order.Sequence,id,group,phase,submitted,count,error=error.GetType().Name});
-                throw;
-            }
         }
 
         // Local values only. For an append the entire old prefix, including
@@ -193,24 +181,98 @@ namespace DnoCoop.Il2Cpp
             internal float X,Z;
         }
 
+        // Read every original queue before any formation or command job.
+        // The same prefix rules apply when players mix movement and attack.
+        ResultCode CheckQueues(CommandEnvelope order,BattleUnits roster,P manager,int group,Action current,
+            QueuePlan[] plans,bool submitted,AttackGoal attack=null)
+        {
+            string phase="actor";
+            ulong id=0;
+            int count=0;
+            try
+            {
+                string kind=attack==null?MovementKind(order.Operation):"Attack";
+                QueueGuard(plans.Length>0 && plans.Length<=Protocol.MaxTargets);
+                for(int i=0;i<plans.Length;++i)
+                {
+                    phase="actor";
+                    id=order.Targets[i];
+                    count=0;
+                    if(!submitted)
+                    {
+                        plans[i].Token=roster.UnitGeneration(id);
+                        if(order.Append)plans[i].Prefix=new List<PriorOrder>();
+                    }
+                    var plan=plans[i];
+                    var prefix=plan.Prefix;
+                    int keep=prefix==null?0:prefix.Count;
+                    QueueGuard(plan.Token!=0 && roster.UnitGeneration(id)==plan.Token);
+                    using(var unit=UnitBox(id,plan.Token))
+                    {
+                        phase="buffer";
+                        int total=ReadUnitOrders(roster,id,manager,unit.Value,plan.Token,current,row=>{
+                            int actual=N.Int(N.ExactObject(N.Field(row,"groupId"),N.Class("System.Int32")));
+                            if(!submitted)
+                            {
+                                phase="prior";
+                                QueueGuard(actual!=group);
+                                if(prefix!=null)prefix.Add(CopyPrior(row,actual));
+                            }
+                            else if(count<keep)
+                            {
+                                phase="prefix";
+                                QueueGuard(prefix[count].Same(CopyPrior(row,actual)));
+                            }
+                            else
+                            {
+                                phase="tail";
+                                QueueGuard(count==keep);
+                                if(attack!=null)VerifyQueue(row,group,attack.Token,kind,attack.X,attack.Z);
+                                else
+                                {
+                                    VerifyQueue(row,group,0,kind,plan.X,plan.Z);
+                                    if(Directed(order))
+                                    using(var direction=Field(row,"direction",Pair))
+                                        QueueGuard(Read(direction.Value,"x")==plan.DX && Read(direction.Value,"y")==plan.DZ);
+                                }
+                            }
+                            ++count;
+                        });
+                        phase="length";
+                        QueueGuard(count==total && (!submitted || total==keep+1));
+                        if(!submitted && order.Append && total==CommandCheckpoint.MaxOrdersPerUnit)
+                            return ResultCode.QueueFull;
+                    }
+                }
+                return ResultCode.Committed;
+            }
+            catch(Exception error)
+            {
+                if(roster.Trace!=null)roster.Trace.Event(attack==null?"host-move-readback-failed":"host-attack-readback-failed",
+                    new {order.Sequence,id,target=order.Target,group,phase,submitted,count,append=order.Append,error=error.GetType().Name});
+                throw;
+            }
+        }
+
         // Only the original queue job may write orders. Neither accepting
         // an attack nor verifying its tail is evidence that damage occurred.
         ResultCode WithAttack(CommandEnvelope order,BattleUnits roster,P owner,P system,P manager,int revision,
             int group,AttackGoal goal,Action submit)
         {
-            int index=0,count=0;
+            Action current=()=>QueueGuard(insideQueue && host && currentWorld()==owner &&
+                N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
+                N.ValueCall(manager,"get_World")==owner && N.Call(system,"get_World")==owner &&
+                CommandSystem(owner)==system && N.Int(N.ValueCall(manager,"get_Version"))==revision);
+            var plans=new QueuePlan[order.Targets.Length];
             bool submitted=false;
-            string phase="preflight";
-            ulong id=0;
-            try
+            for(int pass=0;pass<2;++pass)
             {
-                Action current=()=>QueueGuard(insideQueue && host && currentWorld()==owner &&
-                    N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
-                    N.ValueCall(manager,"get_World")==owner && N.Call(system,"get_World")==owner &&
-                    CommandSystem(owner)==system && N.Int(N.ValueCall(manager,"get_Version"))==revision);
-                Action verify=()=>{
+                var result=CheckQueues(order,roster,manager,group,current,plans,submitted,goal);
+                if(result!=ResultCode.Committed)return result;
+                string phase="target";
+                try
+                {
                     current();
-                    phase="target";
                     QueueGuard(roster.UnitGeneration(order.Target)==goal.Token && goal.Enemy.Current() && goal.Enemy.Has(Enemy));
                     using(var health=goal.Enemy.Copy(Health))
                     using(var pose=goal.Enemy.Copy(Transform))
@@ -220,57 +282,6 @@ namespace DnoCoop.Il2Cpp
                     phase="selection";
                     QueueGuard(VerifyQueueSelection(system,owner,order,roster)==revision);
                     NativeFormation.Confirm(currentWorld,group);
-                };
-                int size=order.Targets.Length;
-                QueueGuard(size>0 && size<=Protocol.MaxTargets);
-                var tokens=new ulong[size];
-                var prior=new List<PriorOrder>[size];
-                for(int pass=0;pass<2;++pass)
-                {
-                    for(index=0;index<size;++index)
-                    {
-                        id=order.Targets[index];
-                        count=0;
-                        phase="actor";
-                        if(!submitted)
-                        {
-                            tokens[index]=roster.UnitGeneration(id);
-                            if(order.Append)prior[index]=new List<PriorOrder>();
-                        }
-                        ulong token=tokens[index];
-                        var prefix=prior[index];
-                        int keep=prefix==null?0:prefix.Count;
-                        using(var unit=UnitBox(id,token))
-                        {
-                            phase="buffer";
-                            int total=ReadUnitOrders(roster,id,manager,unit.Value,token,current,row=>{
-                                int actual=N.Int(N.ExactObject(N.Field(row,"groupId"),N.Class("System.Int32")));
-                                if(!submitted)
-                                {
-                                    phase="prior";
-                                    QueueGuard(actual!=group);
-                                    if(prefix!=null)prefix.Add(CopyPrior(row,actual));
-                                }
-                                else if(count<keep)
-                                {
-                                    phase="prefix";
-                                    QueueGuard(actual==prefix[count].Group && prefix[count].Same(CopyPrior(row,actual)));
-                                }
-                                else
-                                {
-                                    phase="attack";
-                                    QueueGuard(count==keep);
-                                    VerifyQueue(row,group,goal.Token,"Attack",goal.X,goal.Z);
-                                }
-                                ++count;
-                            });
-                            phase="length";
-                            QueueGuard(count==total && (!submitted || total==keep+1));
-                            if(!submitted && order.Append && total==CommandCheckpoint.MaxOrdersPerUnit)
-                                return ResultCode.QueueFull;
-                        }
-                    }
-                    verify();
                     if(!submitted)
                     {
                         phase="submit";
@@ -278,13 +289,28 @@ namespace DnoCoop.Il2Cpp
                         submitted=true;
                     }
                 }
-                return ResultCode.Committed;
+                catch(Exception error)
+                {
+                    if(roster.Trace!=null)roster.Trace.Event("host-attack-readback-failed",new {order.Sequence,
+                        target=order.Target,group,phase,submitted,append=order.Append,error=error.GetType().Name});
+                    throw;
+                }
             }
-            catch(Exception error)
+            return ResultCode.Committed;
+        }
+
+        // The formation may normalize a drag. It must keep the requested
+        // facing, and the queue must copy its actual resolved direction.
+        static void ReadFacing(P utility,CommandEnvelope order,out float dx,out float dz)
+        {
+            using(var reader=new N.Ref(N.ExactObject(N.ValueCall(utility,"AsReader"),N.Class(Reader))))
+            using(var direction=new N.Ref(N.ExactObject(N.ValueCall(reader.Value,"GetTargetDirection"),N.Class(Pair))))
             {
-                if(roster.Trace!=null)roster.Trace.Event("host-attack-readback-failed",new {order.Sequence,
-                    id,target=order.Target,group,phase,submitted,count,append=order.Append,error=error.GetType().Name});
-                throw;
+                dx=Read(direction.Value,"x");
+                dz=Read(direction.Value,"y");
+                float dot=dx*order.DirectionX+dz*order.DirectionZ;
+                QueueGuard(Math.Abs(dx)<=1 && Math.Abs(dz)<=1 && dot>0 &&
+                    Math.Abs(dx*order.DirectionZ-dz*order.DirectionX)<=.0001f*dot);
             }
         }
 
@@ -303,16 +329,19 @@ namespace DnoCoop.Il2Cpp
         // EnqueueCommand has no destination. The queue job borrows its reader
         // from this system. Preserve the host's local preview and never clear
         // or dispose its containers, even when both players select the same unit.
-        void WithDestination(CommandEnvelope order,BattleUnits roster,P owner,P system,P ctx,P manager,
+        ResultCode WithDestination(CommandEnvelope order,BattleUnits roster,P owner,P system,P ctx,P manager,
             int revision,P dep,int group,Action submit)
         {
-            if(!DirectMove(order)){submit();return;}
+            if(!DirectMove(order)){submit();return ResultCode.Committed;}
             CheckDestination();
             Action current=()=>QueueGuard(insideQueue && host && currentWorld()==owner &&
                 N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
                 N.ValueCall(manager,"get_World")==owner && N.Call(system,"get_World")==owner &&
                 CommandSystem(owner)==system && N.Int(N.ValueCall(manager,"get_Version"))==revision);
             current();
+            var points=new QueuePlan[order.Targets.Length];
+            var capacity=CheckQueues(order,roster,manager,group,current,points,false);
+            if(capacity!=ResultCode.Committed)return capacity;
             using(var original=Field(system,"_formationUtility",Utility))
             using(var init=Field(original.Value,"_initializeData",Initialize))
             using(var allocator=new N.Ref(N.ExactObject(N.StaticField(Allocator,"TempJob"),N.Class(Allocator))))
@@ -344,15 +373,23 @@ namespace DnoCoop.Il2Cpp
                         }
                     };
                     verify();
-                    pending=true;
-                    ResolveDestination(system,ctx,dep,local,verify);
-                    pending=false;
-                    var points=new MovePoint[order.Targets.Length];
+                    Action resolve=()=>{
+                        pending=true;
+                        ResolveDestination(system,ctx,dep,local,verify);
+                        pending=false;
+                    };
+                    if(points.Length>1)
+                        NativeFormation.WithLayout(currentWorld,current,order.Formation,resolve,
+                            ()=>{N.ValueCall(manager,"CompleteAllTrackedJobs");pending=false;});
+                    else resolve();
+                    float dx=0,dz=0;
+                    if(Directed(order))ReadFacing(local,order,out dx,out dz);
                     for(int i=0;i<points.Length;++i)
                     {
-                        ulong id=order.Targets[i],token=roster.UnitGeneration(id);
-                        QueueGuard(token!=0);
-                        points[i].Token=token;
+                        ulong id=order.Targets[i],token=points[i].Token;
+                        QueueGuard(roster.UnitGeneration(id)==token);
+                        points[i].DX=dx;
+                        points[i].DZ=dz;
                         using(var actor=UnitBox(id,token))
                         {
                             try {ReadDestination(local,actor.Value,token,out points[i].X,out points[i].Z);}
@@ -362,7 +399,6 @@ namespace DnoCoop.Il2Cpp
                                     new {order.Sequence,id,group,index=i,count=points.Length,error=error.GetType().Name});
                                 throw;
                             }
-                            ReadMoveQueue(order,roster,id,manager,actor.Value,token,group,points[i].X,points[i].Z,current,false);
                         }
                     }
                     // Preflight the entire selection before issuing the one
@@ -374,17 +410,11 @@ namespace DnoCoop.Il2Cpp
                     submit();
                     pending=false;
                     verify();
-                    for(int i=0;i<points.Length;++i)
-                    {
-                        ulong id=order.Targets[i];
-                        var point=points[i];
-                        QueueGuard(roster.UnitGeneration(id)==point.Token);
-                        using(var actor=UnitBox(id,point.Token))
-                            ReadMoveQueue(order,roster,id,manager,actor.Value,point.Token,group,point.X,point.Z,current,true);
-                    }
+                    CheckQueues(order,roster,manager,group,current,points,true);
                     QueueGuard(VerifyQueueSelection(system,owner,order,roster)==revision);
                     NativeFormation.Confirm(currentWorld,group);
                     verify();
+                    return ResultCode.Committed;
                 }
                 finally
                 {

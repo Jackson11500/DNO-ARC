@@ -27,34 +27,7 @@ namespace DnoCoop.Il2Cpp
         long started;
         bool arming,attached,closing,closed,busy,reported;
 
-        // Bind the actual menu separately from the disposable multiplayer
-        // page. Only a verified installer can supply the gameplay callbacks.
-        internal static NativeMatch Prepare(bool host,IntPtr owner,string directory,NativeBuild build,
-            Func<bool,IntPtr,INativeMapWorld> open,Action<string> log)
-        {
-            if(open==null)return null;
-            Require(owner!=IntPtr.Zero && !string.IsNullOrEmpty(directory) &&
-                Path.IsPathFullyQualified(directory) && build!=null);
-            NativeSaveCodec.Contract();
-            if(host)NativeCapture.VerifyContract();
-            else
-            {
-                NativeLoad.VerifyContract();
-            }
-            NativeSites.Resolve(host);
-            var game=open(host,owner);
-            if(game==null)return null;
-            try {return new NativeMatch(host,owner,game,directory,build,log);}
-            catch
-            {
-                var world=game.WorldBinding;
-                try {game.Stop();}
-                finally {if(world!=null)world.Dispose();}
-                throw;
-            }
-        }
-
-        NativeMatch(bool host,IntPtr owner,INativeMapWorld game,string directory,NativeBuild build,Action<string> log)
+        internal NativeMatch(bool host,IntPtr owner,INativeMapWorld game,string directory,NativeBuild build,Action<string> log)
         {
             this.host=host;
             this.game=game;

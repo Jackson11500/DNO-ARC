@@ -27,8 +27,20 @@ namespace DnoCoop.Il2Cpp
 
     // The game supplies content and the installed input interceptors. It
     // cannot declare a root boundary, clock tick or successful simulation.
-    internal interface INativeMapWorld : IBattleWorld, ITownWorld
+    internal interface INativeGameplay : IBattleWorld, ITownWorld
     {
+        IOpeningActors OpeningActors {get;set;}
+        bool ControlsAllowed { get; }
+        // Consume confirmed UI events once, with the revision displayed to the
+        // player. A false result requests local feedback, never local execution.
+        void CaptureInputs(Func<NativeCommand,bool> receive);
+        void Result(CommandResult result);
+    }
+
+    internal interface INativeMapWorld
+    {
+        INativeGameplay Gameplay {get;}
+        NativeWorldBinding WorldBinding {get;}
         INativeReplicaHooks ReplicaHooks {get;}
         void Connect(NativeLaunch launch);
         // Read the live local registrations, not a copy of the requested
@@ -45,11 +57,7 @@ namespace DnoCoop.Il2Cpp
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
         IOpeningActors OpeningActors {get;set;}
         bool OwnsWorld { get; }
-        bool ControlsAllowed { get; }
-        // Consume confirmed UI events once, with the revision displayed to the
-        // player. A false result requests local feedback, never local execution.
-        void CaptureInputs(Func<NativeCommand,bool> receive);
-        void Result(CommandResult result);
+
         // Freeze and stop input. Leave an armed replica binding alive until UnloadStep completes.
         void Stop();
     }
@@ -83,6 +91,7 @@ namespace DnoCoop.Il2Cpp
         readonly Room room;
         readonly LobbySelection selected;
         readonly IWorldHooks driver;
+        readonly INativeGameplay gameplay;
         readonly INativeMapWorld game;
         readonly NativeWorldDriver native;
         readonly ReplicaLifecycle replica;
@@ -177,7 +186,9 @@ namespace DnoCoop.Il2Cpp
             this.room=room;
             this.driver=driver;
             game=driver.Game;
-            if(game==null)throw new InvalidOperationException("Missing map adapter");
+            if(game==null || game.Gameplay==null || game.Gameplay.WorldBinding!=game.WorldBinding)
+                throw new InvalidOperationException("Missing map adapter");
+            gameplay=game.Gameplay;
             this.saveVersion=saveVersion;
             this.fogCells=fogCells;
             selected=room.Selection.Freeze();
@@ -208,7 +219,7 @@ namespace DnoCoop.Il2Cpp
         void CheckArmed()
         {
             if(Thread.CurrentThread.ManagedThreadId!=owner || !driver.Armed(host,selected.Freeze()) ||
-                driver.Game!=game || !driver.DecoderVerified || !game.InputIntercepted ||
+                driver.Game!=game || game.Gameplay!=gameplay || game.WorldBinding!=gameplay.WorldBinding || !driver.DecoderVerified || !game.InputIntercepted ||
                 driver.Replica!=replica || (!host && began && (driver.SimulatedSteps!=0 || !replica.IsolatedAtBoundary ||
                 (frame.HasValue && !replica.FrozenAndBound))))
                 throw new InvalidOperationException("World driver unavailable");
@@ -528,7 +539,7 @@ namespace DnoCoop.Il2Cpp
         void Observe(CommandResult result)
         {
             CheckOwnership();
-            game.Result(result);
+            gameplay.Result(result);
             ++trace.Results;
             if(trace.Sample()) trace.Event("result",new { result.Player,result.Sequence,result.HostOrder,
                 result.Applied, code=(int)result.Code });
@@ -637,14 +648,14 @@ namespace DnoCoop.Il2Cpp
             native.BindActors();
             CheckFrozen();
             trace.Mark("bind-units");
-            units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
+            units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,gameplay,CheckOwnership,
                 ()=>native.Handle,native.Index) {
                     Trace=trace,
                     CanInstantiate=()=>!host && busy && Linked && driver.CurrentBoundary==RootBoundary.Simulation &&
                         driver.WorldBinding==game.WorldBinding && replica.IsolatedAtBoundary && replica.FrozenAndBound &&
                         replica.PartyStarted && driver.SimulatedSteps==0
                 };
-            town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening,native.TakeWalls(),native.FrozenCrew);
+            town=new TownSession(host,selected.Epoch,files.DirectoryFacts,gameplay,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening,native.TakeWalls(),native.FrozenCrew);
             if(host)fogSource=new NativeFogSource(driver.WorldBinding,fogCells,CheckOwnership);
             else fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);
             visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,fogView,CheckOwnership,trace);
@@ -661,7 +672,7 @@ namespace DnoCoop.Il2Cpp
             loading.ConfirmLoaded();
         }
 
-        bool CanControl() { return Running && driver.OwnsWorld && game.ControlsAllowed; }
+        bool CanControl() { return Running && driver.OwnsWorld && gameplay.ControlsAllowed; }
 
         bool collectingGuestInput,confirming;
         int lastInputMask=-1;
@@ -963,7 +974,7 @@ namespace DnoCoop.Il2Cpp
                     CheckOwnership();
                     DrainControls();
                     inputBudget=64;
-                    try { game.CaptureInputs(CaptureInput); }
+                    try { gameplay.CaptureInputs(CaptureInput); }
                     finally { inputBudget=0; }
                     CheckOwnership();
                 }

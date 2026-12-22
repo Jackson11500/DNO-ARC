@@ -302,14 +302,14 @@ static partial class TestCoopSession
         var id=TestCoopSession.FixtureBuild(path);
         using(var room=new Room(path,host?"host":"guest",id.Fingerprint))
         {
-            var driver=new Driver(host,true,host?0UL:1UL<<40){ParallelHud=!host};
-            driver.Tick=driver.LocalSteps=0;
-            Native.Active=driver;
-            if(!host)driver.World.Binding=driver.WorldBinding;
-            driver.Match=NativeMatch.Prepare(host,driver.Menu,path,id,(asHost,menu)=>{
-                if(asHost!=host || menu!=driver.Menu)throw new Exception("foreign installer");
-                return driver;
-            },Console.WriteLine);
+            var driver=Native.Active=new Driver(host,false,host?0UL:1UL<<40);
+            if(NativeMapWorld.Prepare(host,driver.Menu,path,id,null)!=null)throw new Exception("missing port");
+            driver.ParallelHud=!host;
+            NativeMapWorld.Register(AcquireGame);
+            DeniedSchedule(()=>NativeMapWorld.Register(AcquireGame),"one local game integration per process");
+            var prepared=NativeMapWorld.Prepare(host,driver.Menu,path,id,Console.WriteLine);
+            driver=Native.Active;
+            driver.Match=prepared;
             if(driver.CodecChecks!=1 || driver.LoadChecks!=(host?0:1) || driver.CaptureChecks!=(host?1:0))
                 throw new Exception("missing role-specific contract verification");
             driver.Match.Configure(room,(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,

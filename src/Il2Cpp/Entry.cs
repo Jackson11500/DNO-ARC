@@ -36,14 +36,11 @@ namespace Doorstop
         static RootDispatch rootProbe;
         static bool inspected;
         static NativeMatch match;
-        // Only an installed native adapter may supply this factory. Without
-        // it, both the room handshake and the UI remain selection-only.
-        internal static Func<bool,P,INativeMapWorld> OpenWorld {get;set;}
 
         internal static NativeMatch PrepareMatch(bool host,P owner)
         {
             if(match!=null)throw new InvalidOperationException("Previous world is still unloading");
-            return NativeMatch.Prepare(host,owner,data,build,OpenWorld,Log);
+            return NativeMapWorld.Prepare(host,owner,data,build,Log);
         }
 
         internal static void EnterMatch(NativeMatch prepared,ref Room room)

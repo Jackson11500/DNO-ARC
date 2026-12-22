@@ -1,0 +1,221 @@
+using System;
+using System.IO;
+using System.Threading;
+using DnoCoop.Core;
+using P=System.IntPtr;
+
+namespace DnoCoop.Il2Cpp
+{
+    // The in-process game integration supplies the original callback sites
+    // and ECS operations. It cannot choose a world, a map or a launch tick.
+    internal interface INativeGamePort : INativeGameplay
+    {
+        NativeSites ReadSites();
+        NativeCallbackTable ReadCallbacks();
+        void Connect(NativeLaunch launch);
+        bool Disconnect(NativeLaunch launch);
+        bool InputIntercepted {get;}
+        bool DecoderVerified {get;}
+        bool CaptureContractVerified {get;}
+        bool OwnsWorld {get;}
+        bool Armed(bool role,LobbySelection selected);
+        INativeReplicaHooks ReplicaHooks {get;}
+        bool Unloaded {get;}
+        P Menu {get;}
+        void ValidatePayload(string path,SessionManifest manifest);
+        void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts);
+        void Stop();
+    }
+
+    internal sealed class NativeMapWorld : INativeMapWorld
+    {
+        internal delegate INativeGamePort Acquire(bool host,NativeWorldBinding binding);
+        static Acquire source;
+        static int opening;
+
+        // Only a local installer can register. Never select a provider from a
+        // remote handshake, a command line switch or a user-supplied file.
+        internal static void Register(Acquire acquire)
+        {
+            if(acquire==null || Interlocked.CompareExchange(ref source,acquire,null)!=null)
+                throw new InvalidOperationException("Invalid native game registration");
+        }
+
+        internal static NativeMatch Prepare(bool host,P menu,string directory,NativeBuild build,Action<string> log)
+        {
+            var acquire=Volatile.Read(ref source);
+            if(acquire==null)
+            {
+                if(log!=null)log("Room adapter stage=unavailable role="+(host?"host":"guest")+" reason=missing-game-port");
+                return null;
+            }
+            Require(Interlocked.CompareExchange(ref opening,1,0)==0);
+            try
+            {
+                Require(menu!=P.Zero && !string.IsNullOrEmpty(directory) && Path.IsPathFullyQualified(directory) && build!=null);
+                NativeSaveCodec.Contract();
+                if(host)NativeCapture.VerifyContract();
+                else NativeLoad.VerifyContract();
+                var sites=NativeSites.Resolve(host);
+                var binding=new NativeWorldBinding();
+                INativeGamePort port=null;
+                try
+                {
+                    Require(NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence));
+                    port=acquire(host,binding);
+                    if(port==null)
+                    {
+                        binding.Dispose();
+                        if(log!=null)log("Room adapter stage=unavailable role="+(host?"host":"guest")+" reason=sites-not-installed");
+                        return null;
+                    }
+                    var game=new NativeMapWorld(host,menu,build,binding,port,sites);
+                    if(log!=null)log("Room adapter stage=bound role="+(host?"host":"guest")+" generation="+binding.Generation);
+                    return new NativeMatch(host,menu,game,directory,build,log);
+                }
+                catch
+                {
+                    try {if(port!=null)port.Stop();}
+                    finally {binding.Dispose();}
+                    throw;
+                }
+            }
+            finally {Interlocked.Exchange(ref opening,0);}
+        }
+
+        readonly int owner=Thread.CurrentThread.ManagedThreadId;
+        readonly bool host;
+        readonly P menu;
+        readonly NativeBuild build;
+        readonly NativeWorldBinding binding;
+        readonly INativeGamePort port;
+        readonly NativeSites sites;
+        readonly INativeReplicaHooks hooks;
+        NativeLaunch launch;
+        LobbySelection selected;
+        bool stopping,stopped,disconnected,validated,prepared;
+
+        static void Require(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Invalid native map binding");
+        }
+
+        NativeMapWorld(bool host,P menu,NativeBuild build,NativeWorldBinding binding,INativeGamePort port,NativeSites expected)
+        {
+            this.host=host;
+            this.menu=menu;
+            this.build=build;
+            this.binding=binding;
+            this.port=port;
+            sites=expected;
+            hooks=port.ReplicaHooks;
+            Require(Owner && host==(hooks==null) && (host || hooks.Binding==binding) &&
+                port.Menu==menu && port.OpeningActors==null && !port.Unloaded &&
+                port.ReadCallbacks().Same(default(NativeCallbackTable)) && Live && InputIntercepted &&
+                NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence));
+        }
+
+        bool Owner {get{return owner==Thread.CurrentThread.ManagedThreadId;}}
+        // After a confirmed unload the entity map may release its World
+        // before the player loop has finished draining its last callback.
+        // A live registration still guards the loop. Only a live world can play.
+        bool Registered {get{return Owner && !disconnected && port.WorldBinding==binding &&
+            port.ReplicaHooks==hooks && (host || hooks.Binding==binding);}}
+        bool Live {get{return Registered && binding.Matches();}}
+        public INativeGameplay Gameplay {get{return port;}}
+        public NativeWorldBinding WorldBinding {get{return binding;}}
+        public INativeReplicaHooks ReplicaHooks {get{return hooks;}}
+        public bool InputIntercepted {get{return Registered && port.InputIntercepted && sites.Same(port.ReadSites());}}
+        public bool DecoderVerified {get{return !stopping && Live && !port.Unloaded && port.DecoderVerified;}}
+        public bool CaptureContractVerified {get{return host && DecoderVerified && port.CaptureContractVerified;}}
+        public bool Unloaded {get{return Owner && port.Unloaded;}}
+        public bool OwnsWorld {get{return Live && !port.Unloaded && launch!=null && port.OwnsWorld;}}
+        public P Menu {get{return Owner?port.Menu:P.Zero;}}
+
+        public bool Armed(bool role,LobbySelection choice)
+        {
+            if(!Owner || role!=host || stopping || choice==null || !port.Armed(role,choice.Freeze()) ||
+                !Live || !InputIntercepted || port.Unloaded)return false;
+            if(launch!=null)return selected.Same(choice) && launch.Callbacks.Table.Same(ReadCallbacks());
+            return port.Menu==menu && port.ReadCallbacks().Same(default(NativeCallbackTable)) &&
+                NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence);
+        }
+
+        public void Connect(NativeLaunch next)
+        {
+            Require(next!=null && launch==null && !stopping && next.Game==this && next.WorldBinding==binding &&
+                next.Callbacks.Table.Generation==binding.Generation && sites.Same(next.Callbacks.Table.Sites) &&
+                InputIntercepted && !port.Unloaded && port.Menu==menu &&
+                port.ReadCallbacks().Same(default(NativeCallbackTable)));
+            selected=next.SelectedMap;
+            selected.Validate();
+            launch=next;
+            port.Connect(next);
+            Require(InputIntercepted && launch.Callbacks.Table.Same(ReadCallbacks()));
+        }
+
+        public NativeCallbackTable ReadCallbacks()
+        {
+            Require(Owner);
+            return port.ReadCallbacks();
+        }
+
+        public bool Disconnect(NativeLaunch previous)
+        {
+            Require(Owner && stopped && !disconnected && previous!=null && previous.Game==this);
+            if(launch==null)return port.ReadCallbacks().Same(default(NativeCallbackTable));
+            Require(previous==launch);
+            if(!port.Disconnect(previous) || !port.ReadCallbacks().Same(default(NativeCallbackTable)))return false;
+            disconnected=true;
+            return true;
+        }
+
+        public void ValidatePayload(string path,SessionManifest manifest)
+        {
+            Require(!validated && selected!=null && manifest!=null && Armed(host,selected));
+            var local=build.ForMap(selected.MapContentHash);
+            if(manifest.GameHash!=local.GameHash || manifest.AdapterHash!=local.AdapterHash ||
+                manifest.ContentHash!=local.ContentHash || manifest.SchemaHash!=local.SchemaHash ||
+                manifest.Map!=selected.Map || manifest.Difficulty!=selected.Difficulty || manifest.Epoch!=selected.Epoch)
+                throw new InvalidDataException("Payload differs from committed native map");
+            port.ValidatePayload(path,manifest);
+            Require(Armed(host,selected));
+            validated=true;
+        }
+
+        public void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts)
+        {
+            Require(!host && validated && !prepared && Armed(false,selected) && baseline!=null && facts!=null &&
+                launch.CurrentBoundary==RootBoundary.Simulation && launch.CompletedTick==tick &&
+                launch.SimulatedSteps==0 && launch.Replica.IsolatedAtBoundary &&
+                facts.Map==selected.Map && facts.Difficulty==selected.Difficulty && port.OpeningActors==null);
+            prepared=true;
+            port.PrepareReplica(tick,baseline,facts);
+            Require(Armed(false,selected) && launch.CompletedTick==tick && launch.SimulatedSteps==0 &&
+                launch.Replica.IsolatedAtBoundary && port.OpeningActors==null);
+        }
+
+        public IOpeningActors OpeningActors
+        {
+            get{return port.OpeningActors;}
+            set
+            {
+                Require(Owner);
+                if(value!=null)Require(validated && Armed(host,selected) && value.Generation==binding.Generation &&
+                    launch.CurrentBoundary==RootBoundary.Simulation && port.OpeningActors==null &&
+                    (host || prepared && launch.Replica.FrozenAndBound && launch.SimulatedSteps==0));
+                port.OpeningActors=value;
+                Require(port.OpeningActors==value);
+            }
+        }
+
+        public void Stop()
+        {
+            Require(Owner);
+            if(stopped)return;
+            stopping=true;
+            port.Stop();
+            stopped=true;
+        }
+    }
+}

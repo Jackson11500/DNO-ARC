@@ -33,7 +33,7 @@ $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
 $opts+=Join-Path $PSScriptRoot TestOpening.cs
-foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeBuild','NativeLoader','NativeCallbacks','ReplicaAccessContracts','NativeReplicaWorld'){
+foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeMapWorld','NativeBuild','NativeLoader','NativeCallbacks','ReplicaAccessContracts','NativeReplicaWorld'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaCheck','WorldDirectory','WorldTransfer','WorldRecordReader'){
@@ -517,7 +517,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 32$') -or !($lines -match '^Checks passed 26$')){
+    if(!($lines -match '^Guest checks passed 33$') -or !($lines -match '^Checks passed 27$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -532,6 +532,8 @@ if($ProcessPair) {
     $summary=@()
     foreach($role in 'host','guest'){
         $stages=@($lines | Where-Object {$_ -cmatch ('^Coop launch stage=\S+ role='+$role+' ')})
+        $bound=@($lines | Where-Object {$_ -cmatch ('^Room adapter stage=bound role='+$role+' generation=[1-9][0-9]*$')})
+        if($bound.Count -ne 1){throw "Missing native world acquisition for $role"}
         $handoffs=@($lines | Where-Object {$_ -cmatch ('^Room handoff stage=\S+ role='+$role+' ')})
         if($handoffs.Count -ne 4){throw "Unexpected $role handoff count"}
         $last=0L

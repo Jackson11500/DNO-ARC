@@ -1152,7 +1152,7 @@ static partial class TestCoopSession
             Thread.Sleep(4);
         }
     }
-    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,IVisibilityWorld
+    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeGamePort,IVisibilityWorld
     {
         internal bool MenuChanged,SwapOnConnect,IgnoreActors;
         internal int ActorRegistrations,UnitLookups,BuildingLookups;
@@ -1178,6 +1178,8 @@ static partial class TestCoopSession
             BindLaunch(launch);
             if(SwapOnConnect)MenuChanged=true;
         }
+        public INativeGameplay Gameplay {get{return this;}}
+        public NativeSites ReadSites(){return NativeSites.Resolve(Host);}
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
         public bool RegistryOpen;
@@ -1269,7 +1271,7 @@ static partial class TestCoopSession
         string pathToLoad;
         public int Version=21, Captures;
         public bool DriftInCapture, DriftOnPause, Frozen, FailAfterStart;
-        public Driver(bool host,bool bind=false,ulong raw=0)
+        public Driver(bool host,bool bind=false,ulong raw=0,NativeWorldBinding existing=null)
         {
             Host=host;
             if(host)Census=new[]{16,14,4,33};
@@ -1277,7 +1279,7 @@ static partial class TestCoopSession
             if(bind)
             {
                 Native.Active=this;
-                WorldBinding=new NativeWorldBinding();
+                WorldBinding=existing??new NativeWorldBinding();
                 Generation=WorldBinding.Generation;
             }
             CurrentBoundary=RootBoundary.Simulation;
@@ -1701,9 +1703,11 @@ static partial class TestCoopSession
                     MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}};
                 if(fault!=null && fault.StartsWith("claim-",StringComparison.Ordinal) && i==(fault.Contains("host")?0:1))
                 {
-                    var adapter=drivers[i];
-                    if(i!=0)adapter.World.Binding=adapter.WorldBinding;
-                    adapter.Match=NativeMatch.Prepare(i==0,adapter.Menu,dir,build,(h,m)=>adapter,Console.WriteLine);
+                    var prior=drivers[i];
+                    prior.WorldBinding.Dispose();
+                    var prepared=NativeMapWorld.Prepare(i==0,prior.Menu,dir,build,Console.WriteLine);
+                    var adapter=drivers[i]=Native.Active;
+                    adapter.Match=prepared;
                     using(var wrong=new Room(dir,"wrong",identity.GameHash))
                         DeniedSchedule(()=>NativeMatch.ConfigureRoom(adapter.Match,wrong,resolve),
                             "reject a room built from unrelated local inputs");
@@ -3313,8 +3317,23 @@ static partial class TestCoopSession
         {Driver.EventOwnership();Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");}
     }
 
+    static INativeGamePort AcquireGame(bool host,NativeWorldBinding binding)
+    {
+        var old=Native.Active;
+        if(old.Host!=host || old.RawSequence!=binding.RawSequence || !binding.Matches())
+            throw new Exception("foreign installer");
+        var driver=new Driver(host,true,old.RawSequence,binding){ParallelHud=old.ParallelHud};
+        driver.CodecChecks=old.CodecChecks;
+        driver.LoadChecks=old.LoadChecks;
+        driver.CaptureChecks=old.CaptureChecks;
+        driver.Tick=driver.LocalSteps=0;
+        if(!host)driver.World.Binding=binding;
+        return driver;
+    }
+
     static void Main(string[] args)
     {
+        NativeMapWorld.Register(AcquireGame);
         Console.WriteLine("Runtime "+Environment.Version);
         bool handoff=args.Length==1 && args[0]=="--handoff";
         bool commands=args.Length==1 && args[0]=="--commands";

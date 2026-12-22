@@ -203,7 +203,7 @@ namespace DnoCoop.Il2Cpp
         void CheckPaused(bool input=true)
         {
             Require(Owner && host && !busy && Armed(true,selected) && OwnsWorld && session!=null &&
-                session.Running && session.TimeState.Paused && !session.AligningPause && (!input || game.ControlsAllowed) &&
+                session.Running && session.TimeState.Paused && !session.AligningPause && (!input || game.Gameplay.ControlsAllowed) &&
                 authority.SchedulingFrozen && CurrentBoundary==RootBoundary.Simulation && !InHostStep);
         }
 
@@ -382,6 +382,7 @@ namespace DnoCoop.Il2Cpp
             finally {hostProducer=false;busy=false;}
         }
 
+        internal LobbySelection SelectedMap {get{return selected.Freeze();}}
         internal CoopSession Session {get{return session;}}
         internal bool Faulted {get{return failed || (host ? authority!=null && authority.Faulted : guest.Faulted);}}
         internal bool NeedsRecoveryBoundary {get{return !host && guest.NeedsRecoveryBoundary;}}

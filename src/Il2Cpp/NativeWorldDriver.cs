@@ -471,29 +471,29 @@ namespace DnoCoop.Il2Cpp
                 int count,prior;
                 fieldCounts.TryGetValue(root,out prior);
                 if(!buildings.TryGetValue(root,out b) ||
-                    hooks.Game.FarmFieldPrefab(b.Prefab,out count)!=item.ObjectId ||
+                    hooks.Game.Gameplay.FarmFieldPrefab(b.Prefab,out count)!=item.ObjectId ||
                     count>FarmFieldRecord.MaxFieldsPerFarm || prior>=count ||
-                    !hooks.Game.KnownBuilding(item.ObjectId.Value))
+                    !hooks.Game.Gameplay.KnownBuilding(item.ObjectId.Value))
                     throw new InvalidDataException("Unknown opening farm");
                 fieldCounts[root]=prior+1;
             }
             foreach(var pair in buildings)
             {
                 int expected,actual;
-                int kind=hooks.Game.FarmFieldPrefab(pair.Value.Prefab,out expected);
+                int kind=hooks.Game.Gameplay.FarmFieldPrefab(pair.Value.Prefab,out expected);
                 fieldCounts.TryGetValue(pair.Key,out actual);
                 if(expected!=actual || (kind==0)!=(expected==0))
                     throw new InvalidDataException("Unknown opening farm");
             }
             foreach(var b in buildings.Values)
-                if(prefabs.Add(b.Prefab) && !hooks.Game.KnownBuilding(b.Prefab))
+                if(prefabs.Add(b.Prefab) && !hooks.Game.Gameplay.KnownBuilding(b.Prefab))
                 {
                     trace.Event("building-catalog-miss",new {id=b.Id,prefab=b.Prefab});
                     throw new InvalidDataException("Unknown opening building");
                 }
             if(frozenWalls==null)throw new InvalidOperationException("Missing frozen walls");
             foreach(var link in frozenWalls)
-                if(!hooks.Game.CanLinkWalls(buildings[(ulong)link.A].Prefab,buildings[(ulong)link.B].Prefab))
+                if(!hooks.Game.Gameplay.CanLinkWalls(buildings[(ulong)link.A].Prefab,buildings[(ulong)link.B].Prefab))
                     throw new InvalidDataException("Invalid frozen wall");
             foreach(var v in baseline.Objects)
             {

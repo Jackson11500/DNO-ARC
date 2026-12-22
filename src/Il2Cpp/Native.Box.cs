@@ -246,6 +246,39 @@ namespace DnoCoop.Il2Cpp
 
         // The two five-argument Create overloads differ in the fourth
         // argument. Never select one by arity or manufacture an Entity.
+        // The native movement overload ends in two float2 values. Attack
+        // has the same arity but takes an Entity before its destination.
+        internal static Ref CreateMovement(int group,string operation,float x,float z,float dx,float dz)
+        {
+            if(operation!="ForceMove" && operation!="AttackInMove" && operation!="Patrol")
+                throw new InvalidOperationException("Invalid native movement");
+            const string queue="Components.RawComponents.FightComponents.UnitQueueCommand",
+                kind="Utility.EnumsStorage.UnitQueueCommandType",skill="Utility.EnumsStorage.UnitSkillType",
+                vector="Unity.Mathematics.float2";
+            P type=Class(queue);
+            P method=ExactMethod(type,"Create",true,queue,"System.Int32",kind,skill,vector,vector);
+            using(var action=new Ref(ExactObject(StaticField(kind,operation),Class(kind))))
+            using(var none=new Ref(ExactObject(StaticField(skill,"None"),Class(skill))))
+            using(var point=new Ref(EmptyBox(Class(vector))))
+            using(var direction=new Ref(EmptyBox(Class(vector))))
+            {
+                PutFloat(point.Value,"x",x);
+                PutFloat(point.Value,"y",z);
+                PutFloat(direction.Value,"x",dx);
+                PutFloat(direction.Value,"y",dz);
+                P* values=stackalloc P[5];
+                values[0]=(P)(&group);
+                values[1]=Unbox(action.Value);
+                values[2]=Unbox(none.Value);
+                values[3]=Unbox(point.Value);
+                values[4]=Unbox(direction.Value);
+                P exception;
+                P result=il2cpp_runtime_invoke(method,P.Zero,values,out exception);
+                if(exception!=P.Zero)throw new InvalidOperationException("Native movement construction failed");
+                return new Ref(ExactObject(result,type));
+            }
+        }
+
         internal static P CreateAttack(int group,P entity,P point)
         {
             const string queue="Components.RawComponents.FightComponents.UnitQueueCommand",

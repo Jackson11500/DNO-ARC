@@ -305,6 +305,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(!host) throw new InvalidOperationException("Replica cannot commit");
             check();
+            if(order.Operation==Operation.Move || order.Operation==Operation.AttackMove || order.Operation==Operation.Patrol)
+                return Move(order,slot,roster);
             if(order.Operation==Operation.AttackPoint)
             {
                 if(order.Mode!=CommandMode.Replace)return Reject(ResultCode.UnsupportedState);
@@ -337,8 +339,30 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        CommandResult Move(CommandEnvelope order,byte slot,BattleUnits roster)
+        {
+            string kind=order.Operation==Operation.Move?"ForceMove":
+                order.Operation==Operation.AttackMove?"AttackInMove":"Patrol";
+            P owner=currentWorld();
+            int group;
+            var status=world.PrepareMovement(order.Freeze(),slot,out group);
+            if(status!=ResultCode.Committed)return Reject(status);
+            check();
+            if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
+            using(var move=N.CreateMovement(group,kind,order.X,order.Z,order.DirectionX,order.DirectionZ))
+            {
+                VerifyQueue(move.Value,group,0,kind,order.X,order.Z);
+                using(var direction=Field(move.Value,"direction","Unity.Mathematics.float2"))
+                    if(Read(direction.Value,"x")!=order.DirectionX || Read(direction.Value,"y")!=order.DirectionZ)
+                        throw new InvalidOperationException("Native movement readback mismatch");
+                check();
+                if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
+                return world.Commit(order,slot,move.Value);
+            }
+        }
+
         // Verify the returned value before lending it to the host queue.
-        static void VerifyAttack(P command,int group,ulong token,float x,float z)
+        static void VerifyQueue(P command,int group,ulong token,string action,float x,float z)
         {
             const string kind="Utility.EnumsStorage.UnitQueueCommandType";
             P integer=N.Class("System.Int32");
@@ -348,10 +372,10 @@ namespace DnoCoop.Il2Cpp
             using(var point=Field(command,"point","Unity.Mathematics.float2"))
                 if(N.ReadUInt64(N.Field(target.Value,"m_RawData"))!=token ||
                     N.Int(N.ExactObject(N.Field(command,"groupId"),integer))!=group ||
-                    N.Int(N.ExactObject(N.Field(actualKind.Value,"value__"),integer))!=N.EnumInt(kind,"Attack") ||
+                    N.Int(N.ExactObject(N.Field(actualKind.Value,"value__"),integer))!=N.EnumInt(kind,action) ||
                     N.Int(N.ExactObject(N.Field(actualSkill.Value,"value__"),integer))!=N.EnumInt(SkillType,"None") ||
                     Read(point.Value,"x")!=x || Read(point.Value,"y")!=z)
-                    throw new InvalidOperationException("Native attack readback mismatch");
+                    throw new InvalidOperationException(token==0?"Native movement readback mismatch":"Native attack readback mismatch");
         }
 
         CommandResult Attack(CommandEnvelope order,byte slot,BattleUnits roster,int group,Actor actor,ulong token)
@@ -368,7 +392,7 @@ namespace DnoCoop.Il2Cpp
                 using(var point=new N.Ref(N.ValueCall(position.Value,"get_xz")))
                 using(var attack=new N.Ref(N.CreateAttack(group,actor.Value,point.Value)))
                 {
-                    VerifyAttack(attack.Value,group,token,x,z);
+                    VerifyQueue(attack.Value,group,token,"Attack",x,z);
                     check();
                     if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
                         !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))

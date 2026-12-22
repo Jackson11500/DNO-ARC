@@ -19,7 +19,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(type=="UnityEngine.KeyCode" && name=="J")return 106;
             if(type=="Utility.EnumsStorage.GateParameterType")return name=="Open"?30:31;
-            if(type=="Utility.EnumsStorage.UnitQueueCommandType" && name=="Attack")return 478;
+            if(type=="Utility.EnumsStorage.UnitQueueCommandType")
+                return 478+Array.IndexOf(new[]{"Attack","ForceMove","AttackInMove","Patrol"},name);
             if(type==NativeBattle.SkillType && name=="None")return 75;
             if(type==NativeBattle.SkillType)return 1<<((int)(HumanSkill)Enum.Parse(typeof(HumanSkill),name)+3);
             if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
@@ -237,7 +238,7 @@ static partial class TestCoopSession
         public CommandEnvelope LastUnit,LastGarrison;
         public CommandResult UnitOrder(CommandEnvelope command)
         {
-            if(command.Operation==Operation.Move)
+            if(Protocol.RequiresFormation(command.Operation))
             {
                 if(!command.Targets.SequenceEqual(new ulong[]{42,420}))throw new Exception("wrong formation");
                 ++FormationOrders;
@@ -270,7 +271,7 @@ static partial class TestCoopSession
         public int GroundCopies;
         public int FormationGroupFor(ulong id,ulong generation)
         {
-            return generation==UnitGeneration(id) && (id==42 || id==420)?17:0;
+            return generation==UnitGeneration(id) && (id==42 || id==420)?(MovedGroup?19:17):0;
         }
         public bool CanAttackPoint(ulong id,ulong generation,float x,float z)
         {
@@ -1004,6 +1005,23 @@ static partial class TestCoopSession
         move.Formation.Groups[0].ObjectId=19;
         Issue(s,d,poll,2,move,ResultCode.InvalidTarget);
         Check(h.FormationOrders==2,"formation group must match all selected friendly types");
+        move.Formation.Groups[0].ObjectId=17;
+        foreach(var p in d)
+        foreach(string name in new[]{"UnitMoveCommand","UnitMoveAttackCommand","UnitPatrolCommand"})
+        {
+            int mode=p==h?0:p==d[1]?1:2;
+            var input=p.Input("UnitCommands."+name,0,mode,-16,12);
+            input.Direction=(P)67;
+            input.Selection=new ulong[]{420,42};
+            input.Formation=move.Formation;
+            p.UiDirX=.8f;p.UiDirZ=-.6f;
+            Click(p,input,poll);
+            Check(h.MoveAction==(name=="UnitMoveCommand"?"ForceMove":name=="UnitMoveAttackCommand"?"AttackInMove":"Patrol")
+                && (int)h.LastUnit.Mode==mode && h.MovePoint.SequenceEqual(new[]{-16f,12f,.8f,-.6f}),
+                "typed movement and facing "+name+" mode "+mode);
+        }
+        Check(h.MoveCopies==11 && h.FormationOrders==11 && d.Skip(1).All(p=>p.MoveCopies==0 && p.LocalSteps==0),
+            "shared formation requests reach only the host factory");
         var ground=new CommandEnvelope{Operation=Operation.AttackPoint,Targets=new ulong[]{42},X=15,Z=6};
         Issue(s,d,poll,1,ground,ResultCode.InvalidTarget);
         h.SiegeReady=true;
@@ -1127,6 +1145,32 @@ static partial class TestCoopSession
         h.TowerFrame(true);
         Invalid(poll,"inconsistent tower occupancy cannot publish");
         Check(!s[0].Running && d.Skip(1).All(v=>v.Seat==-1),"no partial tower applied after failed validation");
+        foreach(var session in s)session.Dispose();
+        var sent=new HashSet<string>();
+        var received=new HashSet<string>();
+        int[] sources=new int[s.Length];
+        for(int player=0;player<s.Length;player++)
+        foreach(string line in File.ReadLines(s[player].TracePath))
+        {
+            if(!line.Contains("movement-"))continue;
+            using(var doc=System.Text.Json.JsonDocument.Parse(line))
+            {
+                var root=doc.RootElement;
+                string action=root.GetProperty("action").GetString();
+                if(action!="movement-submit" && action!="movement-commit")continue;
+                var data=root.GetProperty("data");
+                string key=String.Join("/",new[]{"player","sequence","op","mode","targets","groups","X","Z",
+                    "DirectionX","DirectionZ"}.Select(k=>data.GetProperty(k).GetRawText()));
+                if(action=="movement-submit")
+                {
+                    if(data.GetProperty("player").GetInt32()!=player || !sent.Add(key))throw new Exception("duplicate submit");
+                    ++sources[player];
+                }
+                else if(player!=0 || !received.Add(key))throw new Exception("unexpected movement commit");
+            }
+        }
+        Check(sources.All(count=>count==4) && received.Count==12 && sent.SetEquals(received),
+            "host movement records match submitters, sequences, modes, destinations and directions");
     }
     static NativeInput Wall(Driver player,params int[] xs)
     {

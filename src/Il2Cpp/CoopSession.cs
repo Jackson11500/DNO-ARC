@@ -365,6 +365,18 @@ namespace DnoCoop.Il2Cpp
             if(trace.Sample(1)) trace.Event(state.Paused?"paused":"resumed",new { state.Version,state.Speed });
         }
 
+        void TraceMovement(CommandEnvelope order,int player,ulong sequence,CommandResult result)
+        {
+            if(order.Operation!=Operation.Move && order.Operation!=Operation.AttackMove &&
+                order.Operation!=Operation.Patrol)return;
+            bool request=result==null;
+            if(trace.Sample(request?23:24))trace.Event(request?"movement-submit":"movement-commit",new {
+                tick=driver.CompletedTick,player,sequence,op=(int)order.Operation,mode=(int)order.Mode,
+                targets=order.Targets.Length,groups=order.Formation==null?0:order.Formation.Groups.Length,
+                order.X,order.Z,order.DirectionX,order.DirectionZ,
+                result=request?-1:(int)result.Code,applied=request?0:result.Applied });
+        }
+
         CommandResult Commit(CommandEnvelope order,byte player)
         {
             CheckOwnership();
@@ -379,6 +391,7 @@ namespace DnoCoop.Il2Cpp
                 throw;
             }
             if(reply==null) throw new InvalidDataException("Missing native command result");
+            TraceMovement(order,player,order.Sequence,reply);
             if(reply.Code!=ResultCode.Committed && reply.Code!=ResultCode.Partial) ++trace.Rejected;
             if(trace.Sample()) trace.Event("commit",new { player, order.Sequence, op=(int)order.Operation,
                 targets=order.Targets.Length, target=order.Target, result=(int)reply.Code, reply.Applied });
@@ -563,7 +576,9 @@ namespace DnoCoop.Il2Cpp
                     if(command==null)return false;
                     op=(int)command.Operation;
                     if(deferred)return DeferControl(decoded,key,command,default(SessionTimeAction));
-                    return command.Operation==Operation.Disband?orders.SubmitDisband(command.Targets):orders.Submit(command);
+                    bool sent=command.Operation==Operation.Disband?orders.SubmitDisband(command.Targets):orders.Submit(command);
+                    if(sent)TraceMovement(command,trace.Slot,orders.SubmittedSequence,null);
+                    return sent;
                 },out reason);
                 if(!accepted && reason==null)reason="refused";
                 return accepted;
@@ -841,6 +856,7 @@ namespace DnoCoop.Il2Cpp
                             orders.SubmitDisband(command.Targets) : orders.Submit(command);
                 }
                 catch(InvalidDataException) { if(clock.Frozen || orders.Frozen)throw; }
+                if(accepted && command!=null)TraceMovement(command,trace.Slot,orders.SubmittedSequence,null);
                 if(item.Serial!=0)
                 {
                     if(trace.Sample(5))trace.Event("ui-command",new { key=item.Key,item.Serial,TownRevision=item.Revision,

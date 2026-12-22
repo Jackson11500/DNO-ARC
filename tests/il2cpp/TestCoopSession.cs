@@ -116,6 +116,8 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
+                type==(IntPtr)800 && value==(IntPtr)814 || type==(IntPtr)120 && value==(IntPtr)815)return value;
             if(type==(IntPtr)120 && value==(IntPtr)801 || type==(IntPtr)11 && value==(IntPtr)802 ||
                 type==(IntPtr)63 && value==(IntPtr)803)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
@@ -190,6 +192,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v>=810 && v<=815)return MoveField(v,name);
             if(v==19 || v>=800 && v<=803)
             {
                 string fault=Active.CombatFault;
@@ -272,6 +275,38 @@ namespace DnoCoop.Il2Cpp
             if(Active.LostSiege)Active.SiegeReady=false;
             return new Ref((IntPtr)65);
         }
+        internal static Ref CreateMovement(int group,string operation,float x,float z,float dx,float dz)
+        {
+            if(!Active.Host || group!=74 || operation!=Active.MoveAction)
+                throw new Exception("wrong movement invocation");
+            ++Active.MoveCopies;
+            Active.MovePoint=new[]{x,z,dx,dz};
+            if(Active.MoveFault=="changed")Active.MovedGroup=true;
+            return new Ref((IntPtr)810);
+        }
+
+        static IntPtr MoveField(int v,string name)
+        {
+            string fault=Active.MoveFault;
+            if(v==810 && name=="entity")return (IntPtr)811;
+            if(v==810 && name=="groupId")return Number(fault=="group"?75:74);
+            if(v==810 && name=="point")return (IntPtr)812;
+            if(v==810 && name=="direction")return (IntPtr)813;
+            if(v==810 && name=="commandType")return (IntPtr)814;
+            if(v==810 && name=="sourceSkill")return (IntPtr)815;
+            if(v==811 && name=="m_RawData")return (IntPtr)(fault=="target"?1:0);
+            if(v==814 && name=="value__")
+                return Number(fault=="kind"?478:EnumInt("Utility.EnumsStorage.UnitQueueCommandType",Active.MoveAction));
+            if(v==815 && name=="value__")return Number(fault=="skill"?76:75);
+            if((v==812 || v==813) && (name=="x" || name=="y"))
+            {
+                int i=(v==813?2:0)+(name=="y"?1:0);
+                scalar=Active.MovePoint[i]+(fault=="vector"+i?1:0);
+                return (IntPtr)17;
+            }
+            throw new Exception("unexpected movement field");
+        }
+
         internal static IntPtr CreateAttack(int group,IntPtr entity,IntPtr point)
         {
             if(!Active.Host || Active.Subject!=71 || entity!=(IntPtr)11 || point!=(IntPtr)18 || group!=52)
@@ -529,6 +564,21 @@ static partial class TestCoopSession
         {
             return Host && Enemy && id==71 && generation==EnemyToken && !Hidden;
         }
+        public int MoveCopies;
+        public string MoveAction,MoveFault;
+        public float[] MovePoint;
+        public bool MovedGroup;
+        public ResultCode PrepareMovement(CommandEnvelope command,byte slot,out int group)
+        {
+            if(!Host || !TownTest || command.Formation==null)throw new Exception("wrong movement owner");
+            MoveAction=command.Operation==Operation.Move?"ForceMove":
+                command.Operation==Operation.AttackMove?"AttackInMove":command.Operation==Operation.Patrol?"Patrol":null;
+            if(MoveAction==null)throw new Exception("wrong movement");
+            if(MoveFault=="prepare")MovedGroup=true;
+            group=74;
+            return MoveFault=="full"?ResultCode.QueueFull:MoveFault=="blocked"?ResultCode.InvalidPosition:ResultCode.Committed;
+        }
+
         public ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group)
         {
             group=52;
@@ -553,9 +603,10 @@ static partial class TestCoopSession
                 LastUnit=command;
                 return new CommandResult{Code=ResultCode.Committed,Applied=command.Targets.Length};
             }
+            if(Host && TownTest && attack==(IntPtr)810 && Protocol.RequiresFormation(command.Operation))
+                return UnitOrder(command);
             if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||
-                command.Operation==Operation.QueueHold || command.Operation==Operation.Move ||
-                command.Operation==Operation.Stop))return UnitOrder(command);
+                command.Operation==Operation.QueueHold || command.Operation==Operation.Stop))return UnitOrder(command);
             if(Host && TownTest && command.Operation==Operation.AttackPoint && SiegeReady &&
                 attack==(IntPtr)65 && command.X==GroundX && command.Z==GroundZ && command.Mode==CommandMode.Replace)
             {++GroundOrders;return new CommandResult{Code=ResultCode.Committed,Applied=1};}
@@ -1495,6 +1546,32 @@ static partial class TestCoopSession
             Check(Native.Pins==0 && d.Applied==(fault=="ok"?1:0) && d.Strike==(fault=="ok") &&
                 d.Built==((badCommand || fault=="ok" || fault=="late-fog" || fault=="factory-change" ||
                     fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
+        }
+        foreach(string issue in new[]{"full","blocked","prepare","changed","target","skill","kind","group",
+            "vector0","vector1","vector2","vector3"})
+        {
+            var d=Native.Active=new Driver(true){TownTest=true,Enemy=true,MoveFault=issue};
+            var order=new CommandEnvelope{Operation=Operation.Move,Targets=new ulong[]{42},X=3,Z=-8,
+                DirectionX=.8f,DirectionZ=-.6f,Formation=new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,
+                    Groups=new[]{new FormationGroup{ObjectId=17}}}};
+            bool early=issue=="full" || issue=="blocked" || issue=="prepare";
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            {
+                if(early || issue=="changed")
+                {
+                    var r=roster.Commit(order,1);
+                    Check(r.Code==(issue=="full"?ResultCode.QueueFull:issue=="blocked"?ResultCode.InvalidPosition:
+                        ResultCode.InvalidTarget),"movement preparation "+issue);
+                }
+                else
+                {
+                    try{roster.Commit(order,1);throw new Exception("bad native movement");}
+                    catch(InvalidOperationException e)
+                    {Check(e.Message=="Native movement readback mismatch","movement factory rejects "+issue);}
+                }
+            }
+            Check(Native.Pins==0 && d.FormationOrders==0 && d.MoveCopies==(early?0:1),
+                "no movement on invalid native state "+issue);
         }
         foreach(string fault in new[]{"point","range","append","ok"})
         {

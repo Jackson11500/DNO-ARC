@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[23];
+        readonly int[] samples=new int[25];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -169,6 +169,8 @@ namespace DnoCoop.Il2Cpp
                     case "Missing combat component": reason="missing-combat-component";break;
                     case "Non-finite combat value": reason="invalid-combat-number";break;
                     case "Native attack construction failed": reason="native-attack-failed";break;
+                    case "Native movement readback mismatch": reason="movement-readback";break;
+                    case "Native movement construction failed": reason="movement-create";break;
                     case "Native attack readback mismatch": reason="attack-readback";break;
                     case "Native point construction failed": reason="ground-construction";break;
                     case "Native point readback mismatch": reason="ground-readback";break;

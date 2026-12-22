@@ -46,6 +46,12 @@
 
 房主读取 UnitSearchFilterState，执行后核对实际值。初始及变更状态沿可靠 World 通道按单位发送 Defense 记录，版本从 1 连续递增。观察 `defense-commit`、`defense-publish`、`defense-apply`。客机只更新显示。当前假定原版操作在同一回调内可回读。若实机延迟生效，须在对应系统执行后再核对，不可提前回成功。仍需验证塔内父子关系、无筛选组件的兵种和原版按钮显示。
 
+## 移动、攻击移动和巡逻
+
+三种原版指令分别使用 ForceMove、AttackInMove、Patrol 枚举，沿用 Replace、Append 和 Limited 模式。双方可以交叉指挥同一编队。房主在 PrepareMovement 中检查队列容量和可达性并取得原版组号，再用 UnitQueueCommand.Create 末尾两个参数都为 float2 的重载生成命令值。回读组号、类型、None 技能、空实体、目的地和拖拽朝向。准备与构造后都复核队伍成员和编队分组，再交 Commit。仍需游戏适配器提供真实队列、导航与执行，枚举含义、原版寻路和编队效果待实测。
+
+按玩家和序号对照 movement-submit 与 movement-commit，另有 tick、模式、位置、方向、分组数和结果。日志独立限频。异常查 movement-create 和 movement-readback。-Scenario input 模拟原版工厂返回错误和中途换组。-Scenario production 在三端逐项比对 12 次指令的来源和参数，包含房主拒绝的编队不匹配请求。
+
 ## 目标攻击
 
 房主根据已登记的敌方实体读取生命和当前位置，获取原版组号并调用 UnitQueueCommand.Create。提交给执行器之前，回读新建值的完整目标代次、组号、Attack 类型、None 技能和目标位置，再核对可见性、目标阵营和指令发起单位。异常查 native-attack-failed 或 attack-readback。-Scenario input 使用替代工厂注入六种不一致并检查零入队和对象释放。原版写入执行器、攻击时机与游戏内伤害仍待实测。

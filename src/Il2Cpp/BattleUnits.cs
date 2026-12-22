@@ -22,11 +22,14 @@ namespace DnoCoop.Il2Cpp
         bool Targetable(ulong id,ulong generation);
         int FormationGroupFor(ulong id,ulong generation);
         bool CanAttackPoint(ulong id,ulong generation,float x,float z);
+        // Resolve the native formation group and validate queue capacity,
+        // navigation and mode without modifying any selected unit.
+        ResultCode PrepareMovement(CommandEnvelope order,byte slot,out int group);
         ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group);
         // Check target, skill rules, cooldown, garrison range and queue space
         // without casting. Only Commit may enqueue the validated copy.
         ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
-        // Borrow UnitQueueCommand for AttackTarget/HealTarget, InAttackPoint for
+        // Borrow UnitQueueCommand for movement/attack/heal, InAttackPoint for
         // AttackPoint only for this call. Never retain the boxed pointer.
         CommandResult Commit(CommandEnvelope order,byte slot,IntPtr attack);
         // Use complete local tokens and the local prefab catalog. Never infer

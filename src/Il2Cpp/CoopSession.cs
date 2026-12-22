@@ -29,6 +29,7 @@ namespace DnoCoop.Il2Cpp
     // cannot declare a root boundary, clock tick or successful simulation.
     internal interface INativeGameplay : IBattleWorld, ITownWorld
     {
+        bool Supports(LobbySelection selected);
         IOpeningActors OpeningActors {get;set;}
         bool ControlsAllowed { get; }
         // Consume confirmed UI events once, with the revision displayed to the
@@ -579,6 +580,34 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("synchronized-paused",new { version=initial.Version, mask=partyMask });
             town.Begin(partyMask,watch.Elapsed.TotalSeconds);
             nextSummary=watch.ElapsedMilliseconds+15000;
+        }
+
+        // Only the current locked transfer may authorize the game adapter.
+        // The gameplay implementation never receives a path, mutable world
+        // state or a chance to choose a different pair for this launch.
+        internal NativeSaveFacts CheckMapOffer(INativeMapWorld receiver,bool authority,string path,SessionManifest manifest)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || receiver!=game || host!=authority ||
+                !busy || disposed || began || confirmed || driver.CurrentBoundary!=RootBoundary.Simulation ||
+                host!=frame.HasValue || host!=WorldSubmitted || driver.SimulatedSteps!=0)
+                throw new InvalidOperationException("Outside native map offer");
+            CheckArmed();
+            if(host)CheckFrozen();
+            var facts=files.OfferedDirectory(path,manifest,host,0);
+            trace.Event("native-map-checked",new {tick=0,entities=facts.References.Count,version=facts.SaveVersion});
+            return facts;
+        }
+
+        internal void CheckMapLoad(INativeMapWorld receiver,ulong tick,MapReplica baseline,NativeSaveFacts facts)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || receiver!=game || host || !busy || disposed ||
+                !began || confirmed || frame.HasValue || WorldSubmitted || tick!=0 ||
+                driver.CurrentBoundary!=RootBoundary.Simulation || driver.SimulatedSteps!=0 ||
+                !replica.IsolatedAtBoundary || replica.Sequence!=driver.WorldSequence)
+                throw new InvalidOperationException("Outside native map consumption");
+            files.CheckGuestLoad(tick,baseline,facts);
+            CheckArmed();
+            trace.Event("native-load-checked",new {tick,entities=facts.References.Count,objects=baseline.Objects.Length});
         }
 
         internal IOpeningActors ApplyReplicaActors(Action<IOpeningActors> apply)

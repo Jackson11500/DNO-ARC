@@ -1214,8 +1214,18 @@ namespace DnoCoop.Il2Cpp
         }
         internal static void Begin(IntPtr menu,IntPtr container,LobbySelection selected,Func<bool> guard)
         {
-            if(!guard() || container!=(IntPtr)3 || menu!=Native.Active.Menu || Native.Active.Received==null)
+            if(!guard() || container!=(IntPtr)3 || menu!=Native.Active.Menu ||
+                (Native.Active.Match==null && Native.Active.Received==null))
                 throw new Exception("unfenced replica load");
+            if(Native.Active.Match!=null)
+            {
+                var d=Native.Active;
+                if(d.Host || d.Validated!=0 || d.Received!=null || !d.Replica.IsolatedAtBoundary ||
+                    d.LocalSteps!=0 || d.Loads!=0 || d.World.Systems.Any(d.Replica.AllowUpdate))
+                    throw new Exception("unisolated registered loader");
+                d.Explored=new int[4];
+                d.Visible=new int[4];
+            }
             ++Native.Active.Loads;
             if(Native.Active.LoaderFault=="submitted-fault")throw new InvalidOperationException("owned native request");
         }
@@ -1287,7 +1297,7 @@ static partial class TestCoopSession
             Thread.Sleep(4);
         }
     }
-    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeBattlefield,IVisibilityWorld
+    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeGameplay,IVisibilityWorld
     {
         internal bool MenuChanged,SwapOnConnect,IgnoreActors;
         internal int ActorRegistrations,UnitLookups,BuildingLookups;

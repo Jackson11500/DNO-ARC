@@ -631,6 +631,17 @@ if($ProcessPair) {
         $fog=@($rows|Where-Object action -eq 'frozen-fog-verified')
         $uploads=@($rows|Where-Object action -eq 'frozen-fog-uploaded')
         $captures=@($rows|Where-Object action -eq 'capture-frozen-fog')
+        $admitted=@($rows|Where-Object action -eq 'native-map-checked')
+        $consume=@($rows|Where-Object action -eq 'native-load-checked')
+        $submit=@($rows|Where-Object action -eq 'native-load')
+        if($admitted.Count -ne 1 -or $admitted[0].data.entities -ne 3 -or $admitted[0].data.tick -ne 0 -or
+            $admitted[0].data.version -ne 14 -or $admitted[0].line -ge $start[0].line -or
+            ($role -eq 'host' -and ($consume.Count -ne 0 -or $submit.Count -ne 0)) -or
+            ($role -eq 'guest' -and ($consume.Count -ne 1 -or $submit.Count -ne 1 -or
+                $consume[0].data.entities -ne 3 -or $consume[0].data.objects -ne 2 -or
+                $consume[0].line -le $admitted[0].line -or $consume[0].line -ge $submit[0].line))){
+            throw "Unverified $role native map transfer"
+        }
         $queues=@($rows|Where-Object action -eq 'opening-queues-verified')
         $projected=@($rows|Where-Object action -eq 'capture-queues')
         if($queues.Count -ne 1 -or $queues[0].data.orders -ne 2 -or $queues[0].data.units -ne 1 -or

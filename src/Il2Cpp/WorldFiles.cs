@@ -107,7 +107,28 @@ namespace DnoCoop.Il2Cpp
         readonly int saveVersion, fogCells;
         readonly Action<string, SessionManifest> validatePayload;
         readonly INativeWorldReader native;
-        SessionManifest verified;
+        SessionManifest verified,offer;
+        string offerPath;
+        bool consuming;
+
+        // These guards run synchronously while the two original handles
+        // remain read-locked. The directory and baseline belong to this
+        // transfer, even if a different room has byte-identical files.
+        internal NativeSaveFacts OfferedDirectory(string path,SessionManifest manifest,bool authority,ulong tick)
+        {
+            if(disposed || native==null || authority!=host || offer==null || verified!=null ||
+                offerPath!=path || manifest==null || !offer.Matches(manifest) || frozenTick!=tick ||
+                DirectoryFacts==null || Baseline==null)
+                throw new InvalidOperationException("Unbound native world offer");
+            return DirectoryFacts;
+        }
+
+        internal void CheckGuestLoad(ulong tick,MapReplica baseline,NativeSaveFacts facts)
+        {
+            if(disposed || native==null || host || !consuming || verified==null || offer!=null ||
+                frozenTick!=tick || facts==null || facts!=DirectoryFacts || baseline==null || baseline!=Baseline ||
+                !HasReceipt())throw new InvalidOperationException("Unbound native world consumption");
+        }
         internal string PairTag { get { return verified==null ? null : verified.ReplicaHash.Substring(0,12); } }
         NativeSaveFacts captured;
         internal NativeSaveFacts DirectoryFacts { get; private set; }
@@ -320,13 +341,17 @@ namespace DnoCoop.Il2Cpp
             using (Read(WorldPath))
             using (Read(WorldPath + Suffix))
             {
+                if(consuming || offer!=null)throw new InvalidOperationException("Nested world consumption");
                 VerifyForLoad(manifest);
-                consume(WorldPath,FrozenTick);
+                consuming=true;
+                try {consume(WorldPath,FrozenTick);}
+                finally {consuming=false;}
             }
         }
 
         void CheckPair(string path, SessionManifest manifest,int[] frozenExplored=null)
         {
+            if(offer!=null)throw new InvalidOperationException("Nested world offer");
             if (manifest == null || !BootstrapWire.SameBuild(expected, manifest) || manifest.Map != selection.Map ||
                 manifest.Difficulty != selection.Difficulty || (verified != null && !verified.Matches(manifest)))
                 throw new InvalidDataException("World differs from verified lobby");
@@ -386,7 +411,10 @@ namespace DnoCoop.Il2Cpp
                 catch (JsonException e) { throw new InvalidDataException("Invalid bootstrap JSON", e); }
                 catch (InvalidOperationException e) { throw new InvalidDataException("Invalid bootstrap field", e); }
                 catch (EndOfStreamException e) { throw new InvalidDataException("Incomplete checkpoint", e); }
-                validatePayload(path, Copy(snapshot));
+                offer=snapshot;
+                offerPath=path;
+                try {validatePayload(path,Copy(snapshot));}
+                finally {offer=null;offerPath=null;}
                 verified = snapshot;
             }
         }

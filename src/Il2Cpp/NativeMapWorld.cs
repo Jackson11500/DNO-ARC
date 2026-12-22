@@ -295,20 +295,31 @@ namespace DnoCoop.Il2Cpp
                 manifest.ContentHash!=local.ContentHash || manifest.SchemaHash!=local.SchemaHash ||
                 manifest.Map!=selected.Map || manifest.Difficulty!=selected.Difficulty || manifest.Epoch!=selected.Epoch)
                 throw new InvalidDataException("Payload differs from committed native map");
-            port.Battlefield.ValidatePayload(path,manifest);
-            Require(Armed(host,selected));
+            Require(launch!=null && launch.Session!=null && launch.CompletedTick==0);
+            var facts=launch.Session.CheckMapOffer(this,host,path,manifest);
+            Require(facts.Map==selected.Map && facts.Difficulty==selected.Difficulty && Armed(host,selected));
+            if(!host)expected=facts;
             validated=true;
+        }
+
+        internal bool CanBuildReplica
+        {
+            get
+            {
+                return Owner && !host && validated && !prepared && expected!=null && launch!=null &&
+                    launch.Session!=null && launch.CurrentBoundary==RootBoundary.Simulation &&
+                    launch.CompletedTick==0 && launch.SimulatedSteps==0 && launch.Replica.IsolatedAtBoundary &&
+                    port.Battlefield.OpeningActors==null && Armed(false,selected) &&
+                    NativeLoad.CanSubmit(menu,binding.Root.Value,binding.RawSequence);
+            }
         }
 
         public void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts)
         {
-            Require(!host && validated && !prepared && Armed(false,selected) && baseline!=null && facts!=null &&
-                launch.CurrentBoundary==RootBoundary.Simulation && launch.CompletedTick==tick &&
-                launch.SimulatedSteps==0 && launch.Replica.IsolatedAtBoundary &&
-                facts.Map==selected.Map && facts.Difficulty==selected.Difficulty && port.Battlefield.OpeningActors==null);
+            Require(CanBuildReplica && baseline!=null && facts==expected && tick==launch.CompletedTick &&
+                facts.Map==selected.Map && facts.Difficulty==selected.Difficulty);
+            launch.Session.CheckMapLoad(this,tick,baseline,facts);
             prepared=true;
-            expected=facts;
-            port.Battlefield.PrepareReplica(tick,baseline,facts);
             Require(Armed(false,selected) && launch.CompletedTick==tick && launch.SimulatedSteps==0 &&
                 launch.Replica.IsolatedAtBoundary && port.Battlefield.OpeningActors==null);
         }

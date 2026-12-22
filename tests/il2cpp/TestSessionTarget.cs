@@ -22,7 +22,9 @@ namespace DnoCoop.Il2Cpp
         internal static N.Ref Record(Node node)
         {
             if(node!=WorldContract.Root)return new N.Ref(Store(new object[node.Count]));
-            if(N.Active.Host || N.Active.Validated!=1 || !N.Active.Replica.IsolatedAtBoundary)
+            bool admitted=N.Active.Match==null?N.Active.Validated==1:
+                ((NativeMapWorld)N.Active.Match.Launch.Game).CanBuildReplica;
+            if(N.Active.Host || !admitted || !N.Active.Replica.IsolatedAtBoundary)
                 throw new Exception("unsafe materialization");
             heap.Clear();
             heap.Add((P)3,new object[node.Count]);

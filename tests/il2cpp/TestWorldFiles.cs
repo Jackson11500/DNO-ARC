@@ -333,21 +333,37 @@ static class TestWorldFiles
 
     // Exercise Core's exact .partial-GUID rename and receipt code. Delivery
     // here uses in-memory packet queues, without a native game process.
-    static void Transfer(bool reject)
+    static void Transfer(bool reject,bool binary=false)
     {
         string source = Pair();
-        ObjectPair(source);
+        if(binary)WorldFixture.AsBinary(source,Selection());
+        else ObjectPair(source);
         string guestPath;
         var m = Manifest(source);
         var wire = new Queue<Action>();
         bool guestChecked = false;
-        using (var host = Open())
+        var reader=binary?new BinaryFixture():null;
+        WorldFiles target=null;
+        using (var host = binary?new WorldFiles(Root,Selection(),Identity(),Save,Fog,Adapter,reader):Open())
         using (var guest = new WorldFiles(Root, Selection(), Identity(), Save, Fog, (path, manifest) => {
             guestChecked = Path.GetFileName(path).StartsWith("world.json.partial-", StringComparison.Ordinal);
             if (reject) throw new InvalidDataException("Endpoint-specific schema failure");
+            if(binary)
+            {
+                Check(target.OfferedDirectory(path,manifest,false,730)==target.DirectoryFacts,
+                    "the locked partial owns the offer");
+                Reject<InvalidOperationException>(()=>target.OfferedDirectory(path,manifest,true,730),"wrong side");
+                Reject<InvalidOperationException>(()=>target.OfferedDirectory(path,manifest,false,731),"wrong capture tick");
+                Reject<InvalidOperationException>(()=>target.OfferedDirectory(source,manifest,false,730),"wrong pair path");
+                var stale=Manifest(source);
+                stale.Epoch++;
+                Reject<InvalidOperationException>(()=>target.OfferedDirectory(path,stale,false,730),"foreign map epoch");
+                Reject<InvalidOperationException>(()=>target.Validate(path,manifest),"nested offer");
+            }
             Adapter(path, manifest);
-        }))
+        },reader))
         {
+            target=guest;
             host.StageHost(source);
             guestPath = guest.WorldPath;
             Reject<InvalidDataException>(() => guest.Validate(source, m), "guest rejects arbitrary source");
@@ -379,6 +395,25 @@ static class TestWorldFiles
                     host.VerifyForLoad(sender.Manifest);
                     Check(Manifest(guestPath).Matches(m), "guest published exact pair");
                     string receipt = File.ReadAllText(guestPath + ".received");
+                    if(binary)
+                    {
+                        var view=guest.Baseline;
+                        var facts=guest.DirectoryFacts;
+                        Reject<InvalidOperationException>(()=>guest.OfferedDirectory(guestPath,m,false,730),"expired offer");
+                        Reject<InvalidOperationException>(()=>guest.CheckGuestLoad(730,view,facts),"no read locks");
+                        guest.WithVerifiedPair(m,(file,tick)=>{
+                            guest.CheckGuestLoad(tick,view,facts);
+                            Reject<InvalidOperationException>(()=>guest.CheckGuestLoad(tick,host.Baseline,facts),"foreign display");
+                            Reject<InvalidOperationException>(()=>guest.CheckGuestLoad(tick,view,host.DirectoryFacts),"foreign directory");
+                            Reject<InvalidOperationException>(()=>guest.CheckGuestLoad(tick+1,view,facts),"wrong load tick");
+                            Reject<InvalidOperationException>(()=>guest.WithVerifiedPair(m,(p,t)=>{}),"nested load");
+                            File.WriteAllText(file+".received","stale");
+                            Reject<InvalidOperationException>(()=>guest.CheckGuestLoad(tick,view,facts),"receipt changed while rebuilding");
+                            File.WriteAllText(file+".received",receipt);
+                            guest.CheckGuestLoad(tick,view,facts);
+                        });
+                        Reject<InvalidOperationException>(()=>guest.CheckGuestLoad(730,view,facts),"released load");
+                    }
                     File.WriteAllText(guestPath + ".received", "stale");
                     Reject<InvalidDataException>(() => guest.VerifyForLoad(m), "guest rejects stale receipt");
                     File.WriteAllText(guestPath + ".received", receipt);
@@ -519,6 +554,7 @@ static class TestWorldFiles
         Validation();
         Transfer(false);
         Transfer(true);
+        Transfer(false,true);
         Console.WriteLine("Checks passed " + checks);
     }
 }

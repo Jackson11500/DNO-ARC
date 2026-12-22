@@ -143,6 +143,9 @@ static partial class TestCoopSession
             confirm.Address==IntPtr.Zero || confirm.Address==launch.Callbacks.Table.Confirm)
             throw new Exception("missing game command listener");
         var session=launch.Session;
+        string worlds=Path.Combine(path,"artifacts","il2cpp","worlds");
+        string transfer=Directory.GetDirectories(worlds).Single();
+        string payload=Path.Combine(transfer,"world.json");
         Action tick=d.Frame;
         Exception original=null;
         try
@@ -164,7 +167,7 @@ static partial class TestCoopSession
             if(host)d.HudScene=true;
             d.Released=true;
             Wait(()=>session.Running,tick);
-            Check(d.Installs==(host?1:8) && d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
+            Check(d.Installs==(host?1:8) && d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==0 && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
                 (host || launch.Game.ReplicaHooks.BoundActors==d.OpeningActors &&
                     d.World.BoundActors==null && d.World.Baselines==0 && d.BindingReads==3) &&
@@ -174,10 +177,11 @@ static partial class TestCoopSession
                 d.Buildings[57].State.Y==(host?0:2) &&
                 d.ActorRegistrations==1 && d.UnitLookups>0 && d.BuildingLookups>0 &&
                 d.OpeningActors.UnitToken(42)==(host?9UL:(1UL<<42)+9) && d.OpeningActors.BuildingToken(57,330)==(host?1057UL:2057UL) &&
-                d.Menu==IntPtr.Zero && d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
+                d.Menu==IntPtr.Zero && d.Validated==0 && File.Exists(payload) && File.Exists(payload+".replica.json") &&
+                (host || File.Exists(payload+".received")) && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
-                d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
+                d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received==null && d.World.Starts==1),
                 "one frozen world transfer and party start");
             Check(host?d.FogFences>=3 && d.FogUploads==0:d.FogFences==0 && d.FogReads==2 &&
                 d.FogRefresh==1 && d.FogUploads==2 && d.RenderVisible[2]==1 && d.RenderExplored[0]==1,
@@ -296,7 +300,7 @@ static partial class TestCoopSession
             {
                 Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null &&
                     d.ReadHook(NativeHookPoint.Confirm).Empty && d.DrainBlocked &&
-                    d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !File.Exists(d.Received),
+                    d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !Directory.Exists(transfer),
                     "released private transfer and all world handles");
             }
             catch(Exception cleanup)

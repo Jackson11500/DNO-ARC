@@ -548,6 +548,9 @@ namespace DnoCoop.Il2Cpp
             P menu=Preflight();
             trace.FrozenTick=tick;
             if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
+            var registeredMap=hooks.Game as NativeMapWorld;
+            if(registeredMap!=null && !registeredMap.CanBuildReplica)
+                throw new InvalidOperationException("Map not admitted for replica construction");
             trace.Mark("materialize-verified-map");
             // The coordinator holds both read locks across this call. The
             // decoder constructs only the locally verified field allowlist.

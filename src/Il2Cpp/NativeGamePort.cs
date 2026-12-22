@@ -6,15 +6,6 @@ using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
-    // Map-specific content is deliberately managed. No file path, save data
-    // or replica object is sent through the native scheduling callbacks.
-    internal interface INativeBattlefield : INativeGameplay
-    {
-        bool Supports(LobbySelection selected);
-        void ValidatePayload(string path,SessionManifest manifest);
-        void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts);
-    }
-
     [Flags]
     internal enum NativeGameFlags
     {
@@ -45,7 +36,7 @@ namespace DnoCoop.Il2Cpp
         internal delegate int Control(int schema,Operation operation,ulong generation,P world);
 
         internal readonly NativeProducers Producers;
-        internal readonly INativeBattlefield Battlefield;
+        internal readonly INativeGameplay Battlefield;
         internal readonly NativeWorldBinding WorldBinding;
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
         readonly bool host;
@@ -86,7 +77,7 @@ namespace DnoCoop.Il2Cpp
             return new InvalidOperationException("Game port "+stage);
         }
 
-        internal NativeGamePort(bool host,NativeWorldBinding binding,INativeBattlefield battlefield,
+        internal NativeGamePort(bool host,NativeWorldBinding binding,INativeGameplay battlefield,
             NativeProducers producers,Inspect inspect,Control control)
         {
             if(binding==null || battlefield==null || battlefield.WorldBinding!=binding || !binding.Matches() ||

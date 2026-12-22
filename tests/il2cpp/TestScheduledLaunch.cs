@@ -352,6 +352,8 @@ static partial class TestCoopSession
         }
         else if(fault=="schedule-host-drift")
         {
+            rooms[1].ReportGuestFrame(14,4);
+            Wait(()=>room.ConfirmedFrames(14,4)==room.PartyRoster,()=>{rooms[1].Tick();room.Tick();});
             d.Released=d.DriftAtDrain=true;
             loop.Frame();
             Check(d.Started==1 && loop.Simulations==0 && d.Frozen,"synchronous generation holds first step");

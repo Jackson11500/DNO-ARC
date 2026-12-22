@@ -228,12 +228,41 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("frozen");
         }
 
+        byte reportedFrames;
+        bool guestReported;
+
+        bool FramesReady()
+        {
+            if(!host)
+            {
+                if(driver.SimulatedSteps!=0)throw new InvalidOperationException("Guest advanced before launch");
+                if(!guestReported)
+                {
+                    room.ReportGuestFrame(saveVersion,fogCells);
+                    guestReported=true;
+                    trace.Mark("guest-frame-ready",new { roster=room.PartyRoster,saveVersion,fogCells });
+                }
+                return true;
+            }
+            byte mask=room.ConfirmedFrames(saveVersion,fogCells);
+            byte roster=room.PartyRoster;
+            if(mask!=reportedFrames)
+            {
+                reportedFrames=mask;
+                trace.Mark(mask==roster?"frames-ready":"wait-frames",new { mask,roster,saveVersion,fogCells });
+            }
+            if(mask==roster)return true;
+            if(watch.Elapsed.TotalSeconds>30)throw new TimeoutException("Guest frame timeout");
+            return false;
+        }
+
         void LobbyBoundary()
         {
             room.Tick();
             if(!room.Active || !room.Started || !selected.Same(room.Selection) ||
                 watch.Elapsed.TotalSeconds>240) throw new IOException("Lobby closed or changed before world transfer");
             CheckArmed();
+            if(!FramesReady())return;
             if(host && !staged)
             {
                 // Keep the session reachable even if StartNewGame takes ownership

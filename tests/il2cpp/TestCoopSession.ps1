@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('frames','crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -457,6 +457,15 @@ if($ProcessPair) {
         $path=Join-Path $out ($Matches[1]+'\artifacts\il2cpp\sessions\'+$Matches[2])
         if((Get-Item -LiteralPath $path).Length -gt 524288){throw 'Unbounded session trace'}
         $rows=@(Get-Content -LiteralPath $path -Encoding UTF8 | ForEach-Object {ConvertFrom-Json -InputObject $_})
+        $ready=if($role -eq 'host'){'frames-ready'}else{'guest-frame-ready'}
+        $next=if($role -eq 'host'){'start-new-game'}else{'transfer'}
+        $frame=@($rows|Where-Object action -eq $ready)
+        $submit=@($rows|Where-Object action -eq $next)
+        if($frame.Count -ne 1 -or $submit.Count -ne 1 -or $frame[0].line -ge $submit[0].line -or
+            $frame[0].data.roster -ne 3 -or ($role -eq 'host' -and $frame[0].data.mask -ne 3) -or
+            $frame[0].data.saveVersion -ne 14 -or $frame[0].data.fogCells -ne 4){
+            throw "Invalid $role frame acknowledgement before launch"
+        }
         $start=@($rows|Where-Object action -eq 'synchronized-paused')
         $initialClock=@($rows|Where-Object action -eq 'native-clock-applied')
         $playClock=@($rows|Where-Object {$_.action -in 'paused','resumed'})

@@ -107,6 +107,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal HostFrameGate Gate;
         internal int Initializations, Boundaries;
+        internal bool WorldSubmitted=true;
         internal bool Fenced, Advance, ReadyAtZero, AligningPause, Foreign, ForcePause;
         internal bool Running { get { return Fenced && (ReadyAtZero || Advance || Gate.CompletedTick > 0); } }
         internal SessionTimeState TimeState
@@ -129,7 +130,7 @@ namespace DnoCoop.Il2Cpp
         {
             if (Gate.CurrentBoundary != RootBoundary.Simulation) throw new InvalidOperationException();
             Boundaries++;
-            if (Boundaries > 1 && !Fenced) Fenced = Gate.TryFenceGeneratedHost();
+            if (WorldSubmitted && Boundaries > 1 && !Fenced) Fenced = Gate.TryFenceGeneratedHost();
             if (OnBoundary != null) OnBoundary();
             if (Advance && !Gate.TryAdvanceHostStep()) throw new InvalidOperationException("Step refused");
         }
@@ -203,6 +204,20 @@ namespace DnoCoop.Il2Cpp
         }
         static void Loading()
         {
+            Start();
+            session.WorldSubmitted=false;
+            loop.Frame();
+            loop.Frame();
+            Check(!loop.Faulted && HostReadiness.Probes==0 && loop.Originals=="IPIP" &&
+                gate.CompletedTick==0 && session.Boundaries==2,"no simulation or generation probe while awaiting guests");
+            session.Boundaries=0;
+            session.WorldSubmitted=true;
+            HostReadiness.Generated=true;
+            loop.Frame();
+            Check(!loop.Faulted && HostReadiness.Probes==1 && loop.Originals=="IPIPI" &&
+                gate.SchedulingFrozen,"synchronous map still held after delayed first submission");
+            Stop();
+
             Start(false);
             loop.Installed = false;
             Check(!gate.Armed && gate.Poll(1,false), "pending installation");

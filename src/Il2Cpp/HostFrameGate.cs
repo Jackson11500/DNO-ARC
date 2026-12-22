@@ -167,7 +167,9 @@ namespace DnoCoop.Il2Cpp
                 {
                     boundary = RootBoundary.Simulation;
                     session.Boundary();
-                    if (!submitted)
+                    // The connection may need multiple frames to collect all
+                    // guest acknowledgements. Never probe a menu as a map.
+                    if (!submitted && session.WorldSubmitted)
                     {
                         submitted = true;
                         // StartNewGame may have completed synchronously. Do
@@ -184,7 +186,7 @@ namespace DnoCoop.Il2Cpp
                 Require(Armed && (running || inputsBlocked()));
                 // A running simulation was already invoked synchronously by
                 // TryAdvanceHostStep or was intentionally skipped for pause.
-                return !held && (root != Root.Simulation || !running);
+                return !held && (root != Root.Simulation || (submitted && !running));
             }
             catch { failed = true; throw; }
             finally { boundary = RootBoundary.None; entered = false; }

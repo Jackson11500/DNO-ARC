@@ -1114,10 +1114,48 @@ static partial class TestCoopSession
                 foreach(var s in sessions)s.Boundary();
             };
             Check(drivers[0].Started==0,"constructor does not enter native world");
+            if(fault=="frame-step")
+            {
+                drivers[1].LocalSteps=1;
+                Abort(sessions[1].Boundary,drivers[1],"early guest step cannot acknowledge a frame");
+                Check(drivers[0].Started==0 && File.ReadAllText(sessions[1].TracePath).Contains("guest-early-step"),
+                    "lost guest isolation fails before generation");
+                return;
+            }
+            if(fault=="frame-conflict" || fault=="frame-schema")
+            {
+                // A third player's absent receipt keeps the host in the menu
+                // while the first guest sends incompatible information.
+                if(fault=="frame-conflict")sessions[1].Boundary();
+                rooms[1].ReportGuestFrame(14,9);
+                Abort(()=>Wait(()=>false,()=>{rooms[1].Tick();sessions[0].Boundary();}),drivers[0],
+                    "incompatible frame prevents creation "+fault);
+                Check(drivers[0].Started==0 && !sessions[0].WorldSubmitted &&
+                    File.ReadAllText(sessions[0].TracePath).Contains(fault=="frame-conflict"?
+                    "guest-frame-conflict":"guest-schema-mismatch"),"diagnosed before map generation "+fault);
+                return;
+            }
+            if(fault=="frame-late")
+            {
+                sessions[0].Boundary();
+                sessions[1].Boundary();
+                rooms[1].ReportGuestFrame(14,4);
+                Wait(()=>rooms[0].ConfirmedFrames(14,4)>1,()=>{rooms[1].Tick();sessions[0].Boundary();});
+                sessions[0].Boundary();
+                Check(drivers[0].Started==0 && drivers[0].Captures==0 && !rooms[0].HandedOff &&
+                    rooms[0].ConfirmedFrames(14,4)!=rooms[0].PartyRoster,
+                    "duplicate receipt cannot substitute for last guest");
+                Wait(()=>drivers[0].Started>0,poll);
+                sessions[0].Dispose();
+                Check(drivers[0].Started==1 && drivers[0].Captures==0 && drivers[2].LocalSteps==0 &&
+                    File.ReadAllText(sessions[0].TracePath).Contains("frames-ready"),
+                    "first host submission follows the final guest boundary");
+                return;
+            }
             if(fault=="host-start")
             {
                 drivers[0].FailAfterStart=true;
-                Abort(poll,drivers[0],"host start failure retains the session for delayed cleanup");
+                Abort(()=>Wait(()=>drivers[0].Started>0,poll),drivers[0],"host start failure retains the session for delayed cleanup");
                 Check(drivers[0].Started==1 && !sessions[0].ReleaseAfterUnload((IntPtr)200),
                     "startup failure cannot release settings early");
                 drivers[0].Unloaded=true;
@@ -1125,7 +1163,7 @@ static partial class TestCoopSession
                     "startup failure can be cleaned up in the replacement menu");
                 return;
             }
-            poll();
+            Wait(()=>drivers[0].Started>0,poll);
             Check(drivers.Sum(d=>d.Started)==1 && drivers[0].Started==1 && drivers[0].Captures==0 &&
                 !rooms[0].HandedOff,"only host starts, no capture before job fence");
             Check(!sessions[1].RequestTime(SessionTimeAction.Double),"no speed changes before loading");
@@ -2431,6 +2469,13 @@ static partial class TestCoopSession
         bool scenario=args.Length==2 && args[0]=="--scenario";
         if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
         string focus=scenario?args[1]:null;
+        if(handoff || args.Length==0 || focus=="frames")
+        {
+            Run(2,"frame-step");
+            Run(3,"frame-late");
+            Run(3,"frame-schema");
+            Run(3,"frame-conflict");
+        }
         if(handoff || args.Length==0 || focus=="opening")
         {
             LoaderWindows();

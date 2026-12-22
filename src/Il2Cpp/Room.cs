@@ -390,6 +390,84 @@ namespace DnoCoop.Il2Cpp
             launchMask = connection.Roster.OccupiedMask;
         }
 
+        // DNE1 kind 5 travels over the same ordered connection as Start.
+        // Install the listener before Start can be sent, since a guest may
+        // reach its first fenced boundary before the host leaves the menu.
+        UdpTransport frameTransport;
+        readonly int[] frameVersions=new int[6], frameCells=new int[6];
+        byte frameMask;
+        bool frameConflict;
+
+        UdpTransport CurrentTransport()
+        {
+            var field=typeof(LobbyConnection).GetField("transport",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var current=field==null?null:field.GetValue(connection) as UdpTransport;
+            if(current==null)throw new InvalidOperationException("Missing committed lobby transport");
+            return current;
+        }
+
+        internal void ReportGuestFrame(int version,int cells)
+        {
+            if(!Started || host || HandedOff || version<=0 || cells<=0 || cells>4194304)
+                throw new InvalidOperationException("Invalid guest frame announcement");
+            CheckLaunch();
+            var s=Selection;
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream))
+            {
+                writer.Write(0x31454e44u);
+                writer.Write((ushort)1);
+                writer.Write((byte)93);
+                writer.Write((byte)5);
+                writer.Write(s.Revision);
+                writer.Write(s.Epoch);
+                writer.Write(launchMask);
+                writer.Write(version);
+                writer.Write(cells);
+                CurrentTransport().Send(Channel.Control,stream.ToArray());
+            }
+        }
+
+        void ReceiveGuestFrame(Channel channel,byte[] bytes)
+        {
+            if(channel!=Channel.Control || bytes==null || bytes.Length!=25 || !LobbyEditWire.IsEdit(bytes) ||
+                bytes[4]!=1 || bytes[5]!=0 || bytes[6]!=93 || bytes[7]!=5 ||
+                !IsHost || !Started || HandedOff || !HasFullRoster() || PartyRoster!=launchMask)return;
+            // SourceSlot belongs to the validated connection, never the packet.
+            byte slot=frameTransport.SourceSlot;
+            if(slot<1 || slot>=frameVersions.Length || (launchMask & (1<<slot))==0)return;
+            using(var reader=new BinaryReader(new MemoryStream(bytes,false)))
+            {
+                reader.ReadUInt64();
+                var s=Selection;
+                if(reader.ReadUInt32()!=s.Revision || reader.ReadUInt32()!=s.Epoch ||
+                    reader.ReadByte()!=launchMask)return;
+                int version=reader.ReadInt32(), cells=reader.ReadInt32();
+                if(version<=0 || cells<=0 || cells>4194304 || ((frameMask & (1<<slot))!=0 &&
+                    (version!=frameVersions[slot] || cells!=frameCells[slot])))
+                {
+                    frameConflict=true;
+                    return;
+                }
+                frameVersions[slot]=version;
+                frameCells[slot]=cells;
+                frameMask|=(byte)(1<<slot);
+            }
+        }
+
+        internal byte ConfirmedFrames(int version,int cells)
+        {
+            if(!IsHost || !Started || HandedOff || frameTransport==null || frameTransport!=CurrentTransport())
+                throw new InvalidOperationException("Missing host frame barrier");
+            CheckLaunch();
+            for(int slot=1;slot<frameVersions.Length;++slot)
+                if((frameMask & (1<<slot))!=0 && (frameVersions[slot]!=version || frameCells[slot]!=cells))
+                    throw new InvalidOperationException("Guest launch schema mismatch");
+            if(frameConflict)throw new InvalidOperationException("Conflicting guest frame");
+            return (byte)(frameMask | 1);
+        }
+
         public void HostWorldReady()
         {
             if (!IsHost || !Started || HandedOff) throw new InvalidOperationException("房主尚未开始或已完成交接。");
@@ -458,7 +536,16 @@ namespace DnoCoop.Il2Cpp
             CopyAddress = address;
             CopyCode = requireCode ? code : "";
             if (resolve != null) LobbyEditingTransport.Configure(connection, HandleMap, HandleOptions);
-            if (!selectionOnly && canTakeOver!=null) LobbyEditingTransport.ConfigureStart(connection,Start);
+            if (!selectionOnly && canTakeOver!=null)
+            {
+                try
+                {
+                    LobbyEditingTransport.ConfigureStart(connection,Start);
+                    frameTransport=CurrentTransport();
+                    frameTransport.Received+=ReceiveGuestFrame;
+                }
+                catch { Dispose(); throw; }
+            }
             endpoint = "房主 " + address + ":" + port + (requireCode ? "   加入码 " + code : "   免加入码");
             rosterVersion = -1;
             UpdateRoster();
@@ -559,6 +646,10 @@ namespace DnoCoop.Il2Cpp
         {
             LobbyConnection previous = connection;
             connection = null;
+            if(frameTransport!=null)frameTransport.Received-=ReceiveGuestFrame;
+            frameTransport=null;
+            frameConflict=false;
+            frameMask=0;
             launchMask = 0;
             CopyAddress = CopyCode = "";
             status = "未连接";

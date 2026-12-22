@@ -8,6 +8,12 @@
 
 目前 Entrypoint.OpenWorld 没有生产注册。NativeMatch.Prepare 对两端都核对编码契约，房主另检查采集接口，客机检查载入接口。原版菜单强引用独立于多人页，核对默认世界、原始序号与菜单实体管理器，在注册调度和原生提交前再次检查。提交后释放原版菜单引用，退出时重新查找卸载后的菜单。原版接口签名一致不足以证明实际解码、输入和隔离安全。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、attached、released 顺序，Unity 与世界仍由测试替身提供。
 
+### 开图前全员就绪
+
+大厅准备只确认选图。客机的 CoopSession 到达首个受控模拟边界，检查本地调度、拦截和零模拟步数后，在原可靠 Control 连接发送一次 DNE1 类型 5。25 字节消息带 revision、epoch、全员名单掩码、原版保存版本和迷雾格数。房主在开始前监听，按传输层 SourceSlot 记一次，迟到的其他版本或名单不计。相同重复包不增加人数，矛盾或格式不合中止，缺人超过 30 秒不提交。交接前解除订阅，沿用传输层对迟到大厅消息的隔离。这个回执描述本端状态，不能代替对远端世界数据的独立校验。
+
+等待时不得探测新图或执行房主原版模拟。HostFrameGate 仅在 WorldSubmitted 后执行首次探测，仍能拦住同步生成后的第一步。按相同 epoch 和 revision 核对两端，客机 guest-frame-ready 在 transfer 前，房主 frames-ready 的 mask 须等于 roster 且早于 start-new-game。wait-frames 只在名单变化时记录。用 -Scenario frames 验证提前模拟、冲突、格式不合、重复和迟到，另用 TestHostFrameGate.ps1 核对等待期间零模拟。-ProcessPair 同时验证双端日志次序和实际回环传输。
+
 ## 暂停后进入游戏
 
 开局先在冻结边界核对本地实体与地图时间，再写 CurrentSessionTimeSingleton，回读成功才能 ConfirmLoaded。暂停、恢复和调速沿用同一单例，只修改 timeSpeed、lastTimeSpeed 和 dirty。按字段名取本机枚举，不能将网络速度直接强转为原版枚举。客机仍禁止运行模拟。写入失败立即中止本局，冻结回调不得再次写入已失效的目标。关闭时先冻结时钟再释放单例和写入器，离开模拟边界后不再写原生组件。

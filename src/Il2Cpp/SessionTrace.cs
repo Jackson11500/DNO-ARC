@@ -105,6 +105,10 @@ namespace DnoCoop.Il2Cpp
                 string reason;
                 switch(error.Message)
                 {
+                    case "Guest advanced before launch": reason="guest-early-step";break;
+                    case "Guest launch schema mismatch": reason="guest-schema-mismatch";break;
+                    case "Conflicting guest frame": reason="guest-frame-conflict";break;
+                    case "Guest frame timeout": reason="guest-frame-timeout";break;
                     case "World driver unavailable": reason="guard-lost";break;
                     case "World changed while waiting for the party": reason="frozen-drift";break;
                     case "Host revision changed after generation": reason="host-revision-drift";break;

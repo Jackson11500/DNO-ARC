@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -131,6 +131,14 @@ GateToggleCommand、GateAllOpenCloseCommand、BuildingRepairCommand、BuildingAu
 ReadBuildingEntity 按本地登记表提供完整实体。已接双方 EntityManager 与原版 GateState.opened、OpenCloseGateProcess.toOpen 和 time 的回读。暂按 time 等于同批 ProcessTime 处理。房主还读 Enemy、InRepair 和 AutoRepair 标记，先核对可操作阵营，回执再核对实际维修状态。客机不需要维修模拟标记。对照 building-readback-failed 和 building-entity 定位版本及建筑编号。真实游戏仍缺实体登记和 UI 绑定，原版标记生效时点及门动画时间单位待核实。
 
 -Scenario maintenance 覆盖同时开门、旧选择、跨玩家撤销、余额不足、暂停、多选及异常回执。合成报价与动画标志只验证联机契约，游戏的操作参数、原版执行器、价格、动画时序和显示仍待实测。
+
+## 城墙连建与共享模型
+
+分段建造逐格报价，保留每格的成功和失败回执。城墙连接使用 WallLink 和 WallLinkDelete，和本次建筑变更共用一份可靠城镇版本与库存终止记录。先撤销退役边，再核对新连接两端的建筑、预制体配对、数量和模型目录。禁止重复边、重用旧连接编号、无删除记录就改变两端、删除端点后留下悬空连接。没有声明连接的相邻格不会自行连墙。
+
+主模型和附加模型共用原有 WallModelLedger。同一版本内同一模型的状态必须一致。刷新已有连接不增加引用数，删除一个使用者时保留邻墙仍用的当前模型。最后一个引用归零才应消失。两端从适配器回读显示，按 wall-publish、wall-apply 对照版本、增删数及活跃模型数。失败查 wall-failed 的 phase 和 id，再查 wall-link。
+
+-Scenario walls 覆盖多人暂停连建、独立扣费、交叉拆墙和退款、同一模型变更与释放、失效端点、重复编号、快照冲突和显示残留。显示仍用本机替身。游戏侧必须提供实际墙段和城门的连接目录、原生连接采集、模型构造与回读。真实视觉、开局原有墙和城墙投石车仍待验证。
 
 ## 建筑升级与取消
 

@@ -43,6 +43,10 @@ namespace DnoCoop.Il2Cpp
         // orders, copy simulation components or select an unselected object.
         bool RemapBuildingViews(BuildingReplacement[] changes);
         bool IsSection(int prefab);
+        bool CanLinkWalls(int a,int b);
+        bool KnownWallVisual(int prefab);
+        // Copy the local renderer state, or null once the last link is gone.
+        WallVisualRecord ReadWallVisual(ulong model);
         Native.Ref ReadBuildingEntity(ulong id,ulong token);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);
         CommandResult ExecuteTown(CommandEnvelope order,byte player);

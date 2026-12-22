@@ -294,12 +294,15 @@ namespace DnoCoop.Il2Cpp
 
         static bool IsTown(Packet p)
         {
-            return p.Kind==MessageKind.EntityReplacement || ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison || p.Kind==MessageKind.Resources || p.Kind==MessageKind.BuildingSpawn ||
+            return p.Kind==MessageKind.WallLink || p.Kind==MessageKind.WallLinkDelete ||
+                p.Kind==MessageKind.EntityReplacement || ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison || p.Kind==MessageKind.Resources || p.Kind==MessageKind.BuildingSpawn ||
                 p.Kind==MessageKind.Building || (p.Kind==MessageKind.Delete && p.Version!=ulong.MaxValue);
         }
 
         static ulong Version(Packet p)
         {
+            if(p.Kind==MessageKind.WallLink)return p.WallLink.Version;
+            if(p.Kind==MessageKind.WallLinkDelete)return p.Version;
             if(p.Kind==MessageKind.EntityReplacement)return p.Replacement.Version;
             if(p.Kind==MessageKind.Resources)return p.Resources.Version;
             if(p.Kind==MessageKind.Delete)return p.Version;
@@ -367,7 +370,8 @@ namespace DnoCoop.Il2Cpp
             foreach(var p in changes)
             {
                 Require(p.Epoch==epoch && IsTown(p) && Version(p)==next && p.Kind!=MessageKind.Resources);
-                if(p.Kind==MessageKind.EntityReplacement || ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison)continue;
+                if(p.Kind==MessageKind.WallLink || p.Kind==MessageKind.WallLinkDelete ||
+                    p.Kind==MessageKind.EntityReplacement || ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison)continue;
                 bool removal=p.Kind==MessageKind.Delete;
                 ulong id=removal?p.Id:p.Building.State.Id;
                 Require(id!=0 && seen.Add(id));
@@ -429,6 +433,7 @@ namespace DnoCoop.Il2Cpp
             if(stock.Version==1)CheckFrozenBuildings("baseline");
             var replacements=ReadReplacements(changes,stock.Version);
             Validate(changes,stock.Version);
+            var wallChanges=ValidateWalls(changes,stock.Version);
             if(farmOrder!=null)FarmSettlement(farmOrder,farmId,stock.Version,changes);
             if(!host)
             {
@@ -463,6 +468,7 @@ namespace DnoCoop.Il2Cpp
                         tokens.Add(id,token);
                     }
                 }
+            VerifyWalls(changes,wallChanges,stock.Version);
             VerifyFields(changes,stock.Version);
             VerifyControls(changes,stock.Version);
             VerifyUpgradeChanges(stock.Version);

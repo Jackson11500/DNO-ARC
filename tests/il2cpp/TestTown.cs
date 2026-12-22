@@ -603,6 +603,7 @@ static partial class TestCoopSession
                 ChangeStock(true);
                 foreach(ulong id in c.Targets)
                 {
+                    RemoveWallLinks(id);
                     RemoveFields(id);
                     Buildings.Remove(id);
                     changes.Add(new Packet{Kind=MessageKind.Delete,Id=id});
@@ -645,7 +646,8 @@ static partial class TestCoopSession
                 if(initial && BuildingFault=="wire" && p.Building!=null)
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
                         State=p.Building.State};
-                if(p.Kind==MessageKind.EntityReplacement)p.Replacement.Version=version;
+                if(p.Kind==MessageKind.WallLink)p.WallLink.Version=version;
+                else if(p.Kind==MessageKind.EntityReplacement)p.Replacement.Version=version;
                 else if(p.Pickable!=null)p.Pickable.Version=version;
                 else if(p.SpellVisual!=null)p.SpellVisual.Version=version;
                 else if(p.GlobalSpell!=null)p.GlobalSpell.Version=version;
@@ -674,7 +676,8 @@ static partial class TestCoopSession
             var assembler=new GarrisonAssembler();
             foreach(var p in packets)
             {
-                if(p.Kind==MessageKind.Delete)Buildings.Remove(p.Id);
+                if(p.Kind==MessageKind.WallLink || p.Kind==MessageKind.WallLinkDelete)ShowWall(p);
+                else if(p.Kind==MessageKind.Delete)Buildings.Remove(p.Id);
                 else if(p.Kind==MessageKind.FarmDelete)FieldRows.Remove(p.Id);
                 else if(p.FarmField!=null)FieldRows[p.FarmField.Building.State.Id]=p.FarmField;
                 else if(p.Garrison!=null)

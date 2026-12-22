@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -46,6 +46,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownMarket.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownMaintenance.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownUpgrade.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownFarm.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownWalls.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownSpells.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
@@ -69,6 +70,7 @@ $opts+=Join-Path $PSScriptRoot TestMarket.cs
 $opts+=Join-Path $PSScriptRoot TestMaintenance.cs
 $opts+=Join-Path $PSScriptRoot TestUpgrade.cs
 $opts+=Join-Path $PSScriptRoot TestFarm.cs
+$opts+=Join-Path $PSScriptRoot TestWalls.cs
 $opts+=Join-Path $PSScriptRoot TestSpells.cs
 $opts+=Join-Path $PSScriptRoot TestPickup.cs
 $opts+=Join-Path $PSScriptRoot TestSelection.cs

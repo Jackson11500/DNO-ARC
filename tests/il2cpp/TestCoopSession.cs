@@ -919,6 +919,8 @@ static partial class TestCoopSession
                 "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("farm",StringComparison.Ordinal))
             {FarmPlay(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("walls",StringComparison.Ordinal))
+            {LinkPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("upgrade",StringComparison.Ordinal))
             {UpgradePlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("maintenance",StringComparison.Ordinal))
@@ -1559,6 +1561,12 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="walls")
+        {
+            Run(3,"walls");
+            foreach(string name in new[]{"endpoints","duplicate","edge","catalog","snapshot","unknown","dangling",
+                "redirect","reuse","host-view","guest-view","orphan"})Run(2,"walls-"+name);
+        }
         if(focus==null || focus=="farm")
         {
             foreach(string name in new[]{"start","generation","host","ready","wire","catalog","missing"})

@@ -74,7 +74,7 @@ static partial class TestCoopSession
 
     static bool Dispatch(Driver d,Action tick,NativeInput input)
     {
-        d.NextInput=input;
+        d.EnterInput(input);
         tick();
         return d.Accepted;
     }

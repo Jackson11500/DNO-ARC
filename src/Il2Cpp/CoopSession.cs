@@ -122,6 +122,11 @@ namespace DnoCoop.Il2Cpp
         bool partyReleased;
         int inputBudget;
         ulong inputSerial;
+        // An ECS confirmation may also be seen by the boundary pump. Both
+        // paths use one monotonic serial. Retain full local generations as
+        // a second guard against a mislabeled duplicate in the recent burst.
+        readonly HashSet<ulong> seenEvents=new HashSet<ulong>();
+        readonly Queue<ulong> recentEvents=new Queue<ulong>();
         NativeCommandReader inputReader;
         internal bool OwnsHostLaunch(NativeWorldBinding world,LobbySelection requested,int version,int cells)
         {
@@ -495,11 +500,39 @@ namespace DnoCoop.Il2Cpp
 
         bool CanControl() { return Running && driver.OwnsWorld && game.ControlsAllowed; }
 
+        // The original command entity may disappear before the next ECS
+        // boundary. Resolve it now and retain only the translated values.
+        internal bool QueueConfirmed(NativeCommand input)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || busy || !Running ||
+                !input.ReadSelected || driver.CurrentBoundary!=RootBoundary.None)return false;
+            busy=true;
+            try { return ReadInput(input,true); }
+            catch(Exception error) { trace.Failure(error); throw; }
+            finally { busy=false; }
+        }
+
+        void CheckInputSource(bool deferred)
+        {
+            if(!deferred){CheckOwnership();return;}
+            var binding=driver.WorldBinding;
+            if(!Running || driver.CurrentBoundary!=RootBoundary.None || !game.InputIntercepted ||
+                driver.Game!=game || !driver.OwnsWorld || binding==null || binding!=game.WorldBinding ||
+                binding.Generation!=frame.Value.World || !native.MatchesWorld || driver.SimulatedSteps!=simulated ||
+                (!host && (!replica.FrozenAndBound || driver.SimulatedSteps!=0)))
+                throw new InvalidOperationException("Confirmation world changed");
+        }
+
         bool CaptureInput(NativeCommand input)
         {
             if(Thread.CurrentThread.ManagedThreadId!=owner || !busy || inputBudget<=0 || !Running)return false;
             --inputBudget;
-            CheckOwnership();
+            return ReadInput(input,false);
+        }
+
+        bool ReadInput(NativeCommand input,bool deferred)
+        {
+            CheckInputSource(deferred);
             bool accepted=false;
             string key=null,reason="inactive";
             int op=0;
@@ -509,17 +542,27 @@ namespace DnoCoop.Il2Cpp
                 if(input.Serial<=inputSerial){reason="replay";return false;}
                 inputSerial=input.Serial;
                 if(input.ViewUpdate){reason="preview";return false;}
-                if(!CanControl())return false;
+                if(input.Token==0){reason="stale-command";return false;}
+                if(!seenEvents.Add(input.Token)){reason="duplicate-entity";return false;}
+                recentEvents.Enqueue(input.Token);
+                if(recentEvents.Count>256)seenEvents.Remove(recentEvents.Dequeue());
+                if(deferred && controls.Count>=64){reason="queue-full";return false;}
+                if(orders.Frozen || clock.Frozen || !CanControl())return false;
                 if(inputReader==null)inputReader=new NativeCommandReader(driver.WorldBinding);
                 accepted=inputReader.Read(input,town.ResolveInput,decoded=>{
-                    CheckOwnership();
+                    CheckInputSource(deferred);
                     if(!CanControl())return false;
                     key=decoded.Key();
                     if(key==null)return false;
-                    if(key=="TimeControlCommand")return clock.Request(decoded.Time(clock.State));
+                    if(key=="TimeControlCommand")
+                    {
+                        var action=decoded.Time(clock.State);
+                        return deferred?DeferControl(decoded,key,null,action):clock.Request(action);
+                    }
                     var command=town.Translate(key,decoded);
                     if(command==null)return false;
                     op=(int)command.Operation;
+                    if(deferred)return DeferControl(decoded,key,command,default(SessionTimeAction));
                     return command.Operation==Operation.Disband?orders.SubmitDisband(command.Targets):orders.Submit(command);
                 },out reason);
                 if(!accepted && reason==null)reason="refused";
@@ -533,11 +576,42 @@ namespace DnoCoop.Il2Cpp
             }
             finally
             {
-                if(trace.Sample(5))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
-                    current=town.Revision,op,accepted,sequence=op!=0 && accepted?orders.SubmittedSequence:0UL });
-                CheckOwnership();
+                if(deferred && trace.Sample(19))trace.Event("ui-confirm",new { key,input.Serial,input.TownRevision,
+                    current=town.Revision,op,queued=accepted,reason,depth=controls.Count });
+                if((!deferred || !accepted) && trace.Sample(5))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
+                    current=town.Revision,op,accepted,deferred,sequence=op!=0 && accepted?orders.SubmittedSequence:0UL });
+                CheckInputSource(deferred);
             }
         }
+        bool DeferControl(NativeInput input,string key,CommandEnvelope command,SessionTimeAction action)
+        {
+            var item=new PendingControl{Serial=input.Serial,Revision=input.TownRevision,Key=key,Time=action};
+            if(command!=null)
+            {
+                if(command.Targets==null || command.Targets.Length>100000 ||
+                    command.Targets.Length>200000-waitingTargets || command.Operation==Operation.Sandbox ||
+                    command.Sandbox!=null || command.Sequence!=0 || command.Epoch!=0)return false;
+                int count=command.Targets.Length;
+                bool split=command.Operation==Operation.Disband;
+                if(split && (count==0 || count>Protocol.MaxArmyTargets))return false;
+                item.Reserved=split?(count+Protocol.MaxTargets-1)/Protocol.MaxTargets:1;
+                if(orders.SubmittedSequence>ulong.MaxValue-(ulong)(waitingCommands+item.Reserved))return false;
+                item.Command=command.Freeze();
+                if(!split)
+                {
+                    item.Command.Epoch=selected.Epoch;
+                    item.Command.Sequence=orders.SubmittedSequence+(ulong)waitingCommands+1;
+                    Protocol.ValidateCommand(item.Command);
+                    item.Command.Sequence=0;
+                }
+                waitingCommands+=item.Reserved;
+                waitingTargets+=count;
+            }
+            else new SessionTimeRequest{Sequence=1,Action=action}.Validate();
+            controls.Enqueue(item);
+            return true;
+        }
+
         void Lost(string reason) { throw new IOException("Session connection lost: "+reason); }
         void Left(byte slot,string reason) { Lost(reason); }
 
@@ -700,6 +774,9 @@ namespace DnoCoop.Il2Cpp
         {
             internal SessionTimeAction Time;
             internal CommandEnvelope Command;
+            internal string Key;
+            internal ulong Serial,Revision;
+            internal int Reserved;
         }
         readonly Queue<PendingControl> controls=new Queue<PendingControl>();
         int waitingTargets,waitingCommands;
@@ -753,16 +830,24 @@ namespace DnoCoop.Il2Cpp
                 var command=item.Command;
                 if(command!=null)
                 {
-                    --waitingCommands;
+                    waitingCommands-=item.Reserved==0?1:item.Reserved;
                     waitingTargets-=command.Targets.Length;
                 }
                 bool accepted=false;
                 try
                 {
-                    accepted=command==null ? clock.Request(item.Time) : orders.Submit(command);
+                    accepted=command==null ? clock.Request(item.Time) :
+                        item.Serial!=0 && command.Operation==Operation.Disband ?
+                            orders.SubmitDisband(command.Targets) : orders.Submit(command);
                 }
                 catch(InvalidDataException) { if(clock.Frozen || orders.Frozen)throw; }
-                if(command==null)
+                if(item.Serial!=0)
+                {
+                    if(trace.Sample(5))trace.Event("ui-command",new { key=item.Key,item.Serial,TownRevision=item.Revision,
+                        current=town.Revision,op=command==null?0:(int)command.Operation,accepted,deferred=true,
+                        reason=accepted?null:"refused",sequence=command!=null && accepted?orders.SubmittedSequence:0UL });
+                }
+                else if(command==null)
                 {
                     if(trace.Sample(1))trace.Event("time-request",new { action=(int)item.Time,accepted });
                 }
@@ -784,6 +869,8 @@ namespace DnoCoop.Il2Cpp
             frozenUnits=null;
             frozenFog=null;
             controls.Clear();
+            seenEvents.Clear();
+            recentEvents.Clear();
             waitingCommands=waitingTargets=0;
             trace.Stage="shutdown";
             try { Shutdown(); }

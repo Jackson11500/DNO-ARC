@@ -48,7 +48,11 @@
 
 ## 原版选择和指令确认
 
-同步确认回调可以用 `NativeCommand.AtDispatch` 将当前命令实体交给会话。`NativeSelection` 在本次回调所属的 EntityManager 中查询 Selected，使用 Unity 的 Temp 数组读取完整实体编号。逐个检查存在性、代次和重复项，再映射到本局稳定编号。空选择和过大选择都不会分配实体数组。查询中长度或管理器版本变化时立即停止，先释放数组再释放查询。
+两端都可用 `NativeLaunch.ConsumeConfirmed` 交接原版按钮或快捷键已经确认的操作。游戏适配器要先截住本地执行，再在主线程、帧写入窗口外、命令实体有效期间同步调用。传入原版 World、递增事件序号、面板版本、命令实体、建造和编队预览。Queued 表示已经排队，Suppressed 表示拒绝。两种返回都要阻止原版处理器再次执行。命令实体的正常回收仍由拦截方负责。预览和本地选择操作不走模拟入口。
+
+`NativeCommand.AtDispatch` 从现场读取命令实体。`NativeSelection` 在本次回调所属的 EntityManager 中查询 Selected，使用 Unity 的 Temp 数组读取完整实体编号。逐个检查存在性、代次和重复项，再映射到本局稳定编号。空选择和过大选择都不会分配实体数组。查询中长度或管理器版本变化时立即停止，先释放数组再释放查询。
+
+确认后只保留已解析的值，帧间队列最多 64 个意图。下一模拟边界和现有时间、指令请求一起按顺序交给房主，解散仍按整次点击预留批次。两条路径复用事件序号，保留最近 256 个命令实体的完整本地代次以防止改序号重投。队列溢出同样消耗事件序号。查看 ui-confirm 的 queued、depth 和 reason，再按 Serial 对照 ui-command 的实际提交结果和网络序号。日志限频，排队或提交均不能代替房主的执行回执。
 
 这个入口只用于确认当下。延迟事件必须带确认时已复制的本机编号，不能临时重查当前选择。原版拦截点仍需接入，需实测 Selected 标签在命令产生前后的时序。离线验证覆盖三端不同实体编号、传输中换选、查询漂移和清理。
 
@@ -168,7 +172,7 @@ TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载�
 
 ## 仍缺的原生适配
 
-- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，安装逐系统更新拦截器、接入原版输入消费和加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
+- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，安装逐系统更新拦截器、接入原版确认拦截和命令回收及加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
 - NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。ReadUnitEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
 - NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算和其他显示适配仍需接入。
 

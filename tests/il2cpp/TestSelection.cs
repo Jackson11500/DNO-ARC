@@ -18,7 +18,7 @@ namespace DnoCoop.Il2Cpp
             internal P Open(P manager,string component)
             {
                 if(manager!=(P)2 || component!="Components.RawComponents.Selected" || Active.Selected==null ||
-                    Active.InQuery || Active.InArray || Active.CurrentBoundary!=RootBoundary.Simulation)
+                    Active.InQuery || Active.InArray || !Active.Dispatching)
                     throw new Exception("selection query outside original dispatch");
                 Active.InQuery=true;
                 ++Active.Queries;
@@ -115,5 +115,46 @@ static partial class TestCoopSession
         guest.Selected=new[]{guest.UnitGeneration(420)};
         Wait(()=>d.All(v=>v.Primary==1 && v.Secondary==2),poll);
         Check(h.LastUnit.Targets.Single()==42 && guest.Queries==7,"selection cannot drift while request is in transit");
+
+        foreach(var p in new[]{guest,h})
+        {
+            int slot=p.Host?0:1;
+            p.CurrentBoundary=RootBoundary.None;
+            if(!p.Host)p.World.AtBoundary=false;
+            int writes=h.PreferenceWrites,results=p.Results.Count;
+            var first=p.Input(state,0,p.Host?10:11);
+            p.Selected=new[]{p.Friendly};
+            Check(p.Confirm(first,s[slot]) && h.PreferenceWrites==writes && p.Results.Count==results,
+                "original confirmation immediately freezes intent without a local write");
+            p.Selected=new[]{p.UnitGeneration(420)};
+            Check(!p.Confirm(first,s[slot]),"original serial cannot enter twice");
+            p.DuplicateToken=(1UL<<50)+first.Serial;
+            p.NextInput=p.Input(state,420,p.Host?11:10);
+            if(!p.Host)p.World.AtBoundary=true;
+            p.CurrentBoundary=RootBoundary.Simulation;
+            poll();
+            p.DuplicateToken=0;
+            Check(!p.Accepted,"same entity from the boundary pump cannot use a new serial");
+            Wait(()=>p.Results.Count==results+1 && d.All(v=>v.Primary==(p.Host?1:2)),poll);
+            Check(d.All(v=>v.Secondary==2) && h.PreferenceWrites==writes+1 &&
+                h.LastUnit.Targets.Single()==42,"host and guest confirmations preserve the clicked unit");
+        }
+
+        guest.CurrentBoundary=RootBoundary.None;
+        guest.World.AtBoundary=false;
+        var overflow=guest.Input(state,0,11);
+        for(int i=0;i<64;++i)
+            if(!s[1].RequestTime(SessionTimeAction.Pause))throw new Exception("early control overflow");
+        guest.Selected=new[]{guest.Friendly};
+        int before=guest.Queries;
+        Check(!guest.Confirm(overflow,s[1]) && before==guest.Queries,"bounded queue refuses before selection allocation");
+        guest.World.AtBoundary=true;
+        guest.CurrentBoundary=RootBoundary.Simulation;
+        guest.NextInput=overflow;
+        poll();
+        Check(!guest.Accepted && h.Primary==1,"refused serial cannot leak to the next pump");
+        Click(guest,guest.Input(state,42,11),poll);
+        Wait(()=>d.All(v=>v.Primary==2),poll);
+        Check(h.Secondary==2 && guest.LocalSteps==0,"next independent event remains usable while paused");
     }
 }

@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[19];
+        readonly int[] samples=new int[20];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";

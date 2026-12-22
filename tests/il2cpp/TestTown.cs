@@ -104,7 +104,50 @@ static partial class TestCoopSession
         public NativeCommand LastEvent;
         public string CommandFault;
         NativeInput? current;
-        public ulong CommandToken {get{return (1UL<<50)+current.Value.Serial;}}
+        internal bool Confirming;
+        internal bool Dispatching {get{return Confirming ? CurrentBoundary==RootBoundary.None :
+            CurrentBoundary==RootBoundary.Simulation;}}
+
+        internal bool Confirm(NativeInput value,CoopSession session=null)
+        {
+            if(current.HasValue || InQuery || InArray || CurrentBoundary!=RootBoundary.None)
+                throw new Exception("unexpected confirmation boundary");
+            Native.Active=this;
+            current=value;
+            Confirming=true;
+            int applied=Applied,results=Results.Count,writes=TownWrites;
+            try
+            {
+                if(Launch==null)
+                    return session.QueueConfirmed(NativeCommand.AtDispatch(value.Serial,value.World,value.TownRevision,
+                        (P)703,value.Preview,value.Formation,value.ViewUpdate));
+                Selected=value.Selection.Select(LocalToken).ToArray();
+                if(Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(P)703,null,null,true)!=
+                    NativeLaunch.Confirmation.Suppressed ||
+                    Launch.ConsumeConfirmed((P)90,value.Serial,value.TownRevision,(P)703,null,null,false)!=
+                    NativeLaunch.Confirmation.Suppressed)throw new Exception("foreign or preview command");
+                return Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(P)703,value.Preview,
+                    value.Formation,value.ViewUpdate)==NativeLaunch.Confirmation.Queued;
+            }
+            finally
+            {
+                Confirming=false;
+                current=null;
+                Selected=null;
+                UiX=UiZ=-999;
+                UiArgument=-999;
+                if(InQuery || InArray || applied!=Applied || results!=Results.Count || writes!=TownWrites)
+                    throw new Exception("command retained native state or executed at confirmation");
+            }
+        }
+
+        internal void EnterInput(NativeInput value)
+        {
+            if(Launch!=null)Accepted=Confirm(value);
+            else NextInput=value;
+        }
+        internal ulong DuplicateToken;
+        public ulong CommandToken {get{return DuplicateToken!=0?DuplicateToken:(1UL<<50)+current.Value.Serial;}}
         public ulong ResourceToken(ulong id)
         {
             return id==310?(Host?1UL<<33:1UL<<44)+id:0;
@@ -123,7 +166,7 @@ static partial class TestCoopSession
         }
         public P CommandComponent(P receiver,int k)
         {
-            if(!current.HasValue || CurrentBoundary!=RootBoundary.Simulation || !Bound || (!Host && LocalSteps!=0))
+            if(!current.HasValue || !Dispatching || !Bound || (!Host && LocalSteps!=0))
                 throw new Exception("command outside dispatch");
             var v=current.Value;
             bool present=k==92?CommandFault!="missing-tag":k==91?CommandFault=="prefab":
@@ -780,7 +823,7 @@ static partial class TestCoopSession
     static CommandResult Click(Driver player,NativeInput input,Action poll,ResultCode code=ResultCode.Committed)
     {
         int index=player.Results.Count;
-        player.NextInput=input;
+        player.EnterInput(input);
         poll();
         Check(player.Accepted,"native event entered shared command stream "+input.Key());
         Wait(()=>player.Results.Count>index,poll);
@@ -791,7 +834,7 @@ static partial class TestCoopSession
     static void NoClick(Driver player,NativeInput input,Action poll,string label)
     {
         int index=player.Results.Count;
-        player.NextInput=input;
+        player.EnterInput(input);
         poll();
         Check(!player.Accepted && player.Results.Count==index,label);
     }
@@ -1055,8 +1098,17 @@ static partial class TestCoopSession
         h.DisbandFault=null;
         Check(h.TownWrites==writes && h.People==people && h.Recruit,"protected disband targets never reach execution");
         var dismiss=d[2].Input("UnitCommands.UnitDisbandCommand",420);
-        dismiss.Selection=new ulong[]{42,420};
-        var receipt=Click(d[2],dismiss,poll,ResultCode.Partial);
+        int prior=d[2].Results.Count;
+        d[2].CurrentBoundary=RootBoundary.None;
+        d[2].World.AtBoundary=false;
+        d[2].Selected=new[]{d[2].Friendly,d[2].UnitGeneration(420)};
+        Check(d[2].Confirm(dismiss,s[2]) && h.People==people && h.TownWrites==writes,
+            "guest confirms mixed disband without changing population");
+        d[2].World.AtBoundary=true;
+        d[2].CurrentBoundary=RootBoundary.Simulation;
+        Wait(()=>d[2].Results.Count==prior+1,poll);
+        var receipt=d[2].Results[prior];
+        Check(receipt.Code==ResultCode.Partial,"mixed selection is revalidated when drained");
         NoClick(d[2],dismiss,poll,"replayed disband cannot return population twice");
         Wait(()=>d.All(v=>!v.Recruit && v.Dismissals==1 && v.Stock[4]==money+1),poll);
         Check(receipt.Applied==1 && h.People==people+1 && h.TownWrites==writes+1 &&

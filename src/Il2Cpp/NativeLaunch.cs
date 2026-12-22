@@ -102,6 +102,35 @@ namespace DnoCoop.Il2Cpp
                 return false;
             }
         }
+        // Called synchronously by the original confirmation interceptor,
+        // after it has claimed this simulation event. Neither outcome may
+        // fall through to the original local command processors.
+        internal enum Confirmation { Suppressed, Queued }
+
+        internal Confirmation ConsumeConfirmed(IntPtr world,ulong serial,ulong displayed,IntPtr command,
+            BuildRequest preview,FormationPlan formation,bool viewUpdate)
+        {
+            if(!Owner || busy || !installed || stopping || stopped || detached || failed ||
+                session==null || !session.Running || CurrentBoundary!=RootBoundary.None ||
+                world==IntPtr.Zero || command==IntPtr.Zero || serial==0 || viewUpdate)
+                return Confirmation.Suppressed;
+            busy=true;
+            try
+            {
+                if(world!=binding.Root.Value || !Armed(host,selected) || !OwnsWorld ||
+                    (!host && !guest.Replica.FrozenAndBound))return Confirmation.Suppressed;
+                var input=NativeCommand.AtDispatch(serial,binding.Generation,displayed,command,preview,formation,false);
+                return session.QueueConfirmed(input)?Confirmation.Queued:Confirmation.Suppressed;
+            }
+            catch(Exception error)
+            {
+                failed=stopping=true;
+                Report("input-confirm-failed",error);
+                return Confirmation.Suppressed;
+            }
+            finally {busy=false;}
+        }
+
         internal CoopSession Session {get{return session;}}
         internal bool Faulted {get{return failed || (host ? authority!=null && authority.Faulted : guest.Faulted);}}
         internal bool NeedsRecoveryBoundary {get{return !host && guest.NeedsRecoveryBoundary;}}

@@ -393,7 +393,17 @@ if($ProcessPair) {
             throw "Wrong $role attack preferences"
         }
         $ui=@($rows|Where-Object action -eq 'ui-command')
+        $confirmed=@($rows|Where-Object action -eq 'ui-confirm')
         $accepted=@($ui|Where-Object {$_.data.accepted})
+        if($confirmed.Count -ne $ui.Count -or @($ui|Where-Object {!$_.data.deferred}).Count -or
+            ($confirmed.data.Serial -join ',') -ne ($ui.data.Serial -join ',') -or
+            @($confirmed|Where-Object {$_.data.queued -and $_.data.depth -ne 1}).Count -or
+            @($confirmed|Where-Object {$_.data.queued}).Count -ne $accepted.Count){
+            throw "Invalid $role synchronous command handoff"
+        }
+        for($i=0;$i -lt $confirmed.Count;$i++){
+            if($confirmed[$i].line -ge $ui[$i].line){throw "Late $role confirmation"}
+        }
         if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
             $accepted.Count -ne $(if($role -eq 'guest'){10}else{2}) -or
             @($ui|Where-Object {$_.data.reason -eq 'stale-target'}).Count -ne $(if($role -eq 'guest'){1}else{0}) -or

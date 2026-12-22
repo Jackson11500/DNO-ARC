@@ -15,6 +15,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P StaticField(string type,string member)
         {
+            if(type=="Unity.Collections.Allocator" && member=="Temp")return (P)2;
             if(type=="Unity.Collections.Allocator" && member=="TempJob")return (P)2804;
             if(type=="Utility.Constants" && member=="GameWorldSceneIndex")return (P)2;
             if(type=="Utility.Constants" && member=="GameUISceneIndex")return (P)3;
@@ -78,6 +79,7 @@ namespace DnoCoop.Il2Cpp
                 case "Systems.GameStateSystems.UIInputHandler":return (P)9720;
                 case "Systems.SceneLoadingSystem":return (P)9580;
                 case "Systems.GameWorldUnloaderSystem":return (P)9770;
+                case "Systems.SaveLoadSystem":return (P)SessionCapture.SystemId;
                 case "Systems.GameWorldLoaderSystem":return (P)9560;
                 case "Unity.Entities.EntityManager":return (P)720;
                 case "Unity.Entities.Entity":return (P)721;

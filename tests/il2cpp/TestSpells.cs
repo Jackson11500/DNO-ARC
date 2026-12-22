@@ -76,7 +76,7 @@ static partial class TestCoopSession
         Check(!log.Contains("town-ready") && (issue=="version" || issue=="query" || log.Contains("opening-spells")) &&
             (!query || log.Contains("opening-spell-failed") && log.Contains("\"phase\":\""+phase+"\"")) &&
             (issue!="payload" || d[1].Loads==0) && (issue!="first" || d[1].Effects.Count==0) &&
-            NativeCapture.Open==0 && d[1].LocalSteps==0 && d.All(p=>p.SpellWrites==0 && p.TownWrites==0),
+            SessionCapture.Open==0 && d[1].LocalSteps==0 && d.All(p=>p.SpellWrites==0 && p.TownWrites==0),
             "no publication or replay of unknown opening spells "+issue);
     }
 
@@ -92,7 +92,7 @@ static partial class TestCoopSession
             var expected=new[]{"Components.Meteorite","Components.RawComponents.MeteoriteRainTarget",
                 "Components.RawComponents.DeathRay","Components.RawComponents.SpellEffect",
                 "Components.RawComponents.SummonSpell","Components.RawComponents.SummonSpellPoint"};
-            if(name!=expected[i] || (Host && round==0)!=(NativeCapture.Open==1))
+            if(name!=expected[i] || (Host && round==0)!=(SessionCapture.Open==1))
                 throw new Exception("spell query lifetime or component");
             if(OpeningSpellFault=="query" && i==3)throw new InvalidOperationException("query failure");
             if(OpeningSpellFault=="version" && i==5)++Version;

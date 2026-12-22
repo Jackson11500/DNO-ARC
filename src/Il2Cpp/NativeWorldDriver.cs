@@ -156,10 +156,16 @@ namespace DnoCoop.Il2Cpp
             else SealOpening(facts,revision);
         }
 
-        internal void SealOpening(NativeSaveFacts facts,int revision)
+        internal void SealOpening(NativeSaveFacts facts,int revision,NativeCapture source=null)
         {
             CheckWorld();
+            if(host!=(source!=null))throw new InvalidOperationException("Unexpected opening source");
             int count=Opening.Seal(facts,revision);
+            if(host)
+            {
+                Opening.CheckCaptured(revision,source);
+                trace.Event("host-map-verified",new {count,mapped=source.Count,revision,tick=hooks.CompletedTick});
+            }
             trace.Event("opening-entities-bound",new {count,revision});
             Index=new NativeOpening.Index(Opening,facts);
             trace.Event("opening-index-bound",new {count,revision});

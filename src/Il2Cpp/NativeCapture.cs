@@ -361,7 +361,9 @@ namespace DnoCoop.Il2Cpp
 
         void SelectActors(HashSet<int> ids,string field,int limit)
         {
-            using(var data=new N.Ref(N.Field(SaveContainer,field)))
+            P array=N.Field(SaveContainer,field);
+            Require(array!=P.Zero,"missing loader array "+field);
+            using(var data=new N.Ref(array))
             {
                 int size=Size(data.Value,limit);
                 for(int i=0;i<size;++i)
@@ -437,6 +439,10 @@ namespace DnoCoop.Il2Cpp
             Require(N.Int(N.Field(save, "saveVersion")) == version &&
                 N.Int(N.Field(save, "missionIndex")) == selection.Map &&
                 N.Int(N.Field(save, "difficultyIndex")) == selection.Difficulty, "captured version, map or difficulty mismatch");
+            // Match the receiving loader before walking actor lists or
+            // encoding the map. A present zero-length array remains valid.
+            foreach(string name in NativeSaveFacts.RequiredArrays)
+                if(N.Field(save,name)==P.Zero)throw new InvalidDataException("Frozen host capture: missing loader array "+name);
             int seed = N.Int(N.Field(save, "mapSeed"));
             if (seed == 0 && selection.Options.Seed > 0)
             {
@@ -455,6 +461,7 @@ namespace DnoCoop.Il2Cpp
             selection.Options.ValidateObserved(seed, active, growth);
 
             P corpses = N.Field(save, "corpsesSaveData");
+            Require(corpses!=P.Zero,"missing loader array corpsesSaveData");
             int count = Size(corpses, MaxReferences);
             var ids = new HashSet<ulong>();
             for (int i = 0; i < count; ++i)

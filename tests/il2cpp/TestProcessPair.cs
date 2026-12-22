@@ -194,7 +194,7 @@ static partial class TestCoopSession
                 d.ActorRegistrations==1 && d.UnitLookups>0 && d.BuildingLookups>0 &&
                 d.OpeningActors.UnitToken(42)==(host?9UL:(1UL<<42)+9) && d.OpeningActors.BuildingToken(57,330)==(host?1057UL:2057UL) &&
                 d.Menu==IntPtr.Zero && d.Validated==0 && File.Exists(payload) && File.Exists(payload+".replica.json") &&
-                (host || File.Exists(payload+".received")) && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
+                (host || File.Exists(payload+".received")) && d.Jobs==(host?2:1) && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
                 d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received==null && d.World.Starts==1),
@@ -320,7 +320,7 @@ static partial class TestCoopSession
             {
                 Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null &&
                     d.ReadHook(NativeHookPoint.Confirm).Empty && d.DrainBlocked && d.CheckAfterHooks() &&
-                    d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !Directory.Exists(transfer),
+                    d.IndexReads>0 && Native.Pins==0 && SessionCapture.Open==0 && !Directory.Exists(transfer),
                     "released private transfer and all world handles");
             }
             catch(Exception cleanup)

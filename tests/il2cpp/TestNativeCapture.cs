@@ -203,6 +203,7 @@ namespace DnoCoop.Il2Cpp
         {
             ++Calls;
             if (obj == P.Zero) throw new InvalidDataException("Missing receiver");
+            if(obj==Collected && Fault=="null "+name)return P.Zero;
             switch (name)
             {
                 case "_saveStarted": return Flag(Fault == "saving");
@@ -242,7 +243,9 @@ namespace DnoCoop.Il2Cpp
                     if (obj == (P)114) return (P)(Fault=="miss actor"?103:Fault=="duplicate actor"?101:102);
                     if (obj == (P)91) return (P)(Fault == "invalid corpse" ? 0 : 801);
                     return (P)(Fault == "zero ref" ? 0 : Fault == "duplicate ref" ? 101 : index + 100);
-                default: throw new Exception(name);
+                default:
+                    if(obj==Collected && NativeSaveFacts.RequiredArrays.Contains(name))return (P)119;
+                    throw new Exception(name);
             }
         }
         internal static P Call(P obj, string method, params P[] args)
@@ -396,7 +399,8 @@ namespace DnoCoop.Il2Cpp
                     throw new Exception("stale or unrelated mapping");
                 selected++;
             }))Check(selected==2 && Native.Pins==1,"stable entity copies published only after temporary mapping release");
-            foreach(var mode in new[]{"miss actor","duplicate actor","read failure","missing field","missing crew",
+            foreach(var mode in new[]{"null units","null navigations","null corpsesSaveData","miss actor","duplicate actor",
+                "read failure","missing field","missing crew",
                 "duplicate ref","duplicate key","late generation","gone on release","cursor disposal","map disposal",
                 "first world replaced on release","lost boundary after save","lost boundary after build"})
             {

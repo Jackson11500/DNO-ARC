@@ -32,6 +32,7 @@ namespace DnoCoop.Il2Cpp
             {
                 if(p==IntPtr.Zero)throw new Exception("null pin");
                 Value=p;
+                if(p==(IntPtr)SessionCapture.Collected)++SessionCapture.Open;
                 if(p==(IntPtr)850)indexOwner=Active;
                 ++Pins;
                 // Synthetic read-only ComponentType boxes are the only
@@ -42,6 +43,7 @@ namespace DnoCoop.Il2Cpp
             public void Dispose()
             {
                 if(Value==IntPtr.Zero)throw new Exception("double release");
+                if(Value==(IntPtr)SessionCapture.Collected)--SessionCapture.Open;
                 if(indexOwner!=null)indexOwner.IndexItems=null;
                 // A rejected queue item exits before the second length
                 // check. The borrowed buffer still closes with its box.
@@ -98,6 +100,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="ScriptableObjectDefinitions.MissionConfiguration")return (IntPtr)161;
             if(type=="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverride")return (IntPtr)162;
             if(type=="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverrideSaveData")return (IntPtr)163;
+            if(type=="Systems.SaveLoadSystem")return (IntPtr)SessionCapture.SystemId;
+            if(type=="Components.RawComponents.EntityMappingRef")return (IntPtr)SessionCapture.Mapping;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
             if(type=="Unity.Entities.WorldUnmanagedImpl")return (IntPtr)2900;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
@@ -170,6 +174,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
         {
+            if(type==(IntPtr)SessionCapture.SystemId && name=="BuildMapping")++Active.CaptureChecks;
+            if(type==(IntPtr)SessionCapture.Map && name=="get_Item")return (IntPtr)SessionCapture.Mapping;
             if(type==(IntPtr)956)
             {
                 int i=Array.IndexOf(new[]{"LoadPickableResources","LoadNavigations","PrepareSystems","WorldLoadingFinished","RunGame"},name);
@@ -240,6 +246,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ExactObject(IntPtr value,IntPtr type)
         {
+            if(type==(IntPtr)3 && (value==(IntPtr)SessionCapture.Built || value==(IntPtr)SessionCapture.Collected))return value;
             if(type==(IntPtr)2800 && value==(IntPtr)2806 ||
                 type==(IntPtr)63 && (value==(IntPtr)2807 || value==(IntPtr)2811 || value==(IntPtr)2812) ||
                 type==(IntPtr)680 && (value==(IntPtr)2809 || value==(IntPtr)2810))return value;
@@ -304,6 +311,14 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)SessionCapture.SystemId)
+            {
+                if(!Active.Host || !Active.Frozen || Active.Jobs!=2)throw new Exception("unfenced save system");
+                if(Active.Save==null)Active.Save=new SessionCapture(Active);
+                return args[0];
+            }
+            if(value==(IntPtr)SessionCapture.SystemId || value==(IntPtr)SessionCapture.Array || value==(IntPtr)961)
+                return Active.Save.Call((int)value,name,args);
             if(value==(IntPtr)992 && name=="get_ChangeEcb")return (IntPtr)995;
             if(value==(IntPtr)992 && name=="get_DestroyEcb")return (IntPtr)996;
             if(value==Active.Pointer && name=="get_TimeSingleton")return (IntPtr)997;
@@ -424,6 +439,9 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)653 && name=="get_ToAllocator")return (IntPtr)2;
+            if(value==(IntPtr)SessionCapture.Map || value==(IntPtr)SessionCapture.Iterator || value==(IntPtr)SessionCapture.Pair)
+                return Active.Save.Value((int)value,name,args);
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.Host && Active.ReadingBuilding!=0)
             {
                 if(Active.CurrentBoundary!=RootBoundary.Simulation || Active.JobOpen)
@@ -756,6 +774,10 @@ namespace DnoCoop.Il2Cpp
                 if(Active.CatalogFault=="drift")++Active.Version;
                 return Number(Active.CatalogFault=="identity"?99:Active.CatalogKey);
             }
+            if(Active.Host && v==956 && name=="_currentSettings")return (IntPtr)961;
+            if(Active.Host && v==956 && name=="_defaultSettings")return (IntPtr)SessionCapture.Defaults;
+            if(Active.Host && (v>=SessionCapture.SystemId && v<=SessionCapture.Row || v==961 ||
+                v==161 && name!="missionId"))return Active.Save.Field(v,name);
             if(v==956 && name=="_currentSettings")return (IntPtr)(Active.LoaderFault=="settings-replaced"?165:160);
             if(v==160 && name=="missionConfiguration")return (IntPtr)161;
             if(v==161 && name=="missionId")return (IntPtr)(Active.LoaderFault=="loaded-map"?-120:-119);
@@ -1281,26 +1303,6 @@ namespace DnoCoop.Il2Cpp
         }
         internal static bool ReleaseAfterUnload(IntPtr menu){return menu==(IntPtr)200;}
     }
-    internal sealed class NativeCapture : IDisposable
-    {
-        internal static void VerifyContract(){++Native.Active.CaptureChecks;}
-        internal static int Open;
-        internal static NativeCapture Capture(Room room,LobbySelection selection,IntPtr world,ulong sequence,ulong nativeSequence,
-            int version,IntPtr submitted,Func<bool> frozen,Func<bool> verified,Action<int,IntPtr> actor)
-        {
-            if(!room.IsHost || !room.Started || !selection.Same(room.Selection) || world!=(IntPtr)10 ||
-                sequence==0 || sequence!=Native.Active.Generation || nativeSequence!=Native.Active.RawSequence ||
-                version!=14 || submitted!=(IntPtr)961 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
-            actor(42,(IntPtr)701);
-            if(Native.Active.OpeningCrew)actor(31,(IntPtr)940);
-            if(Native.Active.OpeningBuilding)actor(57,(IntPtr)702);
-            if(Native.Active.OpeningWalls)actor(58,(IntPtr)893);
-            if(Native.Active.OpeningFarm)for(int i=0;i<5;i++)actor(801+i,(IntPtr)(710+i));
-            ++Open;
-            return new NativeCapture();
-        }
-        public void Dispose(){--Open;}
-    }
     internal static class NativeSaveCodec
     {
         internal static void Contract(){++Native.Active.CodecChecks;}
@@ -1308,14 +1310,8 @@ namespace DnoCoop.Il2Cpp
         internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts,
             Action<int,WorldTransfer.Order[]> orders)
         {
-            if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
-            var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
-            ((object[])root[19])[1]=Native.Active.ClockFault=="map"?1f:Native.Active.SkillTime;
-            ((object[])root[19])[2]=300f;
-            if(Native.Active.WrongTerrain)root[6]=new object[]{0};
-            if(Native.Active.OpeningCrew)TestSessionMap.AddCrew(root,Native.Active.CrewFault=="orphan");
-            if(Native.Active.OpeningWalls)TestSessionMap.AddWall(root,Native.Active.WallFault!="initial-single");
-            if(Native.Active.OpeningOrders)root[50]=new object[]{TestSessionMap.Orders(57)};
+            if(capture==null || SessionCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
+            var root=Native.Active.Save.Read(capture);
             var bytes=TestSessionMap.Frame(root);
             facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm,Native.Active.OpeningWalls,Native.Active.OpeningCrew);
             WorldTransfer.Check(bytes,facts,(id,values)=>{
@@ -1542,9 +1538,10 @@ static partial class TestCoopSession
 
         internal void EncodedWorld(NativeCapture capture,NativeSaveFacts facts)
         {
-            if(!Host || !Frozen || capture==null || NativeCapture.Open!=1 || facts.References[42].ObjectId!=17)
+            if(!Host || !Frozen || capture==null || SessionCapture.Open!=1 || facts.References[42].ObjectId!=17)
                 throw new Exception("mapping lifetime");
             Captures++;
+            if(SaveFault=="retired")OpeningFault="gone";
             if(DriftInCapture)Version++;
             if(OpeningCrew)Passenger(CrewFault=="wire-owner"?43UL:42UL);
             if(OpeningBuilding)
@@ -1558,7 +1555,7 @@ static partial class TestCoopSession
         }
         public void ValidatePayload(string path,SessionManifest m)
         {
-            if(!File.Exists(path) || m.Map!=-119 || m.Difficulty!=5 || NativeCapture.Open!=0) throw new InvalidDataException();
+            if(!File.Exists(path) || m.Map!=-119 || m.Difficulty!=5 || SessionCapture.Open!=0) throw new InvalidDataException();
             if(Match!=null && (m.ContentHash!=new string('F',64) || m.GameHash==m.AdapterHash ||
                 m.SchemaHash==new string('C',64)))throw new Exception("stale build or pre-edit map manifest");
             // The guest validates the partial offer. The receiver publishes
@@ -2149,7 +2146,7 @@ static partial class TestCoopSession
                 bool late=issue=="late" || issue=="guest-late";
                 Check(log.Contains("\"reason\":\""+reason+"\"") && !log.Contains("synchronized-paused") &&
                     !log.Contains("ready-sent") && !log.Contains("all-ready") &&
-                    drivers[1].LocalSteps==0 && drivers[1].FogFences==0 && NativeCapture.Open==0 &&
+                    drivers[1].LocalSteps==0 && drivers[1].FogFences==0 && SessionCapture.Open==0 &&
                     drivers.All(d=>d.TownWrites==0),"frozen visibility fail closed "+fault);
                 if(reason=="fog-drift")
                     Check(log.Contains("frozen-fog-failed") && log.Contains(late?"\"phase\":\"ready\"":"\"phase\":\"hello\"") &&
@@ -2410,13 +2407,29 @@ static partial class TestCoopSession
                     "no town writes, local repair or simulation after "+fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("host-map-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];
+                h.OpeningBuilding=true;
+                h.SaveFault=fault.Substring("host-map-".Length);
+                Invalid(poll,"reject bad host mapping "+fault);
+                string log=File.ReadAllText(sessions[0].TracePath);
+                string reason=h.SaveFault=="retired"?"capture-encoded-drift":
+                    h.SaveFault=="missing-list"?"capture-missing-farms":
+                    h.SaveFault=="missing"?"capture-directory":"capture-mapping";
+                Check(log.Contains(reason) && !log.Contains("host-map-verified") && !log.Contains("stage-pair") &&
+                    h.Captures==(h.SaveFault=="retired"?1:0) && h.Stopped==1 && SessionCapture.Open==0 &&
+                    drivers.All(d=>d.Validated==0 && d.Loads==0 && d.ActorRegistrations==0 && d.TownWrites==0) &&
+                    drivers[1].LocalSteps==0,"no publication or guest load on bad host mapping "+fault);
+                return;
+            }
             if(fault=="explored" || fault=="unit-pair" || fault=="terrain")
             {
                 drivers[0].WrongExplored=fault=="explored";
                 drivers[0].WrongBaseline=fault=="unit-pair";
                 drivers[0].WrongTerrain=fault=="terrain";
                 Invalid(poll,"host rejects a different frozen baseline before publication "+fault);
-                Check(drivers.All(d=>d.Validated==0 && d.Loads==0) && NativeCapture.Open==0,
+                Check(drivers.All(d=>d.Validated==0 && d.Loads==0) && SessionCapture.Open==0,
                     "no guest load or leaked capture on conflicting baseline");
                 var failure=File.ReadAllText(sessions[0].TracePath);
                 Check(!failure.Contains("host-ready") && (fault=="terrain"?
@@ -2433,7 +2446,7 @@ static partial class TestCoopSession
                 if(fault=="contract")drivers[0].CaptureContractVerified=false;
                 if(fault=="zero")drivers[0].Generation=0;
                 Abort(poll,drivers[0],"host rejects "+fault+" before publication");
-                Check(drivers.All(d=>d.Validated==0) && NativeCapture.Open==0,"no early publication or leaked capture");
+                Check(drivers.All(d=>d.Validated==0) && SessionCapture.Open==0,"no early publication or leaked capture");
                 return;
             }
             if(fault=="input")
@@ -2539,7 +2552,7 @@ static partial class TestCoopSession
             }
             Wait(()=>sessions.All(s=>s.Running),poll);
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
-            Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
+            Check(drivers.All(d=>d.Jobs==(d.Host?2:1)) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
                 drivers.All(d=>d.TimeSetters==1) &&
                 Native.Pins-Native.ComponentPins==4*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters+d.UnitFogSetters) && drivers[0].PagePins<=1 &&
@@ -3316,7 +3329,7 @@ static partial class TestCoopSession
             }
         }
         Check(drivers.All(d=>d.Stopped==1) && drivers.Skip(1).All(d=>!File.Exists(d.Received)) &&
-            NativeCapture.Open==0,"single cleanup and no leaked transfer");
+            SessionCapture.Open==0,"single cleanup and no leaked transfer");
         Check(drivers.Skip(1).All(d=>d.TimeChanges==5),"still-bound guests freeze on exit");
         string tag=null;
         for(int i=0;i<players;i++)
@@ -3962,6 +3975,7 @@ static partial class TestCoopSession
         }
         if(handoff || args.Length==0 || focus=="opening")
         {
+            foreach(string issue in new[]{"missing","duplicate","retired","missing-list"})Run(2,"host-map-"+issue);
             foreach(string fault in new[]{"pair","catalog","host","health","orientation","position","replaced","late","wire","display-change"})
                 Run(2,"building-"+fault);
             LoaderWindows();

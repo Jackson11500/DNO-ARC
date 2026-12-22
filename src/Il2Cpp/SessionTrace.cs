@@ -130,6 +130,7 @@ namespace DnoCoop.Il2Cpp
                     case "Host revision changed after generation": reason="host-revision-drift";break;
                     case "Invalid world or frozen tick": reason="wrong-frame";break;
                     case "Lost world ownership": reason="world-or-step-changed";break;
+                    case "Captured actor changed during encoding": reason="capture-encoded-drift";break;
                     case "Frozen host capture: invalid opening reference":
                     case "Frozen host capture: missing opening entity": reason="capture-directory";break;
                     case "Frozen host capture: invalid or duplicate local entity":
@@ -350,6 +351,10 @@ namespace DnoCoop.Il2Cpp
                     default:
                         reason=error is TimeoutException ? "timeout" : error is InvalidDataException ?
                             "invalid-data" : error is IOException ? "io" : "operation-failed";
+                        if(error is InvalidDataException)
+                            foreach(string name in NativeSaveFacts.RequiredArrays)
+                                if(error.Message=="Frozen host capture: missing loader array "+name)
+                                {reason="capture-missing-"+name;break;}
                         break;
                 }
                 var method=error.TargetSite;

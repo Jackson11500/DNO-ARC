@@ -235,17 +235,30 @@ namespace DnoCoop.Il2Cpp
             CheckMappedActors(revision);
         }
 
-        void CheckMappedActors(int after)
+        // Serialization can run native code after the Temp map is gone.
+        // Verify the exact retained boxes against the host's original map
+        // before copying any of them to the long-lived match index.
+        internal void CheckCaptured(int revision,NativeCapture source)
+        {
+            Require(!closed && sealedMap && version==revision && owner==Thread.CurrentThread.ManagedThreadId && source!=null);
+            CheckMappedActors(revision,source);
+        }
+
+        void CheckMappedActors(int after,NativeCapture source=null)
         {
             check();
             using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
             {
                 P m=manager.Value;
                 Require(N.ValueCall(m,"get_World")==world.Root.Value && N.Int(N.ValueCall(m,"get_Version"))==after);
-                foreach(var pair in entities.Values)
+                foreach(var pair in entities)
                 {
-                    P e=pair.Entity.Value;
-                    Require(N.ReadUInt64(N.Field(e,"m_RawData"))==pair.Token && N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))));
+                    P e=pair.Value.Entity.Value;
+                    ulong raw=N.ReadUInt64(N.Field(e,"m_RawData")),id;
+                    bool live=raw==pair.Value.Token && N.Bool(N.ValueCall(m,"Exists",N.Unbox(e)));
+                    if(source!=null && (!live || !source.TryReference(world.Generation,raw,out id) || id!=pair.Key))
+                        throw new InvalidDataException("Captured actor changed during encoding");
+                    Require(live);
                 }
                 check();
                 Require(N.Int(N.ValueCall(m,"get_Version"))==after && N.ValueCall(m,"get_World")==world.Root.Value);

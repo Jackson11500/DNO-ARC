@@ -15,7 +15,7 @@ $mod = Join-Path $repo 'artifacts\build\mod'
 Copy-Item -LiteralPath (Join-Path $mod 'DnoCoop.Core.dll') -Destination $core -Force
 $common = @('/nologo','/langversion:5','/unsafe','/platform:x64','/optimize+','/codepage:65001',
     ('/r:' + (Join-Path $framework 'netstandard.dll')),('/r:' + $core))
-$sourceFiles = @((Join-Path $src 'NativeCapture.cs'))
+$sourceFiles = @((Join-Path $src 'NativeCapture.cs'),(Join-Path $src 'NativeSaveFacts.cs'))
 $program = Join-Path $out 'TestNativeCapture.exe'
 & $csc @common ('/out:' + $program) @sourceFiles (Join-Path $PSScriptRoot 'TestNativeCapture.cs')
 if ($LASTEXITCODE) { throw 'Frozen capture fixture compilation failed' }

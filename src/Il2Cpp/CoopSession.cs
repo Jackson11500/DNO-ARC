@@ -419,12 +419,12 @@ namespace DnoCoop.Il2Cpp
                 saveVersion,NativeStart.SubmittedSettings(selected),guarded,()=>game.CaptureContractVerified,native.Opening.Add))
             {
                 if(!guarded()) throw new InvalidOperationException("Lost world during capture");
-                trace.Mark("encode");
+                trace.Mark("encode",new {mapped=mapping.Count,tick=frame.Value.Tick});
                 var queues=new OpeningQueues();
                 bytes=NativeSaveCodec.EncodeForTransfer(mapping,saveVersion,selected.Freeze(),out facts,queues.Add);
                 if(!guarded()) throw new InvalidOperationException("Lost world during encoding");
                 trace.Mark("copy-baseline",new { bytes=bytes.Length, references=facts.References.Count });
-                native.SealOpening(facts,frame.Value.EntityVersion);
+                native.SealOpening(facts,frame.Value.EntityVersion,mapping);
                 native.Opening.CheckNewMapSpells("capture",trace);
                 baseline=new MapReplica{Spells=new SpellCheckpoint(),Commands=queues.Build(facts.PickableCount)};
                 trace.Event("capture-queues",new {units=queues.Units,orders=queues.Count});

@@ -190,6 +190,8 @@ namespace DnoCoop.Il2Cpp
 
         internal static string FieldShape(string type,string name)
         {
+            string shape=SessionCapture.Shape(type,name);
+            if(shape!=null)return shape;
             if(type=="Systems.FightSystems.UnitCommandSystem" && name=="_formationUtility")return DestType;
             if(type=="Systems.FightSystems.UnitCommandSystem/QueueCommandJob" && name=="FormationUtility")return DestType+"/Reader";
             if(type==DestType && name=="_initializeData")return DestType+"/InitializeData";
@@ -673,7 +675,7 @@ namespace DnoCoop.Il2Cpp
             if(entity==(P)703 && method==receiver)return Active.CommandComponent(receiver,(int)component-1000);
             if(method!=receiver || (entity!=(P)701 && entity!=(P)702 && entity!=(P)893) ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen ||
-                (!Active.Paused && !(Active.Host && NativeCapture.Open==1)) ||
+                (!Active.Paused && !(Active.Host && SessionCapture.Open==1)) ||
                 (!Active.Host && !Active.Replica.IsolatedAtBoundary && !Active.Replica.ApplyingBaseline))
                 throw new Exception("component read outside frozen boundary");
             int k=(int)component-1000;

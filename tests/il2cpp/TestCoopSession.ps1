@@ -34,6 +34,8 @@ foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionC
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 $opts+=Join-Path $PSScriptRoot TestWorldFiles.cs
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeCapture.cs'
+$opts+=Join-Path $PSScriptRoot TestSessionCapture.cs
 $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
@@ -737,6 +739,12 @@ if($ProcessPair) {
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
         $directory=@($rows|Where-Object action -eq 'world-directory')
         $bound=@($rows|Where-Object action -eq 'opening-entities-bound')
+        $hostMap=@($rows|Where-Object action -eq 'host-map-verified')
+        if($role -eq 'host'){
+            if($hostMap.Count -ne 1 -or $hostMap[0].data.count -ne 3 -or $hostMap[0].data.mapped -ne 3 -or
+                $hostMap[0].data.tick -ne 0 -or $hostMap[0].line -ge $bound[0].line -or
+                $hostMap[0].data.revision -ne $bound[0].data.revision){throw 'Missing frozen host map verification'}
+        }elseif($hostMap.Count){throw 'Replica ran host save capture'}
         $released=@($rows|Where-Object action -eq 'opening-entities-released')
         $index=@($rows|Where-Object action -eq 'opening-index-bound')
         $registered=@($rows|Where-Object action -eq 'opening-actors-registered')

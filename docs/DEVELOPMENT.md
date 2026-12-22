@@ -14,6 +14,10 @@ NativeGameScenes 以本机 GameWorldSceneIndex、GameUISceneIndex 和 GameWorldL
 
 初始建筑在原版新图采集和客机载入时已存在。双方从原版 LocalTransform 和冻结显示记录核对高度，房主对首批建筑及后续刷新补入该高度。传输仍是原来的 BuildingSpawn，客机只把已确认属于本局的首批建筑作为 Building 交给显示层，避免再次创建。显示后复核原实体代次，丢失或替换记录 frozen-building-failed 的 display 阶段，不提交回执。opening-buildings-bound 应在双方完成 baseline 核验后各一次。TestCoopSession 的 opening 覆盖显示替换，ProcessPair 验证合成地图中高度 2 的建筑不会被刷新到 0。真实地形和显示层仍待验证。
 
+正式采集在构建编号表前核对 NativeSaveFacts.RequiredArrays，缺少必需列表时报 capture-missing- 加本地固定字段名，不把缺失补成空数组。编码后再次按本局世界代次、完整实体值和保存编号核对每个初始单位、建筑及关联实体，确认仍然存在。原实体失效记录 capture-encoded-drift，拒绝建索引和发图。成功日志 host-map-verified 含逻辑帧、结构版本、已绑定实体数和映射总数。
+
+TestCoopSession 和两个 UDP 进程直接编译 NativeCapture.cs。TestSessionCapture 模拟原版 SaveLoadSystem 和临时映射，顺序刻意与保存列表不同，模拟编码器只读本次采集结果。opening 注入缺编号、重复编号、编码中实体消失和缺少必需列表。四种情况客机均不载入，不产生城镇写入。原版采集 API、游戏编解码器及显示仍须实测。
+
 房主在原版 BuildMapping、CollectSaveData 后及交出开局实体前复核冻结状态。枚举期间只暂存要交接的 Entity 值，禁止外部回调读取尚未完成的映射。临时表、枚举器都释放成功后，再按完整代次反查本局保存编号，复核全部实体存在及世界版本未变。原版映射、迭代器或校验中途失败时，开局目录不会收到前半批单位或建筑。交接时 NativeOpening 单独持有每个副本，回调抛错时释放所有剩余临时引用，由会话停止并清理本局。失败日志 capture-directory、capture-mapping、capture-generation 和 capture-unfrozen 分别表示缺项、映射不一致、释放后实体改变和冻结失效。TestNativeCapture 使用合成句柄独立调用正式采集代码。
 
 房主冻结后，CoopSession 将 NativeStart.SubmittedSettings 保留的本局实例传入 NativeCapture。必须与加载器当前设置一致，同图同难度的不同实例也拒绝。BuildMapping 和 CollectSaveData 各自返回后立即核对原世界、版本、系统及设置，再枚举映射。TestNativeCapture 注入未提交、同值换实例、构造中和采集中替换，要求没有读取失效映射且释放所有临时对象。

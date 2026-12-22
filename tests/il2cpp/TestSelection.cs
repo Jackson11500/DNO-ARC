@@ -9,9 +9,23 @@ namespace DnoCoop.Il2Cpp
 {
     internal static partial class Native
     {
-        internal static P ReturnClass(P method){if(method!=(P)650)throw new Exception();return (P)652;}
+        internal static P ReturnClass(P method)
+        {
+            switch((int)method)
+            {
+                case SessionCapture.Map:return (P)SessionCapture.Iterator;
+                case SessionCapture.Iterator:return (P)SessionCapture.Pair;
+                case SessionCapture.Pair:return (P)11;
+                case SessionCapture.Mapping:return method;
+                case 650:return (P)652;
+                default:throw new Exception("unknown method return class");
+            }
+        }
         internal static P ParameterClass(P method,uint index)
         {
+            if(method==(P)SessionCapture.SystemId && index==0)return (P)SessionCapture.Map;
+            if(method==(P)SessionCapture.Mapping && index==0)return (P)11;
+            if(method==(P)SessionCapture.Map && index==1)return (P)653;
             if(method==(P)2900 && index==0)return (P)2910;
             if(method==(P)2902 && index==0)return (P)2911;
             if(method==(P)186 && index<=2)return index==2?(P)188:(P)87;
@@ -110,6 +124,14 @@ namespace DnoCoop.Il2Cpp
         {
             internal int Count(P manager,string marker)
             {
+                if(Active.Host && (marker=="Components.SingletonComponents.GameRunningSingleton" ||
+                    marker=="Components.SingletonComponents.DefaultSettingsSingleton" ||
+                    marker=="Components.SingletonComponents.CurrentSettingsSingleton"))
+                {
+                    if(manager!=(P)2 || !Active.Frozen || Active.Jobs!=2 || Active.LocalSteps!=Active.CompletedTick ||
+                        Active.CurrentBoundary!=RootBoundary.Simulation)throw new Exception("unfenced capture singleton");
+                    return 1;
+                }
                 if(marker=="Components.SingletonComponents.GameRunningSingleton")
                 {
                     if(manager!=(P)2 || Active.Host || Active.LocalSteps!=0 ||

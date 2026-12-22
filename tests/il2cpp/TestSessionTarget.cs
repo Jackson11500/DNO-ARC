@@ -57,6 +57,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P EmptyBox(P type)
         {
+            if(type==(P)SessionCapture.Map)return type;
             if(!Active.Host && (int)type>=30 && (int)type<=35)
             {
                 Active.HudTemp=new int[4];

@@ -68,26 +68,32 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        internal void RemoveReplica(ulong id,ulong token,int prefab,bool enemy,Func<bool> isolated)
+        internal bool RemoveReplica(ulong id,ulong token,int prefab,bool enemy,Func<bool> isolated,ref string phase)
         {
-            check();
-            if(host || disposed || isolated==null || !isolated())
-                throw new InvalidOperationException("Lost replica retirement boundary");
-            using(var actor=new Actor(this,id,token))
-            using(var actual=actor.Copy(SpawnPrefab))
+            Action guard=()=>{
+                check();
+                if(host || disposed || isolated==null || !isolated())
+                    throw new InvalidOperationException("Lost replica retirement boundary");
+            };
+            guard();
+            phase="jobs";
+            P owner=currentWorld(),type=N.Class(Manager);
+            N.ExactMethod(type,"CompleteAllTrackedJobs",false,"System.Void");
+            using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),type)))
             {
-                if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab ||
-                    actor.Has(Enemy)!=enemy || !actor.Current() || !isolated())
-                    throw new InvalidOperationException("Invalid replica retirement root");
-                // Do not run death jobs, or attempt a second removal if the
-                // original presentation callback fails to unregister the unit.
-                world.RemoveVisual(id,token,actor.Value);
+                if(N.ValueCall(manager.Value,"get_World")!=owner)
+                    throw new InvalidOperationException("Lost replica retirement boundary");
+                N.ValueCall(manager.Value,"CompleteAllTrackedJobs");
             }
-            check();
-            if(!isolated())throw new InvalidOperationException("Lost replica retirement boundary");
-            if(world.UnitGeneration(id)!=0)throw new InvalidOperationException("Retired unit still bound");
+            guard();
+            phase="identity";
+            if(currentWorld()!=owner)throw new InvalidOperationException("Lost replica retirement boundary");
+            bool direct;
+            using(var actor=new Actor(this,id,token))
+                direct=actor.RetireReplica(prefab,enemy,spawnSlots.ContainsKey(id),guard,ref phase);
             if(!spawnSlots.Remove(id) && (opening==null || opening.UnitToken(id)!=token))
                 throw new InvalidOperationException("Invalid replica unit index");
+            return direct;
         }
 
         unsafe N.Ref UnitBox(ulong id,ulong token)
@@ -143,6 +149,7 @@ namespace DnoCoop.Il2Cpp
             Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
             Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
+        const string ReplicaGroup="Unity.Entities.LinkedEntityGroup";
         const string SpawnPrefab="Door407.DOTS.Core.Runtime.Components.ObjectId";
         const string UnitFog="Components.RawComponents.HideUnitInFog";
         const string AnimKind="Components.MmAnimationPropertyType",AnimTime="Components.MmAnimationPropertyTime",
@@ -222,6 +229,7 @@ namespace DnoCoop.Il2Cpp
                         if(N.FieldShape(UnitFog,"Value")!="System.Single")
                             throw new InvalidOperationException("Invalid unit fog");
                         names.Add(UnitFog);
+                        if(!battle.host)names.Add(ReplicaGroup);
                         names.Add(SpawnPrefab);
                         if(battle.host)
                         {
@@ -264,6 +272,56 @@ namespace DnoCoop.Il2Cpp
                     N.ReadUInt64(N.Field(Value,"m_RawData"))!=token)
                     throw new InvalidOperationException("Stale combat component");
                 return N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value)));
+            }
+
+            // Only standalone roots instantiated by this replica are ours
+            // to destroy directly. A linked group may own unrelated children.
+            bool StandaloneReplica()
+            {
+                return !Has(ReplicaGroup) && !Has(NativeHealthBar.Reference) && !Has(Crew) &&
+                    !Has(Tower) && !Has(BuildingBase);
+            }
+
+            internal bool RetireReplica(int prefab,bool enemy,bool spawned,Action guard,ref string phase)
+            {
+                using(var actual=Copy(SpawnPrefab))
+                    if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab ||
+                        Has(Enemy)!=enemy || !Current())
+                        throw new InvalidOperationException("Invalid replica retirement root");
+                bool direct=spawned && StandaloneReplica();
+                P destroy=direct?N.ExactMethod(N.Class(Manager),"DestroyEntity",false,"System.Void",Entity):P.Zero;
+                Action owned=()=>{
+                    guard();
+                    if(battle.currentWorld()!=owner || N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")!=owner ||
+                        N.ValueCall(manager.Value,"get_World")!=owner || N.ReadUInt64(N.Field(Value,"m_RawData"))!=token)
+                        throw new InvalidOperationException("Lost replica retirement boundary");
+                };
+                owned();
+                if(!Current())throw new InvalidOperationException("Invalid replica retirement root");
+                phase=direct?"detach":"presentation";
+                battle.world.RemoveVisual(id,token,Value,direct);
+                if(battle.world.UnitGeneration(id)!=0)throw new InvalidOperationException("Retired unit still bound");
+                owned();
+                if(direct)
+                {
+                    // The UI may release selection, but must not mutate the
+                    // world or attach children to the unit we are removing.
+                    if(N.Int(N.ValueCall(manager.Value,"get_Version"))!=version ||
+                        !N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))) ||
+                        !Has(Unit) || Has(Prefab) || Has(Parent) || Has(Enemy)!=enemy || !StandaloneReplica())
+                        throw new InvalidOperationException("Invalid replica retirement root");
+                    using(var actual=Copy(SpawnPrefab))
+                        if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab)
+                            throw new InvalidOperationException("Invalid replica retirement root");
+                    owned();
+                    phase="destroy";
+                    N.LoadInvoke(destroy,N.Unbox(manager.Value),N.Unbox(Value));
+                }
+                phase="verify";
+                owned();
+                if(N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value))) || battle.world.UnitGeneration(id)!=0)
+                    throw new InvalidOperationException("Replica retirement not confirmed");
+                return direct;
             }
 
             void DisplayFence()

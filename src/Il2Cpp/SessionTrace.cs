@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
         int lines, bytes, skipped;
         // Denied UI gestures must not consume the allowance for valid
         // confirmations and receipts during the same ten-second window.
-        readonly int[] samples=new int[46];
+        readonly int[] samples=new int[47];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -186,6 +186,7 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid native health bar": reason=stage=="copy-baseline"?"opening-bar":"unit-bar";break;
                     case "Lost replica retirement boundary": reason="unit-retire-boundary";break;
                     case "Invalid replica retirement root": reason="unit-retire-root";break;
+                    case "Replica retirement not confirmed": reason="unit-retire-live";break;
                     case "Retired unit still bound": reason="unit-retire-bound";break;
                     case "Unstable unit discovery": reason="unit-query-changed";break;
                     case "Invalid host retirement": reason="unit-retirement-stale";break;

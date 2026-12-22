@@ -47,9 +47,10 @@ namespace DnoCoop.Il2Cpp
         // Borrow an already instantiated local entity. Only register its
         // identity here. The caller owns all initial presentation writes.
         void RegisterInfantry(SpawnRecord spawn,IntPtr local);
-        // Retire only this verified local root and drop its UI binding.
+        // Drop selection and the UI binding. With detachOnly, the session
+        // destroys the standalone replica. Otherwise retire the root here.
         // The box is borrowed for the duration of this call.
-        void RemoveVisual(ulong id,ulong generation,IntPtr local);
+        void RemoveVisual(ulong id,ulong generation,IntPtr local,bool detachOnly);
     }
 
     // Reliable p103 lifetimes around replaceable motion. One instance per
@@ -605,13 +606,17 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidDataException("Invalid replica retirement");
             CheckRetirement(item.Id);
             item.Retired=true;
+            string phase="boundary";
+            var timer=System.Diagnostics.Stopwatch.StartNew();
             try
             {
-                battle.RemoveReplica(item.Id,item.Token,item.ObjectId,item.Enemy,CanChangeReplicas);
+                bool direct=battle.RemoveReplica(item.Id,item.Token,item.ObjectId,item.Enemy,CanChangeReplicas,ref phase);
+                if(Trace!=null && Trace.Sample(46))
+                    Trace.Event("unit-retire-confirmed",new {item.Id,item.ObjectId,direct,ms=timer.ElapsedMilliseconds});
             }
             catch(Exception ex)
             {
-                if(Trace!=null)Trace.Event("unit-retire-failed",new {item.Id,item.ObjectId,item.Enemy,error=ex.GetType().Name});
+                if(Trace!=null)Trace.Event("unit-retire-failed",new {item.Id,item.ObjectId,item.Enemy,phase,ms=timer.ElapsedMilliseconds,error=ex.GetType().Name});
                 throw;
             }
             ++Retirements;

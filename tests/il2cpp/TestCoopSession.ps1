@@ -669,6 +669,11 @@ if($ProcessPair) {
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
         $pose=@($rows|Where-Object action -eq 'transform-applied')
         if($role -eq 'guest'){
+            $retired=@($rows|Where-Object action -eq 'unit-retire-confirmed')
+            if($retired.Count -ne 1 -or $retired[0].data.Id -ne 71 -or $retired[0].data.direct -ne $false -or
+                $retired[0].localSteps -ne 0){
+                throw 'Guest did not confirm the linked enemy retirement exactly once'
+            }
             $created=@($rows|Where-Object action -eq 'spawn-instantiated')
             $shown=@($rows|Where-Object action -eq 'spawn-position-applied')
             $visible=@($rows|Where-Object action -eq 'unit-fog-applied')

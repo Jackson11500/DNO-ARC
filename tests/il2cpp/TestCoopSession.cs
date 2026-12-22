@@ -45,6 +45,7 @@ namespace DnoCoop.Il2Cpp
                 // A rejected queue item exits before the second length
                 // check. The borrowed buffer still closes with its box.
                 if(Value==(IntPtr)740 && Active.JobOpen)Active.OrderAccess=false;
+                if(Value==(IntPtr)11)Active.DetachedToken=0;
                 if(Value==(IntPtr)3200)Active.RemovingSite=0;
                 if(Value==(IntPtr)708){Active.ReadingBuilding=0;Active.SiteBoxToken=0;}
                 if(Value==(IntPtr)707)Active.RayRead=false;
@@ -198,6 +199,17 @@ namespace DnoCoop.Il2Cpp
             }
             if(!d.Host && d.CurrentBoundary==RootBoundary.Simulation && manager==(IntPtr)2 && d.LocalSteps==0)
             {
+                if(method==(IntPtr)970 && entity==(IntPtr)11)
+                {
+                    if(!d.Replica.IsolatedAtBoundary || !d.Replica.FrozenAndBound || d.DetachedToken==0 ||
+                        d.UnitGeneration(d.Subject)!=0 || d.VisualDestroyed || !d.DetachOnly ||
+                        d.BirthFault=="regroup" || d.BirthFault=="linked" || d.LiveBars)
+                        throw new Exception("unsafe infantry removal");
+                    ++d.VisualDeletes;
+                    ++d.Version;
+                    d.VisualDestroyed=d.BirthFault!="survives";
+                    return IntPtr.Zero;
+                }
                 if(method==(IntPtr)970 && entity==(IntPtr)3200)
                 {
                     if(!d.Replica.IsolatedAtBoundary || !d.Replica.FrozenAndBound || d.RemovingSite==0 ||
@@ -432,7 +444,7 @@ namespace DnoCoop.Il2Cpp
                     !Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0 || Active.RegistryOpen)
                     throw new Exception("unsafe replica instantiation");
                 if(name=="CompleteAllTrackedJobs"){++Active.SpawnFences;return IntPtr.Zero;}
-                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+Active.SiteInstances+Active.SiteReads+1)
+                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+Active.SiteInstances+Active.SiteReads+Active.RemovalRequests+1)
                     throw new Exception("invalid prefab");
                 if(Active.KnownBuilding(Active.CatalogKey))return Active.NewSite();
                 if(Active.CatalogKey!=17 && Active.CatalogKey!=19)throw new Exception("invalid unit prefab");
@@ -608,7 +620,8 @@ namespace DnoCoop.Il2Cpp
                 return Active.ControlFault=="maintenance-gone"?IntPtr.Zero:(IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)707)
                 return Active.SpellFault=="ray-gone"?IntPtr.Zero:(IntPtr)1;
-            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)return Active.Missing ? IntPtr.Zero : (IntPtr)1;
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)
+                return Active.Missing || Active.DetachedToken!=0 && Active.VisualDestroyed ? IntPtr.Zero : (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)703)
                 return (IntPtr)(Active.CommandRetired || Active.CommandFault=="retired"?0:1);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)704)
@@ -865,7 +878,7 @@ namespace DnoCoop.Il2Cpp
             if(v==62 && name=="HasShift")return (IntPtr)64;
             if(v==63 && (name=="x" || name=="y")){scalar=name=="x"?Active.UiX:Active.UiZ;return (IntPtr)17;}
             if(v>=30 && v<=50)return TownField(v,name);
-            if(v==11 && name=="m_RawData")return (IntPtr)(long)(Active.UnitGeneration(Active.Subject)+(Active.BadRaw?1UL:0UL));
+            if(v==11 && name=="m_RawData")return (IntPtr)(long)((Active.DetachedToken!=0?Active.DetachedToken:Active.UnitGeneration(Active.Subject))+(Active.BadRaw?1UL:0UL));
             if(v==13 && name=="Position")return (IntPtr)14;
             if(v==13 && name=="Rotation")return (IntPtr)15;
             if(v==15 && name=="value")return (IntPtr)16;
@@ -1824,14 +1837,22 @@ static partial class TestCoopSession
                 throw new Exception("unexpected visual");
             Enemy=true;Births++;EnemyHp=125; // local prefab before applying the authoritative birth
         }
-        internal int RemovalRequests;
-        public void RemoveVisual(ulong id,ulong generation,IntPtr local)
+        internal int RemovalRequests,VisualDeletes;
+        internal ulong DetachedToken;
+        internal bool VisualDestroyed,DetachOnly;
+        public void RemoveVisual(ulong id,ulong generation,IntPtr local,bool detachOnly)
         {
             if(Host || !Replica.IsolatedAtBoundary || LocalSteps!=0 || CurrentBoundary!=RootBoundary.Simulation ||
                 local!=(IntPtr)11 || Subject!=id || UnitGeneration(id)!=generation)
                 throw new Exception("wrong replica root at retirement");
             ++RemovalRequests;
             if(BirthFault=="retained")return;
+            if(SpawnFences!=Instances+SiteInstances+SiteReads+RemovalRequests || DetachedToken!=0)
+                throw new Exception("missing retirement fence");
+            DetachedToken=generation;
+            DetachOnly=detachOnly;
+            VisualDestroyed=!detachOnly && BirthFault!="linked";
+            if(BirthFault=="drift")++Version;
             if(!Host && id==42 && OpeningCrew && generation==Friendly)
             {
                 if(CrewShown!=0 || Dismissals!=(CombatLoss?0:1))throw new Exception("vehicle retired before crew release");
@@ -2498,7 +2519,7 @@ static partial class TestCoopSession
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
                 drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
-                Native.ComponentPins<=7+8+players*(24+1+NativeBattle.SkillComponents.Length) /* ObjectId per peer */,
+                Native.ComponentPins<=7+8+players*(24+1+NativeBattle.SkillComponents.Length)+(players-1) /* ObjectId per peer, LinkedEntityGroup per guest */,
                 "one world, clock singleton, clock setter and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("running-",StringComparison.Ordinal))
             {
@@ -2689,6 +2710,7 @@ static partial class TestCoopSession
                     h.DelayedEnemyNotice=true;
                     Wait(()=>!h.DelayedEnemyNotice,poll);
                     Check(!h.Enemy && !g.Enemy && h.GoneChecks==1 && g.RemovalRequests==1 && g.LocalSteps==0 &&
+                        g.VisualDeletes==1 && g.VisualDestroyed && g.DetachOnly &&
                         sessions.All(s=>s.Running),"one terminal removal despite a late original event");
                 }
                 return;
@@ -2706,6 +2728,24 @@ static partial class TestCoopSession
                     h.Discovered==(issue=="reused"?1:0) && !h.UnitScan && !h.InQuery && !h.InArray &&
                     !log.Contains("\"action\":\"spawn\"") && !g.Enemy && g.BirthPoses==0 && g.LocalSteps==0,
                     "no notification or leaked temporary on failed host discovery "+issue);
+                return;
+            }
+            if(fault=="retire-regroup" || fault=="retire-drift" || fault=="retire-survives" || fault=="retire-linked")
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.Born=true;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before retirement failure");
+                Wait(()=>g.EnemySamples>0,poll);
+                g.BirthFault=fault.Substring(7);
+                h.Dead=true;
+                Abort(()=>Wait(()=>g.Removals>0,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                bool attempted=fault=="retire-survives";
+                Check(log.Contains("unit-retire-failed") &&
+                    log.Contains(attempted || fault=="retire-linked"?"unit-retire-live":"unit-retire-root") &&
+                    g.DetachOnly==(fault!="retire-linked") && g.RemovalRequests==1 && !g.VisualDestroyed &&
+                    g.VisualDeletes==(attempted?1:0) && g.LocalSteps==0,
+                    "retirement stops without deleting an unverified group or retrying "+fault);
                 return;
             }
             if(fault=="retire-bound" || fault=="retire-wrong")
@@ -3657,6 +3697,7 @@ static partial class TestCoopSession
             foreach(string issue in new[]{"drift","incomplete","reused"})Run(2,"discover-"+issue);
             Run(2,"retire-bound");
             Run(2,"retire-wrong");
+            foreach(string issue in new[]{"regroup","drift","survives","linked"})Run(2,"retire-"+issue);
         }
         if(focus=="birth")
         {

@@ -315,7 +315,7 @@ namespace DnoCoop.Il2Cpp
                 ++d.SiteIndexReads;
                 return (P)708;
             }
-            if(d.RemovingSite!=0 || d.SpawnFences!=d.Instances+d.SiteInstances+d.SiteReads+1)
+            if(d.RemovingSite!=0 || d.SpawnFences!=d.Instances+d.SiteInstances+d.SiteReads+d.RemovalRequests+1)
                 throw new Exception("construction read without job fence");
             ++d.SiteReads;
             ulong id=d.ReplicaSites.Single(p=>p.Value==token).Key;
@@ -600,6 +600,10 @@ namespace DnoCoop.Il2Cpp
                     if(receiver==(P)81)return (P)2961;
                 }
                 if(type==86 && receiver==(P)2 && Active.BirthFault=="side")return (P)6400;
+                if(type==198 && receiver==(P)2)
+                    return (P)(Active.LiveBars || Active.BirthFault=="linked" ||
+                        Active.DetachedToken!=0 && Active.BirthFault=="regroup"?6401:6400);
+                if(type==108 && receiver==(P)2 && !Active.Host && Active.TrainedCrew && Active.Subject==420)return (P)6401;
                 if(type==108 && (Active.OpeningCrew && Active.Subject==42 || Active.TrainedCrew && Active.Subject==420))
                 {
                     if(!Active.Host || receiver!=(P)2 || Active.CrewAccess)throw new Exception("invalid disband lookup");

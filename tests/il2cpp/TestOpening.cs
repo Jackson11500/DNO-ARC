@@ -148,6 +148,8 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type=="Components.HealthBarReference" && name=="Bar")return "Unity.Entities.Entity";
+            if(type=="Components.BarFillPercent" && name=="Value" || name=="underAttackTimerEnd")return "System.Single";
             if(type=="Utility.EnumsStorage.UnitTowerSize" && name=="value__")return "System.Byte";
             if(type==FogType && name.EndsWith("FogComputeBuffer"))return "UnityEngine.ComputeBuffer";
             if(type==FogType)return name=="FogMapDynamicDependency"?"Unity.Jobs.JobHandle":GridType;
@@ -236,6 +238,14 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)851 && method==receiver)
+            {
+                bool present=component==(P)1138 && Active.VisualFault!="missing" ||
+                    component==(P)1091 && Active.VisualFault=="prefab";
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver==(P)81 && present)return (P)138;
+                throw new Exception("unexpected health bar read");
+            }
             if((entity==(P)708 || entity==(P)709) && method==receiver && Active.FieldRows.ContainsKey(Active.ReadingBuilding))
                 return FarmComponent(receiver,entity,(int)component-1000);
             if(entity==(P)750 && method==receiver)return HolderComponents(receiver,(int)component-1000);
@@ -284,7 +294,8 @@ namespace DnoCoop.Il2Cpp
                     Active.CommandFault!="not-pickable"?6401:6400);
             if(entity==(P)703 && method==receiver)return Active.CommandComponent(receiver,(int)component-1000);
             if(method!=receiver || (entity!=(P)701 && entity!=(P)702) ||
-                Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen || !Active.Paused ||
+                Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen ||
+                (!Active.Paused && !(Active.Host && NativeCapture.Open==1)) ||
                 (!Active.Host && !Active.Replica.IsolatedAtBoundary))
                 throw new Exception("component read outside frozen boundary");
             int k=(int)component-1000;
@@ -294,10 +305,10 @@ namespace DnoCoop.Il2Cpp
                 bool unit=entity==(P)701;
                 bool present=k==85?fault=="parent":k==86?fault=="enemy":
                     k==89?unit && fault!="kind":k==90?!unit:k==91?fault=="template":
-                    k!=12 || fault!="component";
+                    k==137?unit:k==94?Active.VisualFault=="disabled":k!=12 || fault!="component";
                 return (P)(present?6401:6400);
             }
-            if(receiver!=(P)81 || (k!=87 && k!=13 && k!=12 && k!=83))
+            if(receiver!=(P)81 || (k!=87 && k!=13 && k!=12 && k!=83 && k!=137))
                 throw new Exception("unexpected component overload");
             bool building=entity==(P)702;
             Active.Subject=building?57UL:42UL;
@@ -320,7 +331,7 @@ namespace DnoCoop.Il2Cpp
                 var b=Active.Buildings[57].State;
                 if(v==12 && name=="currentHealth")scalar=b.Health;
                 else if(v==14 && name=="x")scalar=b.X;
-                else if(v==14 && name=="y")scalar=2;
+                else if(v==14 && name=="y")scalar=Active.VisualFault=="height"?3:2;
                 else if(v==14 && name=="z")scalar=b.Z;
                 else throw new Exception("bad building field");
                 return (P)17;
@@ -381,7 +392,8 @@ static partial class TestCoopSession
 
     internal sealed partial class Driver
     {
-        internal string OpeningFault,IndexFault;
+        internal string OpeningFault,IndexFault,VisualFault;
+        internal int BarReads;
         internal P[] IndexItems;
         internal int IndexCopies,IndexReads;
         internal int MapReads,PageAllocations,PageCells,PagePins;

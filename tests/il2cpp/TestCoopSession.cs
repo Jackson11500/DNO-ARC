@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=135) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=138) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -67,6 +67,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.PlaceElement")return (IntPtr)135;
             if(type=="Utility.EnumsStorage.UnitTowerSize")return (IntPtr)136;
             if(type=="Components.WallMergeGroup")return (IntPtr)131;
+            if(type=="Components.HealthBarReference")return (IntPtr)137;
+            if(type=="Components.BarFillPercent")return (IntPtr)138;
             if(type=="Components.Health")return (IntPtr)12;
             if(type=="Components.RawComponents.InAttackPoint")return (IntPtr)65;
             if(type=="Unity.Transforms.LocalTransform")return (IntPtr)13;
@@ -119,6 +121,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)851)return value;
             if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
                 type==(IntPtr)800 && value==(IntPtr)814 || type==(IntPtr)120 && value==(IntPtr)815)return value;
             if(type==(IntPtr)120 && value==(IntPtr)801 || type==(IntPtr)11 && value==(IntPtr)802 ||
@@ -167,6 +170,8 @@ namespace DnoCoop.Il2Cpp
             if(name=="Exists" && args.Length==1 && (int)args[0]>=715 && (int)args[0]<=717)
                 return (IntPtr)(Active.WallFault=="walls-buffer-gone"?0:1);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=710 && (int)args[0]<=714)return (IntPtr)1;
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)851)
+                return (IntPtr)(Active.VisualFault=="gone"?0:1);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)709)return (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)708)
                 return Active.ControlFault=="maintenance-gone"?IntPtr.Zero:(IntPtr)1;
@@ -215,6 +220,20 @@ namespace DnoCoop.Il2Cpp
                     return (IntPtr)17;
                 }
                 throw new Exception("unexpected attack value");
+            }
+            if(v==137 && name=="Bar")return (IntPtr)851;
+            if(v==851 && name=="m_RawData")return (IntPtr)(long)(Active.VisualFault=="self"?Active.Friendly:
+                Active.Host?1101UL:2101UL);
+            if(v==138 && name=="Value")
+            {
+                ++Active.BarReads;
+                scalar=Active.VisualFault=="range"?1.5f:Active.VisualFault=="late" && Active.BarReads>1?.3f:.8f;
+                return (IntPtr)17;
+            }
+            if(v==12 && name=="underAttackTimerEnd")
+            {
+                scalar=Active.VisualFault=="timer"?0:7.25f;
+                return (IntPtr)17;
             }
             if(v==107 || v>=132 && v<=136 || v>=750 && v<=754)return PlaceField(v,name);
             if(v==131 || v>=715 && v<=717)return BufferField(v,name);
@@ -502,7 +521,7 @@ static partial class TestCoopSession
             if(!Host || Frozen)throw new Exception();
             return Frozen=Released;
         }
-        public MapReplica CaptureBaseline(NativeCapture capture,NativeSaveFacts facts)
+        public MapReplica CaptureCheckpoints(NativeCapture capture,NativeSaveFacts facts)
         {
             if(!Host || !Frozen || capture==null || NativeCapture.Open!=1 || facts.References[42].ObjectId!=17)
                 throw new Exception("mapping lifetime");
@@ -512,12 +531,12 @@ static partial class TestCoopSession
             if(OpeningBuilding)
             {
                 AddOpeningBuilding();
-                baseline.Objects=new[]{baseline.Objects[0],new MapReplica.Visual{
-                    Id=57,ObjectId=330,X=17,Y=7,Z=22,Health=BuildingFault=="pair"?249:250}};
+                if(BuildingFault=="pair")Buildings[57].State.Health=249;
             }
+            if(VisualFault!="inject")baseline.Objects=null;
             if(FogFault!="source")baseline.Explored=baseline.Visible=null;
             if(WrongExplored)Explored[3]=1;
-            if(WrongBaseline)baseline.Objects[0].Health=99;
+            if(WrongBaseline)Hp=99;
             return baseline;
         }
         public void ValidatePayload(string path,SessionManifest m)
@@ -533,6 +552,8 @@ static partial class TestCoopSession
             string path=pathToLoad;
             if(Host || Validated==0 || Received!=null || !File.Exists(path+".received") ||
                 baseline.Objects.Length!=(OpeningBuilding?2:1) || baseline.Objects[0].Health!=100 ||
+                baseline.Objects[0].AttackTimer!=7.25f || baseline.Objects[0].BarFill!=.8f || baseline.Objects[0].Disabled ||
+                OpeningBuilding && (baseline.Objects[1].BarFill.HasValue || baseline.Objects[1].Y!=2) ||
                 facts.References[42].ObjectId!=17 || facts.References.ContainsKey(57)!=OpeningBuilding ||
                 !Replica.IsolatedAtBoundary || tick!=(Launch==null?730UL:0UL) || World.Systems.Any(Replica.AllowUpdate))
                 throw new InvalidDataException("unverified receipt or duplicate");
@@ -832,6 +853,25 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("visual-",StringComparison.Ordinal))
+            {
+                string issue=fault.Substring(7);
+                int side=issue=="disabled" || issue=="height" || issue=="timer" || issue=="late"?1:0;
+                foreach(var d in drivers)d.OpeningBuilding=true;
+                var peer=drivers[side];
+                peer.VisualFault=issue;
+                drivers[1].Released=true;
+                Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
+                string log=File.ReadAllText(sessions[side].TracePath);
+                Check(drivers[1].LocalSteps==0 && drivers.All(d=>d.TownWrites==0) &&
+                    (side==0?drivers[1].Loads==0 && !log.Contains("host-ready") &&
+                        (issue=="inject"?log.Contains("opening-checkpoints"):
+                        log.Contains("opening-bar") && log.Contains("capture-visual-failed")):
+                    log.Contains("opening-display") && !log.Contains("ready-sent") &&
+                        (issue=="late"?log.Contains("hello-sent"):!log.Contains("hello-sent"))),
+                    "stop before publication or Ready on visual mismatch "+issue);
+                return;
+            }
             if(fault!=null && fault.StartsWith("index-",StringComparison.Ordinal))
             {
                 foreach(var d in drivers)d.OpeningBuilding=true;
@@ -1772,6 +1812,9 @@ static partial class TestCoopSession
         bool scenario=args.Length==2 && args[0]=="--scenario";
         if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
         string focus=scenario?args[1]:null;
+        if(handoff || args.Length==0 || focus=="visual")
+            foreach(string issue in new[]{"inject","range","self","gone","missing","prefab","timer","disabled","height","late"})
+                Run(2,"visual-"+issue);
         if(handoff || args.Length==0 || focus=="index")
         {
             IndexFailures();

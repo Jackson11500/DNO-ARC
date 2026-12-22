@@ -67,6 +67,7 @@ namespace DnoCoop.Il2Cpp
             ObjectId="Door407.DOTS.Core.Runtime.Components.ObjectId",
             Health="Components.Health", Transform="Unity.Transforms.LocalTransform",
             Parent="Unity.Transforms.Parent", Enemy="Components.Enemy",
+            HealthBar="Components.HealthBarReference", Fill="Components.BarFillPercent", Disabled="Unity.Entities.Disabled",
             Unit="Components.Unit", Building="Components.BuildingBase", Prefab="Unity.Entities.Prefab",
             Orientation="Components.RawComponents.Orientation", Facing="Utility.EnumsStorage.OrientationType";
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
@@ -90,10 +91,12 @@ namespace DnoCoop.Il2Cpp
             Require(world!=null && world.Matches() && check!=null);
             Require(N.FieldShape(ObjectId,"value")=="System.Int32" &&
                 N.FieldShape(Health,"currentHealth")=="System.Single" &&
+                N.FieldShape(Health,"underAttackTimerEnd")=="System.Single" &&
+                N.FieldShape(HealthBar,"Bar")==Entity && N.FieldShape(Fill,"Value")=="System.Single" &&
                 N.FieldShape(Transform,"Position")=="Unity.Mathematics.float3" &&
                 N.FieldShape(Orientation,"value")==Facing && N.FieldShape(Facing,"value__")=="System.Byte" &&
                 N.FieldShape(Entity,"m_RawData")=="System.UInt64");
-            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab});
+            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab,HealthBar,Fill,Disabled});
         }
 
         static void Require(bool valid)
@@ -272,7 +275,73 @@ namespace DnoCoop.Il2Cpp
             return v;
         }
 
-        StateRecord Read(ulong id,ulong token,int prefab,bool? enemy,out byte orientation)
+        float? ReadBar(P manager,P debug,P entity,ulong token)
+        {
+            if(!components.Has(manager,entity,HealthBar))return null;
+            using(var reference=components.Read(debug,entity,HealthBar))
+            using(var bar=new N.Ref(N.ExactObject(N.Field(reference.Value,"Bar"),N.Class(Entity))))
+            {
+                P target=bar.Value;
+                ulong raw=N.ReadUInt64(N.Field(target,"m_RawData"));
+                if(raw==0)return null;
+                if(raw==token || !N.Bool(N.ValueCall(manager,"Exists",N.Unbox(target))) ||
+                    components.Has(manager,target,Prefab) || !components.Has(manager,target,Fill))
+                    throw new InvalidOperationException("Invalid opening health bar");
+                using(var copy=components.Read(debug,target,Fill))
+                {
+                    float value=Number(copy.Value,"Value");
+                    if(value<0 || value>1 || !N.Bool(N.ValueCall(manager,"Exists",N.Unbox(target))))
+                        throw new InvalidOperationException("Invalid opening health bar");
+                    return value;
+                }
+            }
+        }
+
+        // Only unit and building roots have a visual row. Farm children
+        // follow their own saved pose and parent validation.
+        internal MapReplica.Visual[] CaptureVisuals(NativeSaveFacts facts,SessionTrace trace)
+        {
+            Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);
+            var result=new List<MapReplica.Visual>();
+            int bars=0,disabled=0,buildings=0;
+            foreach(var item in facts.References.Values)
+            {
+                bool unit=item.Kind=="units";
+                if(!unit && item.Kind!="buildings")continue;
+                ulong id=(ulong)item.ReferenceId;
+                try
+                {
+                    Require(result.Count<100000 && item.ObjectId.HasValue && (!unit || item.IsEnemy.HasValue));
+                    byte orientation;
+                    var visual=Read(id,entities[id].Token,item.ObjectId.Value,unit?item.IsEnemy:null,out orientation);
+                    if(visual.BarFill.HasValue)++bars;
+                    if(visual.Disabled)++disabled;
+                    if(!unit)++buildings;
+                    result.Add(visual);
+                }
+                catch
+                {
+                    trace.Event("capture-visual-failed",new {id,unit});
+                    throw;
+                }
+            }
+            trace.Event("capture-visuals",new {units=result.Count-buildings,buildings,bars,disabled});
+            return result.ToArray();
+        }
+
+        readonly Dictionary<int,MapReplica.Visual> buildingViews=new Dictionary<int,MapReplica.Visual>();
+
+        internal void RememberBuildings(MapReplica baseline,NativeSaveFacts facts)
+        {
+            Require(!closed && owner==Thread.CurrentThread.ManagedThreadId && buildingViews.Count==0);
+            foreach(var view in baseline.Objects)
+                if(facts.References[view.Id].Kind=="buildings")buildingViews.Add(view.Id,view);
+            foreach(var item in facts.References.Values)
+                if(item.Kind=="buildings" && !buildingViews.ContainsKey(item.ReferenceId))
+                    throw new InvalidOperationException("Missing opening building view");
+        }
+
+        MapReplica.Visual Read(ulong id,ulong token,int prefab,bool? enemy,out byte orientation)
         {
             Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);
             check();
@@ -296,8 +365,10 @@ namespace DnoCoop.Il2Cpp
                 {
                     if(N.Int(N.ExactObject(N.Field(identity.Value,"value"),N.Class("System.Int32")))!=prefab)
                         throw new InvalidOperationException("Opening entity prefab changed");
-                    var state=new StateRecord{Id=id,X=Number(position.Value,"x"),Y=Number(position.Value,"y"),
-                        Z=Number(position.Value,"z"),Health=Number(hp.Value,"currentHealth")};
+                    var state=new MapReplica.Visual{Id=checked((int)id),ObjectId=prefab,
+                        X=Number(position.Value,"x"),Y=Number(position.Value,"y"),Z=Number(position.Value,"z"),
+                        Health=Number(hp.Value,"currentHealth"),AttackTimer=Number(hp.Value,"underAttackTimerEnd"),
+                        Disabled=components.Has(m,e,Disabled),BarFill=ReadBar(m,debug.Value,e,token)};
                     orientation=0;
                     if(!enemy.HasValue)
                     {
@@ -312,6 +383,13 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        static void VerifyDisplay(MapReplica.Visual expected,MapReplica.Visual state)
+        {
+            if(expected.AttackTimer!=state.AttackTimer || expected.Disabled!=state.Disabled ||
+                expected.BarFill!=state.BarFill || expected.Y!=state.Y)
+                throw new InvalidOperationException("Opening display changed");
+        }
+
         internal void VerifyUnit(MapReplica.Visual expected,ulong token,bool enemy)
         {
             byte unused;
@@ -319,13 +397,16 @@ namespace DnoCoop.Il2Cpp
             if(state.X!=expected.X || state.Y!=expected.Y || state.Z!=expected.Z)
                 throw new InvalidOperationException("Frozen unit position changed");
             if(state.Health!=expected.Health)throw new InvalidOperationException("Frozen unit health changed");
+            VerifyDisplay(expected,state);
         }
 
         internal BuildingRecord ReadBuilding(ulong id,ulong token,int prefab)
         {
             byte facing;
-            var state=Read(id,token,prefab,null,out facing);
-            return new BuildingRecord{ObjectId=prefab,State=state,Orientation=facing};
+            var view=Read(id,token,prefab,null,out facing);
+            VerifyDisplay(buildingViews[view.Id],view);
+            return new BuildingRecord{ObjectId=prefab,Orientation=facing,
+                State=new StateRecord{Id=id,X=view.X,Y=view.Y,Z=view.Z,Health=view.Health}};
         }
 
         public void Dispose()
@@ -334,6 +415,7 @@ namespace DnoCoop.Il2Cpp
             closed=true;
             foreach(var entity in entities.Values)entity.Entity.Dispose();
             components.Dispose();
+            buildingViews.Clear();
             entities.Clear();
             tokens.Clear();
         }

@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -24,6 +24,12 @@
 4. 对照 `ui-command`、房主的 `commit` 和发起方的 `result`。输入带有显示时的城镇版本、序号和接受结果。按角色、槽位、指令序号和房主执行顺序匹配。replay 表示重复，stale-selection 和 stale-target 表示本地对象已失效。ui-command 仅表示请求进入队列，资源不足等拒绝以回执为准。诊断按类别限频，不记录原始地址、昵称和指令正文。
 5. 查看 `artifacts/il2cpp-session-pair/verified-pair.json`。第 0 帧两人轮流建造和拆除对方的建筑，五次城镇状态中木材应为 50、20、50、20、50，石材应为 8、6、8、6、8。两次暂停帧号可随网络时序变化，同一轮两端必须相等。目标 71 的生命值只从 100 降到 75 一次。可靠删除后再次攻击应在客机拒绝。
 
+## 冻结时的单位和建筑
+
+房主编码后按本地映射读取每个单位和建筑的 ObjectId、LocalTransform、Health、Disabled，并沿 HealthBarReference.Bar 取得 BarFillPercent.Value。没有血条引用时保留空值，已有非空引用必须存活且指向有效显示组件。房主发送前对照地图内容，客机在加载回调之前另存一份预期值。两端在 Hello 和 Ready 前重读，首批城镇同步时再核对建筑。田地单独按农场及其子实体核对。
+
+-Scenario visual 覆盖外部注入、血条错误、受击计时、禁用状态、高度和二次确认前的变化。房主应在 capture-frozen-fog 前记录一次 capture-visuals。故障查 capture-visual-failed、opening-bar、opening-display 和原有单位、建筑事件。不传输本地血条实体值。underAttackTimerEnd 对应 AttackTimer、空引用的含义、血条比例范围和载入后是否立即可读仍需实机核对。法术、指令记录采集和客机显示写入还需游戏侧适配。
+
 ## 开局实体的本局索引
 
 两端在各自的 Unity 世界中复制原始 Entity 值，使用一个本局持有的 Unity.Entities.Entity 数组。开局映射关闭前按槽逐个回读完整代次。首次城镇同步后释放原始装箱和临时组件，单位、建筑和农田仍可在同一局查询。读取时检查类型、世界和代次，再由组件读取方核对 Exists 和当前版本。开局对象失效不会改查新出生对象。原生登记端仍需提供独立的 UnitGeneration 和 BuildingToken 核对。
@@ -32,7 +38,7 @@
 
 ## 冻结时的两层战争迷雾
 
-房主的 CaptureBaseline 只提供对象、技能和指令。FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成，核对两个闭合 NativeArray 的类型、创建状态和格数，再通过 ToArray 和 Int32 数组的 Marshal.Copy 重载复制。已探索层仍须匹配随地图编码的 fogMapStatic。房主不接受适配器提供的第二套迷雾。
+房主的 CaptureCheckpoints 只提供法术和指令记录。FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成，核对两个闭合 NativeArray 的类型、创建状态和格数，再通过 ToArray 和 Int32 数组的 Marshal.Copy 重载复制。已探索层仍须匹配随地图编码的 fogMapStatic。房主不接受适配器提供的第二套迷雾。
 
 双方在 hello 和 ready 前分别回读已探索层和当前可见层。客机在 PrepareReplica 前保留独立副本。查看 capture-frozen-fog、frozen-fog-verified、frozen-fog-failed 和 failure，按 phase 与 layer 区分首轮不一致及等待期间漂移。只记录层名和格数。双端都不能靠补零或忽略长度差继续。-Scenario fog 用合成数据核对依赖任务、闭合类型、长度、释放、复制、重复来源、世界漂移、载入改写和后续变化。静态字段、泛型实例、原生复制重载及计算任务完成时机仍待实机验证。
 

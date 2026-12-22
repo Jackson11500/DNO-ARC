@@ -35,8 +35,9 @@ namespace DnoCoop.Il2Cpp
         bool DecoderVerified { get; }
         bool Unloaded { get; }
         bool CaptureContractVerified { get; }
-        // Supply objects, spells and orders only. The frozen host reads fog directly.
-        MapReplica CaptureBaseline(NativeCapture mapping, NativeSaveFacts facts);
+        // Supply spell and order checkpoints only. The host reads native
+        // object state and both visibility grids directly while frozen.
+        MapReplica CaptureCheckpoints(NativeCapture mapping, NativeSaveFacts facts);
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
         // Keep the binding stable through replica restoration after Stop. Inventory,
@@ -318,7 +319,13 @@ namespace DnoCoop.Il2Cpp
                 bytes=NativeSaveCodec.EncodeForTransfer(mapping,saveVersion,selected.Freeze(),out facts);
                 if(!guarded()) throw new InvalidOperationException("Lost world during encoding");
                 trace.Mark("copy-baseline",new { bytes=bytes.Length, references=facts.References.Count });
-                baseline=game.CaptureBaseline(mapping,facts);
+                baseline=game.CaptureCheckpoints(mapping,facts);
+                if(baseline==null || baseline.Objects!=null || baseline.Commands==null || baseline.Spells==null)
+                    throw new InvalidOperationException("Invalid opening checkpoints");
+                CheckFrozen();
+                native.SealOpening(facts,frame.Value.EntityVersion);
+                baseline.Objects=native.Opening.CaptureVisuals(facts,trace);
+                CheckFrozen();
                 trace.Mark("capture-frozen-fog",new {cells=facts.FogCells});
                 if(facts.FogCells!=fogCells)throw new InvalidOperationException("Invalid native fog grid");
                 FrozenVisibility.Capture(baseline,fogCells,CheckFrozen);
@@ -458,6 +465,7 @@ namespace DnoCoop.Il2Cpp
                         native.CheckBuildings(files.Baseline,files.DirectoryFacts);
                         trace.Mark("isolate-replica");
                         native.BindReplica();
+                        native.Opening.RememberBuildings(files.Baseline,files.DirectoryFacts);
                         replica.BeginPartyLoad();
                         began=true;
                         CheckArmed();
@@ -467,7 +475,11 @@ namespace DnoCoop.Il2Cpp
                         trace.Mark("wait-binding");
                     });
                 }
-                else began=true;
+                else
+                {
+                    native.Opening.RememberBuildings(files.Baseline,files.DirectoryFacts);
+                    began=true;
+                }
             }
             if(!host && !replica.FrozenAndBound) return;
             if(!frame.HasValue) PinFrame();
@@ -495,7 +507,7 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("apply-initial-pause");
             game.ApplyTime(LaunchSession.InitialPause,host);
             CheckFrozen();
-            native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
+            if(!host)native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
                 ()=>native.Handle,native.Index) { Trace=trace };

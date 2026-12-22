@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -128,6 +128,9 @@ if($Members){
         'Unity.Entities|Unity.Entities.EntityManager/EntityManagerDebug|method|GetComponentBoxed|2|System.Object|Unity.Entities.Entity entity, Unity.Entities.ComponentType type',
         'Unity.Entities|Unity.Entities.ComponentType|static method|ReadOnly|1|Unity.Entities.ComponentType|System.Type type',
         'Door407.DOTS.Core.Runtime.Components|Door407.DOTS.Core.Runtime.Components.ObjectId|field|value||System.Int32',
+        'DNO.Main|Components.Health|field|underAttackTimerEnd||System.Single',
+        'DNO.Main|Components.HealthBarReference|field|Bar||Unity.Entities.Entity',
+        'DNO.Main|Components.BarFillPercent|field|Value||System.Single',
         'DNO.Main|Components.RawComponents.Orientation|field|value||Utility.EnumsStorage.OrientationType',
         'DNO.Main|Utility.EnumsStorage.OrientationType|field|value__||System.Byte',
         'Unity.Transforms|Unity.Transforms.Parent|field|Value||Unity.Entities.Entity',
@@ -401,6 +404,12 @@ if($ProcessPair) {
         $fog=@($rows|Where-Object action -eq 'frozen-fog-verified')
         $uploads=@($rows|Where-Object action -eq 'frozen-fog-uploaded')
         $captures=@($rows|Where-Object action -eq 'capture-frozen-fog')
+        $visual=@($rows|Where-Object action -eq 'capture-visuals')
+        if(($role -eq 'host' -and ($visual.Count -ne 1 -or $visual[0].data.units -ne 1 -or
+            $visual[0].data.buildings -ne 1 -or $visual[0].data.bars -ne 1 -or
+            $visual[0].line -ge $captures[0].line)) -or ($role -eq 'guest' -and $visual.Count -ne 0)){
+            throw "Unverified $role frozen visuals"
+        }
         if($fog.Count -ne 2 -or ($fog.data.phase -join ',') -ne 'hello,ready' -or
             ($fog.data.cells -join ',') -ne '4,4' -or $fog[1].line -ge $start[0].line -or
             ($role -eq 'host' -and ($uploads.Count -ne 0 -or $captures.Count -ne 1 -or $captures[0].line -ge $fog[0].line)) -or

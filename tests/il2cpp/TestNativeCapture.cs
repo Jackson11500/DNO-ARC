@@ -232,7 +232,10 @@ namespace DnoCoop.Il2Cpp
                 case "citizens": return (P)117;
                 case "isGhostCitizen": return Fault=="missing crew"?(P)1:P.Zero;
                 case "corpsesSaveData": return Corpses;
-                case "m_RawData": return (P)(long)(Fault == "zero key" ? 0 : index == 1 || Fault == "duplicate key" ? KeyA : KeyB);
+                case "m_RawData":
+                    if (obj!=(P)601 && obj!=(P)602)throw new Exception("not an entity copy");
+                    if (Fault=="late generation" && Maps==0 && obj==(P)602)return (P)(long)KeyA;
+                    return (P)(long)(Fault == "zero key" ? 0 : obj==(P)601 || Fault == "duplicate key" ? KeyA : KeyB);
                 case "referenceId":
                     if (obj == (P)116 || obj == (P)118) return (P)103;
                     if (obj == (P)113) return (P)101;
@@ -319,7 +322,8 @@ namespace DnoCoop.Il2Cpp
                     return Flag(++index <= 2);
                 case "get_Current": return (P)94;
                 case "get_Key": return (P)(600 + index);
-                case "Exists": return Flag(Fault != "missing entity");
+                case "Exists": return Flag(Fault != "missing entity" &&
+                    !(Fault=="gone on release" && Maps==0 && args[0]==(P)602));
                 case "get_Item":
                     if (obj != Map || args[0] != (P)(600 + index)) throw new Exception("Unrelated map key");
                     ++Reads;
@@ -363,7 +367,8 @@ namespace DnoCoop.Il2Cpp
                 delegate {
                     ++boundary;
                     return fault != "unfrozen" && !(boundary == 2 && fault == "lost boundary before save") &&
-                        !(boundary == 3 && fault == "lost boundary after save");
+                        !(Native.Reads==2 && Native.Maps==0 && fault == "lost boundary after save") &&
+                        !(Native.Maps==1 && Native.Reads==0 && fault=="lost boundary after build");
                 }, () => fault != "not verified",actor);
         }
         static void Reject(string fault, bool noNativeCalls)
@@ -387,20 +392,25 @@ namespace DnoCoop.Il2Cpp
 
             int selected=0;
             using(var mapped=Capture("",(key,entity)=>{
-                if(Native.Maps!=1 || Native.Iterators!=1 || key!=101+selected || (int)entity!=key+500)
+                if(Native.Maps!=0 || Native.Iterators!=0 || key!=101+selected || (int)entity!=key+500)
                     throw new Exception("stale or unrelated mapping");
                 selected++;
-            }))Check(selected==2 && Native.Pins==1,"live unit and building boxes only while mapping exists");
-            foreach(var mode in new[]{"miss actor","duplicate actor","read failure","missing field","missing crew"})
+            }))Check(selected==2 && Native.Pins==1,"stable entity copies published only after temporary mapping release");
+            foreach(var mode in new[]{"miss actor","duplicate actor","read failure","missing field","missing crew",
+                "duplicate ref","duplicate key","late generation","gone on release","cursor disposal","map disposal",
+                "first world replaced on release","lost boundary after save","lost boundary after build"})
             {
+                int handed=0;
                 try
                 {
                     using(var failed=Capture(mode,(key,entity)=>{
+                        ++handed;
                         if(mode=="read failure")throw new InvalidDataException("interrupted read");
                     }))throw new Exception("accepted bad mapping");
                 }
                 catch(InvalidDataException){}
-                Check(Native.Pins==0 && Native.Maps==0 && Native.Iterators==0,"release on "+mode);
+                Check(handed==(mode=="read failure"?1:0) && Native.Pins==0 && Native.Maps==0 && Native.Iterators==0,
+                    "no partial map publication and no leaked entity on "+mode);
             }
             var snapshot = Capture("");
             ulong id;

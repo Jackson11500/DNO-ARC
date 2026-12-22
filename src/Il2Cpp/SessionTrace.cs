@@ -130,6 +130,13 @@ namespace DnoCoop.Il2Cpp
                     case "Host revision changed after generation": reason="host-revision-drift";break;
                     case "Invalid world or frozen tick": reason="wrong-frame";break;
                     case "Lost world ownership": reason="world-or-step-changed";break;
+                    case "Frozen host capture: invalid opening reference":
+                    case "Frozen host capture: missing opening entity": reason="capture-directory";break;
+                    case "Frozen host capture: invalid or duplicate local entity":
+                    case "Frozen host capture: invalid or duplicate save reference":
+                    case "Frozen host capture: mapping changed during capture": reason="capture-mapping";break;
+                    case "Frozen host capture: opening actor changed after capture": reason="capture-generation";break;
+                    case "Frozen host capture: not at a frozen job boundary": reason="capture-unfrozen";break;
                     case "Capture contract unavailable": reason="capture-disabled";break;
                     case "Replica fence lost": reason="replica-fence-lost";break;
                     case "Unverified ECS state pointer": reason="replica-state-type";break;

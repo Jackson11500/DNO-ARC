@@ -66,6 +66,54 @@ namespace DnoCoop.Il2Cpp
             CorpseReferences = null;
         }
 
+        // get_Key returns an Entity value, not a reference into the native
+        // table. Keep only the boxes needed by this match. A bad last row,
+        // iterator failure or failed Temp disposal must not expose a prefix.
+        sealed class PendingActors : IDisposable
+        {
+            struct Item
+            {
+                internal int Id;
+                internal N.Ref Box;
+            }
+
+            readonly List<Item> items = new List<Item>();
+            int released;
+
+            internal void Keep(int id,P entity)
+            {
+                var box = new N.Ref(entity);
+                try { items.Add(new Item { Id=id, Box=box }); }
+                catch { box.Dispose(); throw; }
+            }
+
+            internal void Publish(NativeCapture capture,P manager,Action checkSource,Action<int,P> actor)
+            {
+                // Validate all retained generations before lending any box.
+                foreach (var item in items)
+                {
+                    P entity = item.Box.Value;
+                    ulong raw = N.ReadUInt64(N.Field(entity,"m_RawData")), actual;
+                    Require(capture.TryReference(capture.generation,raw,out actual) && actual==(ulong)item.Id &&
+                        N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity))), "opening actor changed after capture");
+                }
+                checkSource();
+                for (; released<items.Count; ++released)
+                {
+                    var item=items[released];
+                    actor(item.Id,item.Box.Value);
+                    // NativeOpening owns its own pin after the callback.
+                    item.Box.Dispose();
+                }
+            }
+
+            public void Dispose()
+            {
+                for (; released<items.Count; ++released) items[released].Box.Dispose();
+                items.Clear();
+            }
+        }
+
         static void Require(bool ok, string detail)
         {
             if (!ok) throw new InvalidDataException("Frozen host capture: " + detail);
@@ -247,6 +295,7 @@ namespace DnoCoop.Il2Cpp
                     P defaults = N.Field(loader, "_defaultSettings"), settings = N.Field(loader, "_currentSettings");
                     Require(settings == submitted, "foreign start settings");
                     Action checkSource = () => {
+                        Guard(room, selection, frozenJobBoundary, versionVerified);
                         checkOwner();
                         Require(N.Int(N.ValueCall(manager, "get_Version")) == before &&
                             SystemInWorld(world, SystemType) == system && SystemInWorld(world, Loader) == loader,
@@ -257,9 +306,16 @@ namespace DnoCoop.Il2Cpp
                     var result = new NativeCapture(worldSequence);
                     try
                     {
-                        result.Collect(contract, manager, system, defaults, settings, selection, saveVersion, checkSource, actor);
-                        Guard(room, selection, frozenJobBoundary, versionVerified);
-                        checkSource();
+                        using (var pending = actor==null ? null : new PendingActors())
+                        {
+                            result.Collect(contract, manager, system, defaults, settings, selection, saveVersion, checkSource, pending);
+                            checkSource();
+                            if (pending!=null)
+                            {
+                                pending.Publish(result,manager,checkSource,actor);
+                                checkSource();
+                            }
+                        }
                         return result;
                     }
                     catch { result.Dispose(); throw; }
@@ -268,7 +324,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         unsafe void Collect(Contract contract, P manager, P system, P defaults, P settings,
-            LobbySelection selection, int saveVersion, Action checkOwner, Action<int,P> actor)
+            LobbySelection selection, int saveVersion, Action checkOwner, PendingActors pending)
         {
             P temp = N.ExactObject(N.StaticField("Unity.Collections.AllocatorManager", "Temp"), contract.TempClass);
             Require(N.Int(N.ValueCall(temp, "get_ToAllocator")) == N.Int(N.StaticField("Unity.Collections.Allocator", "Temp")),
@@ -294,7 +350,7 @@ namespace DnoCoop.Il2Cpp
                     }
                     checkOwner();
                     ValidateData(selection, saveVersion);
-                    ReadMapping(contract, manager, map, actor);
+                    ReadMapping(contract, manager, map, pending);
                 }
                 finally
                 {
@@ -318,10 +374,10 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        void ReadMapping(Contract contract, P manager, P map, Action<int,P> actor)
+        void ReadMapping(Contract contract, P manager, P map, PendingActors pending)
         {
             HashSet<int> wanted=null;
-            if(actor!=null)
+            if(pending!=null)
             {
                 wanted=new HashSet<int>();
                 SelectActors(wanted,"units",100000);
@@ -351,7 +407,7 @@ namespace DnoCoop.Il2Cpp
                     int reference = N.Int(N.Field(mapping, "referenceId"));
                     Require(reference > 0 && ids.Add((ulong)reference), "invalid or duplicate save reference");
                     references.Add(local, (ulong)reference);
-                    if(wanted!=null && wanted.Remove(reference))actor(reference,entity);
+                    if(wanted!=null && wanted.Remove(reference))pending.Keep(reference,entity);
                 }
             }
             finally

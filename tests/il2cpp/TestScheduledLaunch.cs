@@ -188,6 +188,16 @@ static partial class TestCoopSession
         catch(InvalidOperationException){Check(true,message);}
     }
 
+    internal static NativeBuild FixtureBuild(string dir)
+    {
+        string root=AppDomain.CurrentDomain.BaseDirectory;
+        string game=Path.Combine(dir,"game.fixture"),metadata=Path.Combine(dir,"metadata.fixture");
+        File.WriteAllBytes(game,new byte[]{8,9,10});
+        File.WriteAllBytes(metadata,new byte[]{2,3,5});
+        return new NativeBuild(new[]{game,metadata,typeof(TestCoopSession).Assembly.Location,
+            Path.Combine(root,"DnoCoop.Core.dll"),Path.Combine(root,"DnoCoop.Transport.dll"),Path.Combine(root,"LiteNetLib.dll")});
+    }
+
     static void LoaderWindows()
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",

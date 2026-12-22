@@ -17,6 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly string configPath;
         readonly string name;
         readonly string fingerprint;
+        internal string BuildFingerprint { get { return fingerprint; } }
         LobbyConnection connection;
         bool host, selectionOnly;
         string endpoint;

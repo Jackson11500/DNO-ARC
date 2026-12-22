@@ -747,6 +747,8 @@ static partial class TestCoopSession
         public void ValidatePayload(string path,SessionManifest m)
         {
             if(!File.Exists(path) || m.Map!=-119 || m.Difficulty!=5 || NativeCapture.Open!=0) throw new InvalidDataException();
+            if(Match!=null && (m.ContentHash!=new string('F',64) || m.GameHash==m.AdapterHash ||
+                m.SchemaHash==new string('C',64)))throw new Exception("stale build or pre-edit map manifest");
             // The guest validates the partial offer. The receiver publishes
             // the file and receipt only after that callback returns.
             pathToLoad=Path.Combine(Path.GetDirectoryName(path),"world.json");
@@ -1003,6 +1005,7 @@ static partial class TestCoopSession
         string dir=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Guid.NewGuid().ToString("N"))).FullName;
         var identity=new SessionManifest{GameHash=new string('A',64),AdapterHash=new string('B',64),
             SchemaHash=new string('C',64),ContentHash=new string('D',64)};
+        var build=fault!=null && fault.StartsWith("claim-",StringComparison.Ordinal)?FixtureBuild(dir):null;
         var rooms=new Room[players]; var sessions=new CoopSession[players]; var drivers=new Driver[players];
         int port;
         using(var s=new UdpClient(new IPEndPoint(IPAddress.Loopback,0)))port=((IPEndPoint)s.Client.LocalEndPoint).Port;
@@ -1010,7 +1013,7 @@ static partial class TestCoopSession
         {
             for(int i=0;i<players;i++)
             {
-                rooms[i]=new Room(dir,"peer"+i,identity.GameHash);
+                rooms[i]=new Room(dir,"peer"+i,build==null?identity.GameHash:build.Fingerprint);
                 drivers[i]=new Driver(i==0,true,players==6 ? ((1UL<<40)+(ulong)i) : 0);
                 drivers[i].HasSkills=i==0 && (fault=="skills" || fault=="skill-readback");
                 Func<int,int,LobbySelection> resolve=(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
@@ -1019,7 +1022,10 @@ static partial class TestCoopSession
                 {
                     var adapter=drivers[i];
                     if(i!=0)adapter.World.Binding=adapter.WorldBinding;
-                    adapter.Match=new NativeMatch(i==0,adapter,i==0?null:adapter.World,adapter.BindLaunch,dir,identity,Console.WriteLine);
+                    adapter.Match=new NativeMatch(i==0,adapter,i==0?null:adapter.World,adapter.BindLaunch,dir,build,Console.WriteLine);
+                    using(var wrong=new Room(dir,"wrong",identity.GameHash))
+                        DeniedSchedule(()=>NativeMatch.ConfigureRoom(adapter.Match,wrong,resolve),
+                            "reject a room built from unrelated local inputs");
                     NativeMatch.ConfigureRoom(adapter.Match,rooms[i],resolve);
                 }
                 else rooms[i].Configure(resolve,s=>true);

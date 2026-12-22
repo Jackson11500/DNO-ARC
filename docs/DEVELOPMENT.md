@@ -20,6 +20,10 @@ NativeReplicaWorld 在初始化边界解析本局已有的 GameWorldLoaderSystem
 
 -Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认引擎是否需要独立的场景流式加载步骤、启动动作的实际挂接点、四个回调的顺序和系统启用状态。未观察到预期回调时不得放开模拟。
 
+## 版本与最终选图
+
+NativeBuild 从大厅已有六项文件摘要派生本机游戏和模组指纹，保持原握手值。Room 和 NativeMatch 须使用同一份版本信息。房间提交后，用当前本地 WorldContract 键表和双方确认的 MapContentHash 生成本局清单，换图前的值不得沿用。清单仅表示输入一致，不能替代格式、文件及实际世界复核。TestEntry 使用独立目录和合成文件验证组合顺序，-ProcessPair 使用测试程序及依赖走同一路径，并检验开局时采用客机换图后的内容标识。
+
 ## 按改动选择检查
 
 需要 64 位 Windows、.NET Framework 编译器、.NET 8 和项目匹配的本地构建依赖。脚本按 [Il2CppReferences.ps1](../build/Il2CppReferences.ps1) 定位运行库，并从 `artifacts/build/mod` 引用 DnoCoop.Core、DnoCoop.Transport 和 LiteNetLib。公开源码不附带这些二进制文件。

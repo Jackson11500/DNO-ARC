@@ -4,7 +4,6 @@ using System.Diagnostics;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Threading;
 using DnoCoop.Il2Cpp;
 using N = DnoCoop.Il2Cpp.Native;
@@ -26,7 +25,8 @@ namespace Doorstop
         static readonly Callback callback = Poll;
         static readonly Stopwatch clock = new Stopwatch();
         static readonly string[] dependencies = { "DnoCoop.Core", "DnoCoop.Transport", "LiteNetLib" };
-        static string root, libs, logFile, fingerprint, data;
+        static string root, libs, logFile, data;
+        static NativeBuild build;
         static UIntPtr timer;
         static int started, busy;
         static long nextSearch;
@@ -38,13 +38,13 @@ namespace Doorstop
         static NativeMatch match;
         // Only an installed native adapter may supply this factory. Without
         // it, both the room handshake and the UI remain selection-only.
-        internal static Func<bool,P,string,NativeMatch> MatchFactory {get;set;}
+        internal static Func<bool,P,string,NativeBuild,NativeMatch> MatchFactory {get;set;}
 
         internal static NativeMatch PrepareMatch(bool host,P owner)
         {
             if(match!=null)throw new InvalidOperationException("Previous world is still unloading");
             var factory=MatchFactory;
-            return factory==null?null:factory(host,owner,data);
+            return factory==null?null:factory(host,owner,data,build);
         }
 
         internal static void EnterMatch(NativeMatch prepared,ref Room room)
@@ -156,21 +156,15 @@ namespace Doorstop
 
         internal static string Fingerprint()
         {
-            if (fingerprint != null) return fingerprint;
+            if (build != null) return build.Fingerprint;
             var files = new List<string> {
                 Path.Combine(root, "GameAssembly.dll"),
                 Path.Combine(root, @"Diplomacy is Not an Option_Data\il2cpp_data\Metadata\global-metadata.dat"),
                 typeof(Entrypoint).Assembly.Location
             };
             foreach (string name in dependencies) files.Add(Path.Combine(libs, name + ".dll"));
-            using (var sha = SHA256.Create())
-            {
-                var bytes = new List<byte>();
-                foreach (string path in files)
-                    using (var input = File.OpenRead(path)) bytes.AddRange(sha.ComputeHash(input));
-                fingerprint = BitConverter.ToString(sha.ComputeHash(bytes.ToArray())).Replace("-", "");
-            }
-            return fingerprint;
+            build=new NativeBuild(files);
+            return build.Fingerprint;
         }
 
         internal static void Log(string message)

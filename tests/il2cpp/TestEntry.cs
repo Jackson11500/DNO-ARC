@@ -78,9 +78,12 @@ static class TestEntry
         string[] names = { "DnoCoop.Core", "DnoCoop.Transport", "LiteNetLib" };
         var files = new[] { native, metadata, plugin }.Concat(names.Select(n => Path.Combine(libs, n + ".dll")));
         string fingerprint = (string)Invoke("Fingerprint");
+        string nativeHash,adapterHash;
         using (var sha = SHA256.Create())
         {
             byte[] hashes = files.SelectMany(f => sha.ComputeHash(File.ReadAllBytes(f))).ToArray();
+            nativeHash=BitConverter.ToString(sha.ComputeHash(hashes.Take(64).ToArray())).Replace("-","");
+            adapterHash=BitConverter.ToString(sha.ComputeHash(hashes.Skip(64).ToArray())).Replace("-","");
             Check(fingerprint == BitConverter.ToString(sha.ComputeHash(hashes)).Replace("-", ""), "six fingerprint inputs match");
         }
         var resolver = (ResolveEventHandler)Delegate.CreateDelegate(typeof(ResolveEventHandler), entry.GetMethod("Resolve", Static));
@@ -90,6 +93,24 @@ static class TestEntry
         AppDomain.CurrentDomain.AssemblyResolve += resolver;
         try
         {
+            var build=entry.GetField("build",Static).GetValue(null);
+            var buildType=build.GetType();
+            var forMap=buildType.GetMethod("ForMap",BindingFlags.NonPublic|BindingFlags.Instance);
+            Func<string,object> manifest=hash=>forMap.Invoke(build,new object[]{hash});
+            var first=manifest(new string('E',64));
+            var next=manifest(new string('F',64));
+            Func<object,string,string> getHash=(m,key)=>(string)m.GetType().GetField(key).GetValue(m);
+            Check(getHash(first,"GameHash")==nativeHash && getHash(first,"AdapterHash")==adapterHash,
+                "manifest separates local game and plugin inputs");
+            Check(getHash(next,"SchemaHash").Length==64 && getHash(next,"SchemaHash")!=new string('0',64) &&
+                getHash(first,"SchemaHash")==getHash(next,"SchemaHash") && getHash(first,"ContentHash")==new string('E',64) &&
+                getHash(next,"ContentHash")==new string('F',64),"map revision cannot mutate previous manifest");
+            bool refused=false;
+            try {manifest(new string('0',64));}
+            catch(TargetInvocationException e) {refused=e.InnerException is InvalidDataException;}
+            Check(refused,"no zero catalog identity");
+            Check(Invoke("PrepareMatch",true,(IntPtr)1)==null && Invoke("PrepareMatch",false,(IntPtr)1)==null,
+                "no host or guest match without a native adapter");
             Type room = assembly.GetType("DnoCoop.Il2Cpp.Room", true);
             MethodInfo tick = room.GetMethod("Tick"), status = room.GetMethod("Status");
             int port = FreePort();

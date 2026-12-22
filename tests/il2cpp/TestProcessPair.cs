@@ -84,7 +84,7 @@ static partial class TestCoopSession
         return d.Accepted;
     }
 
-    static void PairPlay(bool host, Room room, Driver d, string path, SessionManifest identity, Process guest=null)
+    static void PairPlay(bool host, Room room, Driver d, string path, Process guest=null)
     {
         Action lobby=()=>{room.Tick();if(!room.Active)throw new IOException(room.Status());};
         Wait(()=>room.Joined && room.Selection!=null,lobby);
@@ -205,9 +205,8 @@ static partial class TestCoopSession
             throw new ArgumentException("Expected local guest endpoint");
         string path=Directory.CreateDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,
             Guid.NewGuid().ToString("N"))).FullName;
-        var id=new SessionManifest{GameHash=new string('A',64),AdapterHash=new string('B',64),
-            SchemaHash=new string('C',64),ContentHash=new string('D',64)};
-        using(var room=new Room(path,host?"host":"guest",id.GameHash))
+        var id=TestCoopSession.FixtureBuild(path);
+        using(var room=new Room(path,host?"host":"guest",id.Fingerprint))
         {
             var driver=new Driver(host,true,host?0UL:1UL<<40);
             driver.Tick=driver.LocalSteps=0;
@@ -215,7 +214,7 @@ static partial class TestCoopSession
             if(!host)driver.World.Binding=driver.WorldBinding;
             driver.Match=new NativeMatch(host,driver,host?null:driver.World,driver.BindLaunch,path,id,Console.WriteLine);
             driver.Match.Configure(room,(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
-                MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}});
+                MapContentHash=new string(map==-119?'F':'E',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}});
             if(host)
             {
                 room.HostOnAddress(port,"127.0.0.1");
@@ -230,7 +229,7 @@ static partial class TestCoopSession
                     var output=child.StandardOutput.ReadToEndAsync();
                     var errors=child.StandardError.ReadToEndAsync();
                     Exception hostError=null;
-                    try { PairPlay(true,room,driver,path,id,child); }
+                    try { PairPlay(true,room,driver,path,child); }
                     catch(Exception e){hostError=e;}
                     // Preserve the host's original error if the guest then
                     // reports a disconnect. Only wait for this child.
@@ -245,7 +244,7 @@ static partial class TestCoopSession
             else
             {
                 room.Join("127.0.0.1",port,"");
-                PairPlay(false,room,driver,path,id);
+                PairPlay(false,room,driver,path);
                 Console.WriteLine("Guest checks passed "+checks);
             }
         }

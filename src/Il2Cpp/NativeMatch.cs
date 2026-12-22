@@ -18,7 +18,8 @@ namespace DnoCoop.Il2Cpp
         readonly Action<NativeLaunch> connect;
         readonly Action<string> log;
         readonly string directory;
-        readonly SessionManifest build;
+        readonly NativeBuild build;
+        SessionManifest manifest;
         Room room;
         LobbySelection choice;
         NativeLaunch launch;
@@ -26,23 +27,17 @@ namespace DnoCoop.Il2Cpp
         bool arming,attached,closing,closed,busy,reported;
 
         internal NativeMatch(bool host,INativeMapWorld game,INativeReplicaHooks replica,
-            Action<NativeLaunch> connect,string directory,SessionManifest build,Action<string> log)
+            Action<NativeLaunch> connect,string directory,NativeBuild build,Action<string> log)
         {
             Require(game!=null && connect!=null && host==(replica==null) &&
                 !string.IsNullOrEmpty(directory) && Path.IsPathFullyQualified(directory) && build!=null);
-            foreach(var hash in new[]{build.GameHash,build.AdapterHash,build.SchemaHash,build.ContentHash})
-            {
-                LobbyWire.CheckHash(hash);
-                Require(hash!=new string('0',64));
-            }
             this.host=host;
             this.game=game;
             this.replica=replica;
             this.connect=connect;
             this.directory=directory;
             this.log=log;
-            this.build=new SessionManifest{GameHash=build.GameHash,AdapterHash=build.AdapterHash,
-                SchemaHash=build.SchemaHash,ContentHash=build.ContentHash};
+            this.build=build;
         }
 
         static void Require(bool ok)
@@ -82,7 +77,7 @@ namespace DnoCoop.Il2Cpp
         internal void Configure(Room value,Func<int,int,LobbySelection> resolve)
         {
             Require(owner==Thread.CurrentThread.ManagedThreadId && value!=null && !value.Active &&
-                room==null && !closing && resolve!=null);
+                room==null && !closing && resolve!=null && value.BuildFingerprint==build.Fingerprint);
             value.Configure(resolve,Available);
             room=value;
         }
@@ -96,6 +91,7 @@ namespace DnoCoop.Il2Cpp
             var selected=room.Selection.Freeze();
             selected.Validate();
             Require(Available(selected) && selected.Same(room.Selection));
+            manifest=build.ForMap(selected.MapContentHash);
             choice=selected;
             started=now;
             value=null;
@@ -163,7 +159,7 @@ namespace DnoCoop.Il2Cpp
                             if(!attached && launch.ReadyToAttach)
                             {
                                 CheckRoster();
-                                launch.Attach(directory,build);
+                                launch.Attach(directory,manifest);
                                 attached=true;
                                 Report("attached",now,null);
                             }

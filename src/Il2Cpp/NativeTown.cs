@@ -45,6 +45,7 @@ namespace DnoCoop.Il2Cpp
         bool IsSection(int prefab);
         bool CanLinkWalls(int a,int b);
         bool KnownWallVisual(int prefab);
+        ulong WallModelToken(ulong model);
         // Copy the local renderer state, or null once the last link is gone.
         WallVisualRecord ReadWallVisual(ulong model);
         Native.Ref ReadBuildingEntity(ulong id,ulong token);

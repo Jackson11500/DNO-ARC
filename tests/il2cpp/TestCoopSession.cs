@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=130) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=131) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -58,6 +58,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.SaveContainer")return (IntPtr)3;
             if(type=="Unity.Collections.FixedString64Bytes")return (IntPtr)96;
             if(type=="Unity.Entities.Entity")return (IntPtr)11;
+            if(type=="Components.WallMergeGroup")return (IntPtr)131;
             if(type=="Components.Health")return (IntPtr)12;
             if(type=="Components.RawComponents.InAttackPoint")return (IntPtr)65;
             if(type=="Unity.Transforms.LocalTransform")return (IntPtr)13;
@@ -110,7 +111,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
-            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=714))return value;
+            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=717))return value;
             if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
@@ -124,6 +125,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=720 && (int)value<=740)return BufferCall((int)value,name,args);
             if((int)value>=690 && (int)value<=692)return FogObject(value,name);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)6900)return (IntPtr)690;
             if((int)value>=610 && (int)value<=612 || (int)value>=6000)return PingCall(value,name,args);
@@ -135,6 +137,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value==740)return BufferValue(name,args);
             if((int)value>=680 && (int)value<=686)return FogCall(value,name,args);
             if(value==(IntPtr)102 && name=="GetData")return (IntPtr)103;
             if(value==(IntPtr)700)return Loaded(value,name,args);
@@ -144,6 +147,8 @@ namespace DnoCoop.Il2Cpp
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
+            if(name=="Exists" && args.Length==1 && (int)args[0]>=715 && (int)args[0]<=717)
+                return (IntPtr)(Active.WallFault=="walls-buffer-gone"?0:1);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=710 && (int)args[0]<=714)return (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)709)return (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)708)
@@ -174,6 +179,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==131 || v>=715 && v<=717)return BufferField(v,name);
             if(v>=710 && v<=714 && name=="m_RawData")return (IntPtr)(long)((ulong)(v+91)+
                 (Active.Host?1000UL:2000UL)+(Active.FarmFault=="field-generation"?1UL<<32:0));
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
@@ -1565,7 +1571,9 @@ static partial class TestCoopSession
         {
             Run(3,"walls");
             foreach(string name in new[]{"endpoints","duplicate","edge","catalog","snapshot","unknown","dangling",
-                "redirect","reuse","host-view","guest-view","orphan"})Run(2,"walls-"+name);
+                "redirect","reuse","host-view","guest-view","orphan","buffer-ambiguous","buffer-type",
+                "buffer-closed","buffer-large","buffer-missing","buffer-world","buffer-target","buffer-model",
+                "buffer-extra","buffer-gone"})Run(2,"walls-"+name);
         }
         if(focus==null || focus=="farm")
         {

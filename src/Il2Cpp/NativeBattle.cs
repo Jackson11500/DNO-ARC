@@ -54,6 +54,8 @@ namespace DnoCoop.Il2Cpp
             if(rayComponents!=null)rayComponents.Dispose();
             if(buildingComponents!=null)buildingComponents.Dispose();
             if(farmComponents!=null)farmComponents.Dispose();
+            if(wallBuffer!=null)wallBuffer.Dispose();
+            if(wallTypes!=null)wallTypes.Dispose();
         }
 
         // A new read scope owns exactly one Entity, its manager and the

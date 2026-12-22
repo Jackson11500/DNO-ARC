@@ -138,7 +138,9 @@ ReadBuildingEntity 按本地登记表提供完整实体。已接双方 EntityMan
 
 主模型和附加模型共用原有 WallModelLedger。同一版本内同一模型的状态必须一致。刷新已有连接不增加引用数，删除一个使用者时保留邻墙仍用的当前模型。最后一个引用归零才应消失。两端从适配器回读显示，按 wall-publish、wall-apply 对照版本、增删数及活跃模型数。失败查 wall-failed 的 phase 和 id，再查 wall-link。
 
--Scenario walls 覆盖多人暂停连建、独立扣费、交叉拆墙和退款、同一模型变更与释放、失效端点、重复编号、快照冲突和显示残留。显示仍用本机替身。游戏侧必须提供实际墙段和城门的连接目录、原生连接采集、模型构造与回读。真实视觉、开局原有墙和城墙投石车仍待验证。
+-Scenario walls 覆盖多人暂停连建、独立扣费、交叉拆墙和退款、同一模型变更与释放、失效端点、重复编号、快照冲突和显示残留。房主在发布前只读核对涉及变化的墙体两端。NativeReadBuffer 精确选择 EntityManager.GetBuffer<T>(Entity, bool)，要求只读和闭合的 DynamicBuffer<T>。只保留方法引用，单次读取不保留缓冲区或元素。每个元素前后检查当前世界、版本和原实体代次，检查长度变化和容量。NativeWalls 对照 WallMergeGroup 的 TargetEntity、MergeEntity 和 AdditionalMergeEntity，按完整实体编号核对两侧邻接关系与模型。失败查 wall-buffer-failed、native-buffer 和 wall-entity。客机不打开建造缓冲区。
+
+这部分在模拟运行库上测试。游戏侧必须提供实际墙段和城门的连接目录、连接变化采集、模型编号绑定、构造与回读。还要实测 IL2CPP 闭合泛型、两边是否都有镜像记录、主次模型顺序以及撤销时机。真实视觉、开局原有墙和城墙投石车仍待验证。
 
 ## 建筑升级与取消
 

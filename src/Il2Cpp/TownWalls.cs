@@ -9,7 +9,8 @@ namespace DnoCoop.Il2Cpp
     {
         readonly Dictionary<ulong,WallLinkRecord> walls=new Dictionary<ulong,WallLinkRecord>();
         readonly Dictionary<ulong,int> wallDegree=new Dictionary<ulong,int>();
-        readonly HashSet<Tuple<ulong,ulong>> wallEdges=new HashSet<Tuple<ulong,ulong>>();
+        readonly Dictionary<Tuple<ulong,ulong>,ulong> wallEdges=new Dictionary<Tuple<ulong,ulong>,ulong>();
+        readonly HashSet<ulong> wallOwners=new HashSet<ulong>();
         readonly WallModelLedger wallModels=new WallModelLedger();
         readonly HashSet<ulong> wallHistory=new HashSet<ulong>();
 
@@ -57,6 +58,7 @@ namespace DnoCoop.Il2Cpp
         // revision can replace a wall segment and reconnect both neighbours.
         HashSet<ulong> ValidateWalls(Packet[] changes,ulong next)
         {
+            wallOwners.Clear();
             HashSet<ulong> touched=null,seen=null;
             foreach(var p in changes)
             {
@@ -69,6 +71,8 @@ namespace DnoCoop.Il2Cpp
                 WallCheck(next>1 && walls.ContainsKey(id),"unknown",id);
                 var old=walls[id];
                 walls.Remove(id);
+                wallOwners.Add(old.A);
+                wallOwners.Add(old.B);
                 WallCheck(wallEdges.Remove(Edge(old)),"retire",id);
                 Degree(old.A,-1);
                 Degree(old.B,-1);
@@ -93,20 +97,58 @@ namespace DnoCoop.Il2Cpp
                 else
                 {
                     WallCheck(walls.Count<WallLinkRecord.MaxLinks && wallHistory.Count<WallModelLedger.MaxHistory &&
-                        wallHistory.Add(link.Id) && wallEdges.Add(Edge(link)),"edge",link.Id);
+                        wallHistory.Add(link.Id) && wallEdges.TryAdd(Edge(link),link.Id),"edge",link.Id);
                     Degree(link.A,1);
                     Degree(link.B,1);
                 }
                 ObserveWall(link.PrimaryId,link.Primary,old,next,touched);
                 ObserveWall(link.SecondaryId,link.Secondary,old,next,touched);
+                wallOwners.Add(link.A);
+                wallOwners.Add(link.B);
                 walls[link.Id]=link;
             }
             return touched;
         }
 
+        void VerifyWallGraph(ulong next)
+        {
+            if(!host)return;
+            var visited=new HashSet<ulong>();
+            foreach(ulong owner in wallOwners)
+            {
+                if(!buildings.ContainsKey(owner))continue;
+                WallCheck(Live(owner),"owner",owner);
+                visited.Clear();
+                int degree;
+                wallDegree.TryGetValue(owner,out degree);
+                try
+                {
+                    units.VerifyWall(world,owner,tokens[owner],degree,(target,primary,secondary)=>{
+                        ulong other=units.LocalId(target);
+                        WallCheck(other!=0 && visited.Add(other) && Live(other),"neighbour",owner);
+                        var pair=Tuple.Create(Math.Min(owner,other),Math.Max(owner,other));
+                        ulong key;
+                        WallCheck(wallEdges.TryGetValue(pair,out key),"native-edge",owner);
+                        var link=walls[key];
+                        WallCheck(units.LocalId(primary)==0 && units.LocalId(secondary)==0 &&
+                            world.WallModelToken(link.PrimaryId)==primary &&
+                            (link.SecondaryId==0 ? secondary==0 : secondary!=0 &&
+                                world.WallModelToken(link.SecondaryId)==secondary),"native-model",key);
+                    });
+                    WallCheck(visited.Count==degree,"native-degree",owner);
+                }
+                catch
+                {
+                    trace.Event("wall-buffer-failed",new {revision=next,owner,degree,observed=visited.Count});
+                    throw;
+                }
+            }
+        }
+
         void VerifyWalls(Packet[] changes,HashSet<ulong> touched,ulong next)
         {
             if(touched==null)return;
+            VerifyWallGraph(next);
             int updated=0,removed=0;
             foreach(var p in changes)
             {

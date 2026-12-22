@@ -55,6 +55,11 @@ namespace DnoCoop.Il2Cpp
         {
             switch(name)
             {
+                case "Unity.Entities.EntityManager":return (P)720;
+                case "Unity.Entities.Entity":return (P)721;
+                case "System.Boolean":return (P)723;
+                case "Components.WallMergeGroup":return (P)724;
+                case "Unity.Entities.DynamicBuffer`1":return (P)734;
                 case FogType:return (P)6900;
                 case "TMPro.TMP_InputField":return (P)6010;
                 case "UnityEngine.UI.InputField":return (P)6011;

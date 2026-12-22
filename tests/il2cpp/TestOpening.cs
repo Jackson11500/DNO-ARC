@@ -152,6 +152,7 @@ namespace DnoCoop.Il2Cpp
             switch(name)
             {
                 case "value":return Class(type)==(P)93?"Unity.Entities.Entity":Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
+                case "TargetEntity":case "MergeEntity":case "AdditionalMergeEntity":
                 case "farm":return "Unity.Entities.Entity";
                 case "opened":case "toOpen":return "System.Boolean";
                 case "time":case "timeToEnd":return "System.Single";

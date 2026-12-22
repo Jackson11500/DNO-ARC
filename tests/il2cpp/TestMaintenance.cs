@@ -49,7 +49,7 @@ namespace DnoCoop.Il2Cpp
             Active.ControlFlags.TryGetValue(id,out flags);
             if(id==0 || !Active.Host && (kind==86 || (kind>=125 && kind<=128)))
                 throw new Exception("guest reading building simulation");
-            bool present=kind==90 || kind==87 || kind==13 || (kind==86 && id==153) ||
+            bool present=kind==90 || kind==87 || kind==13 || kind==131 || (kind==86 && id==153) ||
                 (kind==123 && (Active.Buildings[id].Gate.Flags&1)!=0) ||
                 (kind==124 && (Active.Buildings[id].Gate.Flags&4)!=0) ||
                 (kind==125 && (flags&32)!=0 && Active.ControlFault!="maintenance-marker") ||

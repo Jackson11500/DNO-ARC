@@ -5,11 +5,114 @@ using System.Linq;
 using DnoCoop.Core;
 using DnoCoop.Il2Cpp;
 
+namespace DnoCoop.Il2Cpp
+{
+    internal static partial class Native
+    {
+        internal static Ref AtomBoolean(bool value)
+        {
+            if(!value)throw new Exception("mutable buffer requested");
+            return new Ref((IntPtr)6401);
+        }
+        internal static IntPtr LoadArray(string type,params IntPtr[] arguments)
+        {
+            if(type=="System.Type" && arguments.Length==1 && arguments[0]==(IntPtr)724)return (IntPtr)735;
+            if(type=="System.Object" && arguments.Length==2 && arguments[0]==(IntPtr)708 &&
+                arguments[1]==(IntPtr)6401)return (IntPtr)736;
+            throw new Exception("bad generic arguments");
+        }
+        internal static string Text(IntPtr value)
+        {
+            if(value!=(IntPtr)726)throw new Exception("bad generic name");
+            return "GetBuffer";
+        }
+
+        // The first overload is GetBuffer(SystemHandle,bool). Exercising the
+        // production method search ensures it cannot be chosen by arity alone.
+        static unsafe IntPtr BufferCall(int v,string name,IntPtr[] args)
+        {
+            string fault=Active.WallFault;
+            if(!Active.Host || Active.ReadingBuilding==0 || Active.CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("buffer outside host access");
+            switch(name)
+            {
+                case "GetMethods":return (IntPtr)725;
+                case "get_Length":return (IntPtr)(v==725 || v==728 || v==729?2:1);
+                case "GetValueImpl":
+                    int i=*(int*)args[0];
+                    if(v==725)return (IntPtr)(727+i*3);
+                    if(v==728)return (IntPtr)(i==1?733:731);
+                    if(v==729)return (IntPtr)(i==1?733:732);
+                    if(v==737)return (IntPtr)(fault=="walls-buffer-type"?722:724);
+                    throw new Exception("bad buffer array");
+                case "get_Name":return (IntPtr)726;
+                case "get_IsGenericMethodDefinition":return (IntPtr)1;
+                case "get_IsStatic":return IntPtr.Zero;
+                case "get_ParameterType":return (IntPtr)(v==733?723:v==732 || fault=="walls-buffer-ambiguous"?721:722);
+                case "GetParameters":return (IntPtr)(v==727?728:729);
+                case "GetGenericArguments":return (IntPtr)737;
+                case "get_IsGenericType":return (IntPtr)1;
+                case "GetGenericTypeDefinition":return (IntPtr)734;
+                case "get_ReturnType":return (IntPtr)739;
+                case "get_ContainsGenericParameters":return IntPtr.Zero;
+                case "MakeGenericMethod":
+                    if(v!=730 || args[0]!=(IntPtr)735)throw new Exception("selected wrong overload");
+                    return (IntPtr)738;
+                case "Invoke":
+                    if(v!=738 || args[0]!=(IntPtr)2 || args[1]!=(IntPtr)736)throw new Exception("bad buffer invoke");
+                    ++Active.BufferReads;
+                    return (IntPtr)740;
+                case "GetType":return (IntPtr)739;
+            }
+            throw new Exception(name);
+        }
+
+        static WallLinkRecord row;
+        static unsafe IntPtr BufferValue(string name,IntPtr[] args)
+        {
+            var fault=Active.WallFault;
+            ulong id=Active.ReadingBuilding;
+            var links=Active.Links.Values.Where(l=>l.A==id || l.B==id).ToArray();
+            if(name=="get_IsCreated")return (IntPtr)(fault=="walls-buffer-closed"?0:1);
+            if(name=="get_Length")return (IntPtr)(fault=="walls-buffer-large"?1025:
+                fault=="walls-buffer-missing"?0:links.Length);
+            if(name!="get_Item")throw new Exception("write to merge group");
+            int i=*(int*)args[0];
+            row=links[i];
+            if(fault=="walls-buffer-world")++Active.Version;
+            return (IntPtr)131;
+        }
+        static IntPtr BufferField(int v,string name)
+        {
+            bool first=Active.ReadingBuilding==row.A;
+            if(v==131)
+            {
+                if(name=="TargetEntity")return (IntPtr)715;
+                if(name=="MergeEntity")return (IntPtr)716;
+                if(name=="AdditionalMergeEntity")return (IntPtr)717;
+            }
+            if(name!="m_RawData")throw new Exception(name);
+            ulong token=v==715?Active.BuildingToken(first?row.B:row.A,0):
+                Active.WallModelToken(v==716?row.PrimaryId:row.SecondaryId);
+            if(!first && v==715 && Active.WallFault=="walls-buffer-target")token^=1UL<<32;
+            if(!first && v==716 && Active.WallFault=="walls-buffer-model")token^=1UL<<32;
+            if(v==717 && Active.WallFault=="walls-buffer-extra")token=0;
+            return (IntPtr)(long)token;
+        }
+    }
+}
+
 static partial class TestCoopSession
 {
     internal sealed partial class Driver
     {
         internal string WallFault;
+        internal int BufferReads;
+        public ulong WallModelToken(ulong id)
+        {
+            if(!Host)throw new Exception("guest merge buffer");
+            return !Models.ContainsKey(id)?0:(1UL<<44)+id;
+        }
         internal readonly Dictionary<ulong,WallLinkRecord> Links=new Dictionary<ulong,WallLinkRecord>();
         internal readonly Dictionary<ulong,WallVisualRecord> Models=new Dictionary<ulong,WallVisualRecord>();
         public bool CanLinkWalls(int a,int b){return a==332 && b==332;}
@@ -109,7 +212,9 @@ static partial class TestCoopSession
         {
             Abort(()=>Wait(()=>d[slot].Stopped>0,poll),d[slot],fault);
             string log=File.ReadAllText(s[slot].TracePath);
-            Check(log.Contains("wall-failed") && log.Contains("wall-link") && g.LocalSteps==0 &&
+            bool buffer=fault.StartsWith("walls-buffer-",StringComparison.Ordinal);
+            Check((buffer?log.Contains("wall-buffer-failed") && h.ReadingBuilding==0:
+                log.Contains("wall-failed") && log.Contains("wall-link")) && g.LocalSteps==0 &&
                 g.TownWrites==0 && g.Stock[1]==14,"bad wall state cannot settle, spend or run locally "+fault);
             return;
         }
@@ -129,6 +234,7 @@ static partial class TestCoopSession
         Wait(()=>d.All(p=>p.Models.Count==0 && p.Stock[1]==38),poll);
         Check(d.All(p=>p.Links.Count==0 && p.Buildings.Count==1 && p.Buildings.ContainsKey(c) && p.Paused)
             && d.Skip(1).All(p=>p.LocalSteps==0 && p.TownWrites==0),"last link releases once while paused");
+        Check(h.BufferReads>=6 && d.Skip(1).All(p=>p.BufferReads==0),"only host reads live merge buffers");
         foreach(var session in s)session.Dispose();
         Check(File.ReadAllText(s[0].TracePath).Contains("wall-publish") &&
             File.ReadAllText(s[2].TracePath).Contains("wall-apply"),"wall model lifecycle logged on both sides");

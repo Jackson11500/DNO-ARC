@@ -47,6 +47,8 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownMaintenance.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownUpgrade.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownFarm.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownWalls.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeReadBuffer.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeWalls.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownSpells.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
@@ -257,6 +259,11 @@ if($Members){
         'DNO.Main|Components.RawComponents.OverrideNextLevel|field|objectId||Door407.DOTS.Core.Runtime.Components.ObjectId',
         'DNO.Main|Components.Structs.NextLevelBaseData|field|objectId||Door407.DOTS.Core.Runtime.Components.ObjectId',
         'DNO.Main|Components.FarmField|field|farm||Unity.Entities.Entity',
+        'DNO.Main|Components.WallMergeGroup|field|TargetEntity||Unity.Entities.Entity',
+        'DNO.Main|Components.WallMergeGroup|field|MergeEntity||Unity.Entities.Entity',
+        'DNO.Main|Components.WallMergeGroup|field|AdditionalMergeEntity||Unity.Entities.Entity',
+        'Unity.Entities|Unity.Entities.DynamicBuffer`1|method|get_Length|0|System.Int32',
+        'Unity.Entities|Unity.Entities.DynamicBuffer`1|method|get_IsCreated|0|System.Boolean',
         'DNO.Main|Components.FarmData|field|farmFieldCount||System.Int32',
         'DNO.Main|Components.FarmData|field|farmFieldObjectIdValue||Door407.DOTS.Core.Runtime.Components.ObjectId',
         'DNO.Main|Components.GateState|field|opened||System.Boolean',
@@ -293,7 +300,7 @@ if($Members){
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
         'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
         'DNO.Main:Components.RawComponents.InUpgrade','DNO.Main:Components.RawComponents.OverrideNextLevel',
-        'DNO.Main:Components.Farm','DNO.Main:Components.FarmField',
+        'DNO.Main:Components.WallMergeGroup','DNO.Main:Components.Farm','DNO.Main:Components.FarmField',
         'DNO.Main:Components.RawComponents.InRepair','DNO.Main:Components.RawComponents.AutoRepair',
         'DNO.Main:Components.RawComponents.BuildingDestroyRequest',
         'DNO.Main:Components.Unit','DNO.Main:Components.BuildingBase'){
@@ -303,10 +310,15 @@ if($Members){
         $type="DNO.Main:Components.Commands.$($tag.Groups[1].Value)`tSystem.ValueType"
         if(($parents -ceq $type).Count -ne 1){throw "Missing or ambiguous native command $type"}
     }
+    $bufferReader=0
+    $bufferItem=0
     foreach($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $Members).Path)){
         $key=$line.TrimEnd()
+        if($key -cmatch '^Unity\.Entities\tUnity\.Entities\.EntityManager\tmethod\tGetBuffer\t2\t#[0-9]+\tUnity\.Entities\.Entity entity, System\.Boolean isReadOnly\z'){$bufferReader++}
+        if($key -cmatch '^Unity\.Entities\tUnity\.Entities\.DynamicBuffer`1\tmethod\tget_Item\t1\t#[0-9]+\tSystem\.Int32 index\z'){$bufferItem++}
         if($wanted.ContainsKey($key)){$wanted[$key]++}
     }
+    if($bufferReader -ne 1 -or $bufferItem -ne 1){throw 'Missing or ambiguous ECS buffer contract'}
     foreach($key in $wanted.Keys){
         if($wanted[$key] -ne 1){throw "Missing or ambiguous game member $key"}
     }

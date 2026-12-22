@@ -185,6 +185,8 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid farm field": reason="farm-record";break;
                     case "Farm entity mismatch": reason="farm-entity";break;
                     case "Farm layout mismatch": reason="farm-layout";break;
+                    case "Wall entity mismatch": reason="wall-entity";break;
+                    case "Native buffer mismatch": reason="native-buffer";break;
                     case "Wall link mismatch": reason="wall-link";break;
                     case "Upgrade replacement mismatch": reason="upgrade-replacement";break;
                     case "Upgrade settlement mismatch": reason="upgrade-settlement";break;

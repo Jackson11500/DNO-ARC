@@ -146,7 +146,7 @@ static partial class TestCoopSession
             if(host)d.HudScene=true;
             d.Released=true;
             Wait(()=>session.Running,tick);
-            Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
+            Check(d.Installs==(host?1:8) && d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
                 (host || launch.Game.ReplicaHooks.BoundActors==d.OpeningActors &&
                     d.World.BoundActors==null && d.World.Baselines==0 && d.BindingReads==3) &&

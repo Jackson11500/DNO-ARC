@@ -505,7 +505,23 @@ static partial class TestCoopSession
         var duplicate=rooms[slot];
         DeniedSchedule(()=>match.Claim(ref duplicate,3),"no second claim");
         bool pending;
-        if(fault.EndsWith("-sites",StringComparison.Ordinal))
+        if(fault=="claim-guest-partial" || fault=="claim-guest-displaced")
+        {
+            d.FailMappingInstall=fault=="claim-guest-partial";
+            d.DropManagedDuringInstall=!d.FailMappingInstall;
+            d.HoldDrain=true;
+            pending=match.Poll(4,true,false);
+            var partial=d.ReadCallbacks();
+            Check(pending && d.Installs==5 && d.DrainAttempts==1 && d.Stopped==1 &&
+                RootDispatch.Active==null && d.WorldBinding.Root.Value!=IntPtr.Zero &&
+                partial.RunGame!=IntPtr.Zero && partial.Mapped!=IntPtr.Zero &&
+                partial.Prepared==IntPtr.Zero && partial.Confirm==IntPtr.Zero,
+                "partial guest registration holds callbacks and cannot start "+fault);
+            pending=match.Poll(5,true,false);
+            Check(!pending && d.DrainAttempts==2 && d.ReadCallbacks().Same(default(NativeCallbackTable)),
+                "partial registration drains before the private binding is released");
+        }
+        else if(fault.EndsWith("-sites",StringComparison.Ordinal))
         {
             d.WrongSite=true;
             pending=match.Poll(4,true,false);
@@ -803,8 +819,48 @@ static partial class TestCoopSession
         internal NativeMatch Match;
         NativeCallbackTable callbacks;
         internal bool WrongTable,WrongSite,HoldDrain,DrainReadback;
+        internal int Installs;
+        internal bool FailMappingInstall,DropManagedDuringInstall;
         internal int DrainAttempts,NativeConfirms,NativeMaps;
 
+        public void Install(NativeLaunch owner,NativeHookPoint point,IntPtr method,IntPtr entry,int bytes)
+        {
+            if(RootDispatch.Active!=null || !WorldBinding.Matches() || Started!=0 || Loads!=0 ||
+                owner.Game.WorldBinding!=WorldBinding || owner.WorldSequence!=Generation || Stopped!=0)
+                throw new Exception("registration outside a clean handoff");
+            if(Installs==0)
+            {
+                BindLaunch(owner,true);
+            }
+            if(owner!=Launch || owner.CallbacksInstalled || entry==IntPtr.Zero ||
+                (Host?point!=NativeHookPoint.Confirm || Installs!=0:(int)point!=Installs))
+                throw new Exception("invalid installer phase");
+            var s=callbacks.Sites;
+            int width=0;
+            IntPtr site;
+            switch(point)
+            {
+                case NativeHookPoint.BeforeRunGame:site=s.RunGame;callbacks.RunGame=entry;break;
+                case NativeHookPoint.BeforeManaged:site=s.Managed;callbacks.Managed=entry;break;
+                case NativeHookPoint.BeforeUnmanaged:site=s.Unmanaged;width=s.HandleBytes;callbacks.Unmanaged=entry;break;
+                case NativeHookPoint.BeforePickables:site=s.Pickables;callbacks.Pickables=entry;break;
+                case NativeHookPoint.AfterNavigations:site=s.Mapped;width=s.MapBytes;callbacks.Mapped=entry;break;
+                case NativeHookPoint.AfterPrepare:site=s.Prepared;callbacks.Prepared=entry;break;
+                case NativeHookPoint.AfterWorldLoaded:site=s.Finished;callbacks.Finished=entry;break;
+                case NativeHookPoint.Confirm:site=s.Input;width=s.EntityBytes;callbacks.Confirm=entry;break;
+                default:throw new Exception("unknown producer");
+            }
+            if(method!=site || width!=bytes)throw new Exception("incorrect callback signature");
+            ++Installs;
+            if(SwapOnConnect)MenuChanged=true;
+            if(WrongSite)callbacks.Sites.Input=IntPtr.Zero;
+            if(point==NativeHookPoint.AfterNavigations)
+            {
+                if(FailMappingInstall)throw new InvalidOperationException("mapping attachment interrupted");
+                if(DropManagedDuringInstall)callbacks.Managed=IntPtr.Zero;
+            }
+            if(WrongTable && point==NativeHookPoint.AfterPrepare)callbacks.Mapped=callbacks.Prepared;
+        }
         public NativeCallbackTable ReadCallbacks(){return callbacks;}
         public bool Disconnect(NativeLaunch owner)
         {
@@ -1039,10 +1095,10 @@ static partial class TestCoopSession
             return Launch;
         }
 
-        internal void BindLaunch(NativeLaunch value)
+        internal void BindLaunch(NativeLaunch value,bool staged=false)
         {
             Launch=value;
-            callbacks=value.Callbacks.Table;
+            var callbacks=value.Callbacks.Table;
             if(callbacks.Generation!=Generation || callbacks.Confirm==IntPtr.Zero ||
                 Host!=(callbacks.Managed==IntPtr.Zero) || Host!=(callbacks.RunGame==IntPtr.Zero))
                 throw new Exception("wrong callback table");
@@ -1051,12 +1107,7 @@ static partial class TestCoopSession
                 (callbacks.Sites.Managed!=(IntPtr)957 || callbacks.Sites.Unmanaged!=(IntPtr)2900 ||
                 callbacks.Sites.Mapped!=(IntPtr)2902 || callbacks.Sites.RunGame!=(IntPtr)2905))
                 throw new Exception("missing original method identity");
-            if(WrongSite)
-            {
-                if(Host)callbacks.Sites.Input=IntPtr.Zero;
-                else callbacks.Sites.Mapped=callbacks.Sites.Prepared;
-            }
-            if(WrongTable)callbacks.Mapped=callbacks.Prepared;
+            this.callbacks=staged?new NativeCallbackTable{Generation=Generation,Sites=ReadSites()}:callbacks;
             if(!Host)
             {
                 Replica=Launch.Replica;

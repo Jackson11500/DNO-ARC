@@ -6,6 +6,12 @@ using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
+    internal enum NativeHookPoint
+    {
+        BeforeRunGame, BeforeManaged, BeforeUnmanaged, BeforePickables,
+        AfterNavigations, AfterPrepare, AfterWorldLoaded, Confirm
+    }
+
     // The in-process game integration supplies the original callback sites
     // and ECS operations. It cannot choose a world, a map or a launch tick.
     internal interface INativeGamePort : INativeGameplay
@@ -14,7 +20,10 @@ namespace DnoCoop.Il2Cpp
         // A missing producer or an inactive filter must clear its site.
         NativeSites ReadSites();
         NativeCallbackTable ReadCallbacks();
-        void Connect(NativeLaunch launch);
+        // Register a single listener at an already installed game interception
+        // point. ReadCallbacks must report the actual live listeners, zero for
+        // each pending point. Disconnect drains even a partially bound launch.
+        void Install(NativeLaunch owner,NativeHookPoint point,P method,P entry,int argumentBytes);
         bool Disconnect(NativeLaunch launch);
         bool InputIntercepted {get;}
         bool DecoderVerified {get;}
@@ -209,8 +218,63 @@ namespace DnoCoop.Il2Cpp
             selected=next.SelectedMap;
             selected.Validate();
             launch=next;
-            port.Connect(next);
-            Require(InputIntercepted && launch.Callbacks.Table.Same(ReadCallbacks()));
+            InstallInputsAndLoader(next);
+        }
+
+        // Gate original startup and both kinds of dispatch before permitting
+        // any loader notification. Input is the last attachment on both roles.
+        // A failed install can already own a callback, so keep the entire
+        // launch rooted until the normal stop/disconnect path proves drain.
+        void InstallInputsAndLoader(NativeLaunch next)
+        {
+            var full=next.Callbacks.Table;
+            var prefix=new NativeCallbackTable{Generation=binding.Generation,Sites=sites};
+            var point=NativeHookPoint.Confirm;
+            try
+            {
+                if(!host)
+                {
+                    point=NativeHookPoint.BeforeRunGame;
+                    prefix.RunGame=full.RunGame;
+                    Install(point,sites.RunGame,prefix.RunGame,0,prefix);
+                    point=NativeHookPoint.BeforeManaged;
+                    prefix.Managed=full.Managed;
+                    Install(point,sites.Managed,prefix.Managed,0,prefix);
+                    point=NativeHookPoint.BeforeUnmanaged;
+                    prefix.Unmanaged=full.Unmanaged;
+                    Install(point,sites.Unmanaged,prefix.Unmanaged,sites.HandleBytes,prefix);
+                    point=NativeHookPoint.BeforePickables;
+                    prefix.Pickables=full.Pickables;
+                    Install(point,sites.Pickables,prefix.Pickables,0,prefix);
+                    point=NativeHookPoint.AfterNavigations;
+                    prefix.Mapped=full.Mapped;
+                    Install(point,sites.Mapped,prefix.Mapped,sites.MapBytes,prefix);
+                    point=NativeHookPoint.AfterPrepare;
+                    prefix.Prepared=full.Prepared;
+                    Install(point,sites.Prepared,prefix.Prepared,0,prefix);
+                    point=NativeHookPoint.AfterWorldLoaded;
+                    prefix.Finished=full.Finished;
+                    Install(point,sites.Finished,prefix.Finished,0,prefix);
+                }
+                point=NativeHookPoint.Confirm;
+                prefix.Confirm=full.Confirm;
+                Install(point,sites.Input,prefix.Confirm,sites.EntityBytes,prefix);
+                Require(prefix.Same(full));
+            }
+            catch(Exception ex)
+            {
+                next.Report("hook-install-failed-"+point,ex);
+                throw;
+            }
+        }
+
+        void Install(NativeHookPoint point,P method,P entry,int size,NativeCallbackTable expected)
+        {
+            Require(method!=P.Zero && entry!=P.Zero && size>=0 && !stopping && Live && InputIntercepted &&
+                !port.Unloaded && port.Menu==menu);
+            port.Install(launch,point,method,entry,size);
+            Require(!stopping && Live && InputIntercepted && !port.Unloaded && port.Menu==menu &&
+                expected.Same(port.ReadCallbacks()));
         }
 
         public NativeCallbackTable ReadCallbacks()

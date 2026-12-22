@@ -1690,7 +1690,8 @@ static partial class TestCoopSession
         {
             if(FailStop){FailStop=false;throw new InvalidOperationException("stop failed");}
             Stopped++;
-            if(WorldBinding!=null && (Host || Replica.Sequence==0))WorldBinding.Dispose();
+            if(WorldBinding!=null && (Launch==null || !(Launch.Game is NativeMapWorld)) &&
+                (Host || Replica.Sequence==0))WorldBinding.Dispose();
         }
     }
     static void Abort(Action action,Driver driver,string label)
@@ -3378,6 +3379,8 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-duplicate-unload");
             Run(2,"claim-guest-sites");
             Run(2,"claim-host-sites");
+            Run(2,"claim-guest-partial");
+            Run(2,"claim-guest-displaced");
             Run(2,"claim-guest-table");
             Run(2,"schedule-host-drain");
             Run(2,"schedule-guest-drain");

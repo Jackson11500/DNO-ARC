@@ -204,9 +204,19 @@ namespace DnoCoop.Il2Cpp
 
         // No blanket grant to a group. Even if Unity nests a whitelisted
         // root inside Presentation, Simulation and Initialization stay shut.
+        internal bool Presenting
+        {
+            get { return Owner && showing && !stopping && pending && expected==Root.Presentation; }
+        }
+
+        internal void InvalidUpdate()
+        {
+            if(Presenting)Fail("display-identity");
+        }
+
         internal bool AllowUpdate(ReplicaSystem system)
         {
-            if (!Owner || !showing || stopping || !pending || expected != Root.Presentation) return false;
+            if (!Presenting) return false;
             try
             {
                 if (!DisplayReady()) { Fail("display-fence"); return false; }

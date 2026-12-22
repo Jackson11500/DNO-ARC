@@ -179,7 +179,7 @@ namespace DnoCoop.Il2Cpp
                 case "get_Count": return (P)(Fault == "count" ? 2 : 3);
                 case "get_Item":
                     int i = *(int*)args[0];
-                    if (n == 3) return (P)(i + 11);
+                    if (n == 3) return (P)(Fault=="swapped-list" && i==1 ? 13 : i+11);
                     if (n == 7) return (P)24;
                     return (P)(new[] { 22,21,24,Fault == "alias" ? 22 : 23 })[i];
                 case "IsSystemValid": return Flag(Fault != "invalid");
@@ -393,6 +393,56 @@ namespace DnoCoop.Il2Cpp
                 Check(N.Writes == 0 && f.NativeWrites == 0,"no unexpected writes");
             }
         }
+        static void DispatchIdentity()
+        {
+            using(var f=new Fixture())
+            {
+                var access=(NativeReplicaAccess)f.Access;
+                Action update=()=>access.IdentifyUpdate((P)1,(P)12,true);
+                Reject(update,"dispatch without inventory");
+                f.Guard.Arm();
+                Reject(update,"dispatch in a mutation boundary");
+                f.BoundaryId=0;
+                int writes=N.Writes+N.NativeWrites,jobs=N.Jobs,resolves=N.Resolves;
+                var camera=access.IdentifyUpdate((P)1,(P)11,true);
+                Check(camera.Same(Wanted(f,21)) && f.Guard.AllowUpdate(camera),"real managed camera is eligible");
+                N.Enabled[2]=N.Enabled[4]=true;
+                var dead=access.IdentifyUpdate((P)1,(P)12,true);
+                var enemy=access.IdentifyUpdate((P)1,(P)24,false);
+                Check(dead.Same(Wanted(f,22)) && enemy.Same(Wanted(f,24)) &&
+                    !f.Guard.AllowUpdate(dead) && !f.Guard.AllowUpdate(enemy),"same-frame reactivation cannot bypass filtering");
+                Reject(()=>access.IdentifyUpdate((P)9,(P)11,true),"foreign dispatch world");
+                Reject(()=>access.IdentifyUpdate((P)1,P.Zero,true),"missing instance");
+                Reject(()=>access.IdentifyUpdate((P)1,(P)21,false),"managed handle via unmanaged hook");
+                Reject(()=>access.IdentifyUpdate((P)1,(P)14,true),"unmanaged handle via managed hook");
+                foreach(string fault in new[]{"world","sequence","thread","disposed","uw-disposed","uw-version",
+                    "uw-sequence","owner","handle","type","name","assembly","count","invalid","truncated",
+                    "swapped-list","bad-base"})
+                {
+                    N.Fault=fault;
+                    Reject(update,"display "+fault);
+                }
+                N.Fault="";
+                bool blocked=false;
+                var worker=new Thread(()=>{try{update();}catch(InvalidOperationException){blocked=true;}});
+                worker.Start(); worker.Join();
+                Check(blocked,"worker cannot dispatch");
+                N.Editor=true; Reject(update,"editor"); N.Editor=false;
+                N.Game=false; Reject(update,"menu"); N.Game=true;
+                f.InputFiltered=false; Reject(update,"input filter lost"); f.InputFiltered=true;
+                f.HookReady=false; Reject(update,"unmanaged interceptor lost"); f.HookReady=true;
+                f.ManagedHookReady=false; Reject(update,"managed interceptor lost"); f.ManagedHookReady=true;
+                f.Confirmed=f.Binding.Generation; Reject(update,"confirmed unload"); f.Confirmed=0;
+                Check(N.Writes+N.NativeWrites==writes && N.Jobs==jobs && N.Resolves==resolves &&
+                    N.Enabled[2] && N.Enabled[4] && N.Live==1,"no state write, job drain or state pointer during presentation");
+                f.BoundaryId=2;
+                f.Guard.Enforce();
+                Check(!N.Enabled[2] && !N.Enabled[4],"only the next boundary can repair enable bits");
+                f.BoundaryId=0;
+                N.Version++;
+                Reject(update,"revision changed before callback");
+            }
+        }
         static void Failures()
         {
             foreach (var fault in new[] { "jobs-world", "jobs-manager", "jobs-version", "manager", "missing", "alias" })
@@ -466,6 +516,7 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 Timeline();
+                DispatchIdentity();
                 Isolation();
                 Failures();
                 if (args.Length != 0) N.Members(args[0]);

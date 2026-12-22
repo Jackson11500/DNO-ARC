@@ -106,6 +106,14 @@ namespace DnoCoop.Il2Cpp
             return result;
         }
 
+        internal ReplicaSystem IdentifyUpdate(IntPtr origin,IntPtr value,bool managed)
+        {
+            Require(Installed && BoundToHost && LifecycleHooksReady && launch.GuestGate.Presenting);
+            var system=access.IdentifyUpdate(origin,value,managed);
+            Require(Installed && BoundToHost && LifecycleHooksReady && launch.GuestGate.Presenting);
+            return system;
+        }
+
         public bool TryPresentationRoot(out ReplicaSystem root)
         {
             root=default(ReplicaSystem);

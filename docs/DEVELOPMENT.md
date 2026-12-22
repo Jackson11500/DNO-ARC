@@ -160,9 +160,15 @@ NativeReplicaAccess 现在在本机 WorldUnmanaged 上调用 ResolveSystemStateC
 
 TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载恢复、换世界、指针类型不符、句柄漂移、写入失败和回滚。它替代运行库调用，不会操作任何真实游戏进程。
 
+## 客机逐系统拦截
+
+原版更新回调应将当前 World 和托管系统实例交给 NativeLaunch.BeforeReplicaManaged，非托管系统交给 BeforeReplicaUnmanaged 并提供装箱的完整 SystemHandle。只在主线程、原版显示根组内、冻结清单版本仍匹配时核对所属世界、完整句柄、类型和程序集。托管实例还要等于原始列表位置的那个对象。显示回调不开放写入窗口，不清空任务队列，不修改 Enabled。即便同帧被重新启用，死亡处理、经济、迷雾计算和非托管模拟也不能运行。只有下一次任务屏障才能重新关闭启用位。
+
+首次允许显示或拦截各记一条 managed-display、managed-blocked、unmanaged-blocked。来源错配时记录 managed-update-invalid 或 unmanaged-update-invalid 与 display-identity，立即关闭后续显示并走原有卸载流程。离线测试覆盖了原版接口替身、回调套用错误实例、切回菜单、换世界、跨线程、拦截丢失和独立双进程。实际安装两个原版回调及覆盖所有更新入口仍待完成。
+
 ## 仍缺的原生适配
 
-- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、原版输入消费和加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
+- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，安装逐系统更新拦截器、接入原版输入消费和加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
 - NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。ReadUnitEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
 - NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算和其他显示适配仍需接入。
 

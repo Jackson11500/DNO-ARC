@@ -193,11 +193,12 @@ namespace DnoCoop.Il2Cpp
             Require(IsMainThread && IsReplica && ManagedHookReady && UnmanagedHookReady && InputFiltered &&
                 boundary != 0 && fence.BoundaryId == boundary && fence.Unloaded(SequenceNumber) == restoring &&
                 Version == revision);
-            if (!restoring)
-            {
-                P menu = N.Static(Menu,"get_Instance");
-                Require(N.Alive(menu) && N.Bool(N.Field(menu,"inGame")) && !N.Bool(N.Field(menu,"inMapEditor")));
-            }
+            if (!restoring) CheckGame();
+        }
+        static void CheckGame()
+        {
+            P menu = N.Static(Menu,"get_Instance");
+            Require(N.Alive(menu) && N.Bool(N.Field(menu,"inGame")) && !N.Bool(N.Field(menu,"inMapEditor")));
         }
         void Prepared()
         {
@@ -296,9 +297,54 @@ namespace DnoCoop.Il2Cpp
             finally { busy = false; }
         }
 
-        void Verify(ReplicaSystem system, P uw, P id, P obj)
+        // Presentation executes between the root's before/after callbacks.
+        // It must identify an already inventoried system without opening a
+        // mutation boundary, draining jobs or refreshing the inventory.
+        void DisplayFence()
         {
-            Check();
+            Require(IsMainThread && busy && prepared && entries!=null && !restoring && !failedWrite &&
+                fence.BoundaryId==0 && IsReplica && IsCreated && ManagedHookReady && UnmanagedHookReady &&
+                InputFiltered && !fence.Unloaded(SequenceNumber) && revision==inventoryVersion && Version==revision);
+            CheckGame();
+        }
+
+        void VerifyOrigin(bool display)
+        {
+            if(display)DisplayFence();
+            else Check();
+        }
+
+        internal ReplicaSystem IdentifyUpdate(P origin,P value,bool managedSystem)
+        {
+            Require(IsMainThread && !busy && value!=P.Zero && origin==binding.Root.Value);
+            busy=true;
+            try
+            {
+                DisplayFence();
+                using(var source=new N.Ref(value))
+                using(var uw=new N.Ref(N.ExactObject(N.Call(origin,"get_Unmanaged"),N.Class(U))))
+                using(var handle=new N.Ref(N.ExactObject(managedSystem?component.Handle(source.Value):source.Value,N.Class(H))))
+                {
+                    ulong id=N.ReadUInt64(N.ValueCall(handle.Value,"ToUlong"));
+                    Entry entry;
+                    Require(entries.TryGetValue(id,out entry) && entry.System.World==SequenceNumber &&
+                        entry.System.Managed==managedSystem);
+                    if(managedSystem)
+                    {
+                        using(var list=Systems())
+                            Require(entry.Index>=0 && entry.Index<managed &&
+                                N.Int(N.ValueCall(list.Value,"get_Count"))==managed && Item(list.Value,entry.Index)==source.Value);
+                    }
+                    Verify(entry.System,uw.Value,handle.Value,managedSystem?source.Value:P.Zero,true);
+                    return entry.System;
+                }
+            }
+            finally { busy=false; }
+        }
+
+        void Verify(ReplicaSystem system, P uw, P id, P obj,bool display=false)
+        {
+            VerifyOrigin(display);
             N.ExactObject(id,N.Class(H));
             Require(N.Bool(N.ValueCall(uw,"get_IsCreated")) &&
                 N.ReadUInt64(N.ValueCall(uw,"get_SequenceNumber")) == binding.RawSequence &&
@@ -317,7 +363,7 @@ namespace DnoCoop.Il2Cpp
                 string assembly = N.Text(N.Call(N.Call(type.Value,"get_Assembly"),"get_FullName"));
                 Require(name.Replace('+','/') == system.FullName && assembly.Split(',')[0] == system.Assembly);
             }
-            Check();
+            VerifyOrigin(display);
         }
 
         bool UnmanagedState(ReplicaSystem system,P uw,N.Ref handle,bool? target)

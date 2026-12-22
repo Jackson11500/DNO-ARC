@@ -339,7 +339,9 @@ if($ProcessPair) {
     foreach($role in 'host','guest'){
         $stages=@($lines | Where-Object {$_ -cmatch ('^Coop launch stage=\S+ role='+$role+' ')})
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
-        $expected=@('registered','attached',$middle,'stopping','detached')
+        $expected=@('registered','attached',$middle)
+        if($role -eq 'guest'){$expected+=@('managed-display','managed-blocked','unmanaged-blocked')}
+        $expected+=@('stopping','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
         $elapsed=0L
         for($i=0;$i -lt $expected.Count;$i++){

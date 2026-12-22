@@ -31,6 +31,12 @@ namespace DnoCoop.Il2Cpp
         internal int UnmanagedCount {get{return world.UnmanagedCount;}}
         internal void CompleteAllTrackedJobs(){world.CompleteAllTrackedJobs();}
         internal ReplicaSystem[] Snapshot(){return world.Snapshot();}
+        internal ReplicaSystem IdentifyUpdate(IntPtr origin,IntPtr value,bool managed)
+        {
+            if(origin!=fence.Binding.Root.Value || fence.BoundaryId!=0 || AtBoundary)
+                throw new Exception("display on a mutation boundary");
+            return world.Systems.Single(row=>row.Managed==managed && row.Handle==(ulong)(long)value);
+        }
         internal Native.Ref ResolveHandle(ReplicaSystem system,int version,ulong callback)
         {
             if(!AtBoundary || version!=Version || callback!=fence.BoundaryId || !world.Systems.Any(s=>s.Same(system)))
@@ -113,9 +119,11 @@ namespace DnoCoop.Il2Cpp
                     var d=Native.Active;
                     if(!d.Host)
                     {
-                        var gate=d.Launch.GuestGate;
-                        if(!gate.AllowUpdate(d.World.Systems.Last()) || !gate.AllowUpdate(d.World.Systems[0]) ||
-                            gate.AllowUpdate(d.World.Systems[1]) || gate.AllowUpdate(d.World.Systems[4]))
+                        if(!d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)7) ||
+                            !d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)1) ||
+                            d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)2) ||
+                            d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)5) ||
+                            d.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)8))
                             throw new Exception("guest presentation filter");
                     }
                 }
@@ -279,6 +287,8 @@ static partial class TestCoopSession
                 .Split('\n').LastOrDefault(row=>row.Contains("\"action\":\"failure\"")));
             if(Launch.SimulatedSteps!=LocalSteps || Launch.CurrentBoundary!=RootBoundary.None)
                 throw new Exception("incorrect completed steps");
+            if(!Host && (Launch.BeforeReplicaManaged(Pointer,(IntPtr)1) || Launch.BeforeReplicaUnmanaged(Pointer,(IntPtr)3)))
+                throw new Exception("update outside guest presentation");
             if(!Host && (RootDispatch.Active.Simulations!=0 || RootDispatch.Active.Initializations!=0))
                 throw new Exception("guest entered original gameplay root");
             if(!Host && Launch.Session.Running && (World.State[2] || World.State[4] || World.State[8] ||

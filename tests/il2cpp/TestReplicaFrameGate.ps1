@@ -22,6 +22,6 @@ $lines=& dotnet.exe $exe
 $exitCode=$LASTEXITCODE
 $lines | Set-Content -LiteralPath $report -Encoding UTF8
 $lines
-if($exitCode -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed 135$')) {
+if($exitCode -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed 142$')) {
     throw "Replica frame checks failed (exit $exitCode). See $report"
 }

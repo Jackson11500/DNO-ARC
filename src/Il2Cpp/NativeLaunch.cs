@@ -64,6 +64,44 @@ namespace DnoCoop.Il2Cpp
         // Supply this gate and this IWorldHooks instance to the guest's
         // independent interceptors before Arm. Identity is checked on use.
         internal ReplicaFrameGate GuestGate {get{return guest;}}
+
+        // Both interceptors receive the actual dispatch arguments. A type
+        // string or a network id is never sufficient to allow an update.
+        internal bool BeforeReplicaManaged(IntPtr world,IntPtr component)
+        {
+            return BeforeReplicaUpdate(world,component,true);
+        }
+
+        internal bool BeforeReplicaUnmanaged(IntPtr world,IntPtr boxedHandle)
+        {
+            return BeforeReplicaUpdate(world,boxedHandle,false);
+        }
+
+        int filterReports;
+        bool BeforeReplicaUpdate(IntPtr world,IntPtr system,bool managed)
+        {
+            if(!Owner || host || !guest.Presenting || stopping || stopped || detached || failed)return false;
+            try
+            {
+                var native=filters as NativeReplicaWorld;
+                Require(native!=null && installed && session!=null && world!=IntPtr.Zero && system!=IntPtr.Zero);
+                var row=native.IdentifyUpdate(world,system,managed);
+                bool allow=guest.AllowUpdate(row);
+                int bit=managed?(allow?1:2):(allow?4:8);
+                if((filterReports&bit)==0)
+                {
+                    filterReports|=bit;
+                    Report((managed?"managed":"unmanaged")+(allow?"-display":"-blocked"));
+                }
+                return allow;
+            }
+            catch(Exception ex)
+            {
+                Report(managed?"managed-update-invalid":"unmanaged-update-invalid",ex);
+                guest.InvalidUpdate();
+                return false;
+            }
+        }
         internal CoopSession Session {get{return session;}}
         internal bool Faulted {get{return failed || (host ? authority!=null && authority.Faulted : guest.Faulted);}}
         internal bool NeedsRecoveryBoundary {get{return !host && guest.NeedsRecoveryBoundary;}}

@@ -439,6 +439,18 @@ namespace DnoCoop.Il2Cpp
             Close();
 
             Play();
+            g.InvalidUpdate();
+            Check(!g.Faulted && !g.Presenting,"late notification outside presentation is inert");
+            Native.OnUpdate=()=>{
+                held=g.Presenting;
+                g.InvalidUpdate();
+                held=held && !g.Presenting && !g.AllowUpdate(w.Systems[3]);
+            };
+            Native.Tick(); Native.OnUpdate=null;
+            Check(g.Faulted && held && Counts(2),"unknown callback origin stops nested presentation");
+            Close();
+
+            Play();
             s.Step=()=>{throw new InvalidOperationException();}; Native.Tick();
             Check(g.Faulted && Counts(1),"session exception stops before display");
             Close();

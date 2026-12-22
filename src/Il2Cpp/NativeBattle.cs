@@ -176,6 +176,7 @@ namespace DnoCoop.Il2Cpp
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
             if(rayComponents!=null)rayComponents.Dispose();
+            if(siteTypes!=null)siteTypes.Dispose();
             if(buildingComponents!=null)buildingComponents.Dispose();
             if(farmComponents!=null)farmComponents.Dispose();
             if(places!=null)places.Dispose();

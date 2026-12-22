@@ -497,7 +497,11 @@ namespace DnoCoop.Il2Cpp
             WriteClock(state);
             CheckOwnership();
             if(!disposed && state.Paused && state.Version>1)
-                pause.Pause(state.Version,simulated,watch.Elapsed.TotalSeconds);
+            {
+                double now=watch.Elapsed.TotalSeconds;
+                pause.Pause(state.Version,simulated,now);
+                if(host)town.PauseConstructions(simulated,now);
+            }
             if(trace.Sample(1)) trace.Event(state.Paused?"paused":"resumed",
                 new {state.Version,state.Speed,state.LastSpeed,tick=driver.CompletedTick,nativeReadback=true});
         }
@@ -990,7 +994,7 @@ namespace DnoCoop.Il2Cpp
                         Kind=MessageKind.Heartbeat,Epoch=selected.Epoch }));
                 }
                 trace.Stage="town";
-                town.Boundary(play.Transport,now);
+                town.Boundary(play.Transport,now,driver.CompletedTick);
                 if(!town.Ready)return;
                 native.ReleaseOpening();
                 if(!host && !partyReleased)

@@ -46,7 +46,7 @@ namespace DnoCoop.Il2Cpp
         NativeTown.Population lastPopulation;
         bool granted;
         internal bool Ready {get{return granted;}}
-        internal bool Pending {get{return !granted || AwaitingCrew || (host && acknowledged!=revision);}}
+        internal bool Pending {get{return !granted || AwaitingCrew || (host && (pauseSites!=0 || acknowledged!=revision));}}
         internal bool AwaitingCrew {get{return pendingCrew!=null;}}
         sealed class CrewBatch
         {
@@ -592,7 +592,8 @@ namespace DnoCoop.Il2Cpp
                     iron=stock.Values[13], money=stock.Values[17], souls=stock.Values[21] });
         }
 
-        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)
+        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null,
+            ulong farmId=0,List<BuildingRecord> refresh=null)
         {
             check();
             ulong next=checked(revision+1);
@@ -626,6 +627,21 @@ namespace DnoCoop.Il2Cpp
                 changes.Add(copy);
                 frames.Add(bytes);
             }
+            // Prefer any real events surfaced by the producer, especially
+            // replacements or removals, to an earlier sample.
+            if(refresh!=null && changes.Count!=0)refresh.Clear();
+            if(refresh!=null && refresh.Count!=0)
+            {
+                foreach(var site in refresh)
+                {
+                    Require(outbound.Count+frames.Count<Limit-1 && placedSites.ContainsKey(site.State.Id));
+                    var p=new Packet{Kind=MessageKind.Building,Epoch=epoch,Building=site};
+                    var copy=Protocol.Decode(Protocol.Encode(p,6),6);
+                    copy.Building.State.Version=next;
+                    changes.Add(copy);
+                    frames.Add(null); // replaced by the fenced read in SampleConstructions
+                }
+            }
             var updates=changes.ToArray();
             if(holders!=null)
             {
@@ -640,6 +656,7 @@ namespace DnoCoop.Il2Cpp
             byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)
         {
             SampleConstructions(next,updates,frames);
+            Require(!frames.Contains(null));
             var stock=native.Stock(next,null);
             var population=native.ReadPopulation();
             var end=StockFrame(epoch,stock,population);
@@ -680,13 +697,13 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("town-baseline");
         }
 
-        internal void Boundary(UdpTransport transport,double now)
+        internal void Boundary(UdpTransport transport,double now,ulong tick)
         {
             check();
             if(host)
             {
                 sectionBudget=BuildRequest.MaxSections;
-                if(revision==0)Publish(true);
+                if(revision==0){sampledTick=tick;Publish(true);}
                 ulong complete=revision;
                 for(int i=1;i<6;i++)if((mask & (1<<i))!=0)complete=Math.Min(complete,receipts[i]);
                 if(complete>acknowledged)
@@ -724,6 +741,8 @@ namespace DnoCoop.Il2Cpp
                         nextCounters=now+.5;
                         PollCounters();
                     }
+                    if(!AwaitingCrew && revision-acknowledged<Window && outbound.Count<Limit/2)
+                        PollConstructions(tick,now);
                 }
                 if(AwaitingCrew && pendingCrew.Deadline==0)pendingCrew.Deadline=now+30;
                 int budget=Math.Min(64,128-transport.ReliableQueued(Channel.World));

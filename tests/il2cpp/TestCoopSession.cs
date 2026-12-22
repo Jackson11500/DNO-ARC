@@ -1050,6 +1050,7 @@ namespace DnoCoop.Il2Cpp
             d.SavedLast=d.NextLast;
             ++d.TimeChanges;
             d.Paused=d.SavedSpeed==951;
+            if(d.Paused && d.OnFreeze!=null)d.OnFreeze();
             if(d.DriftOnPause)++d.Tick;
             if(d.ClockFault=="write-drift")++d.Version;
             fence();
@@ -2509,6 +2510,11 @@ static partial class TestCoopSession
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
                 return;
             }
+            if(fault=="passive-sites" || fault=="passive-site-drift")
+            {
+                PassiveSites(sessions,drivers,poll,fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("site-change-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -3545,7 +3551,11 @@ static partial class TestCoopSession
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
         if(focus=="construction" || focus==null)
+        {
+            Run(3,"passive-sites");
+            Run(2,"passive-site-drift");
             foreach(string issue in new[]{"moved","ignored","timer"})Run(2,"site-change-"+issue);
+        }
         if(focus=="construction" || focus==null)
             foreach(string issue in new[]{"position","orientation","health","drift","replaced","enemy"})
                 Run(2,"host-site-"+issue);

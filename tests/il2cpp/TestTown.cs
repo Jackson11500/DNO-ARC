@@ -920,6 +920,17 @@ static partial class TestCoopSession
         internal bool SiteCreating;
         internal byte SiteFacing,NextFacing;
         internal float SiteHp,SiteTimer;
+        internal Action OnFreeze;
+        internal void SyntheticSites(int count)
+        {
+            for(int i=0;i<count;i++)
+            {
+                var site=new BuildingRecord{ObjectId=330,Flags=1,Children=new[]{new BuildingChildState()},
+                    State=new StateRecord{Id=++nextBuilding,X=20+i,Z=3,RotationW=1,Health=50}};
+                Buildings.Add(site.State.Id,site);
+                changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=site});
+            }
+        }
         internal string SiteFault;
         internal P NewSite()
         {
@@ -1035,8 +1046,8 @@ static partial class TestCoopSession
                     var s=b.State;
                     if(ReplicaSites.ContainsKey(s.Id) && !Buildings.ContainsKey(s.Id))
                     {
-                        if(p.Kind!=MessageKind.Building || SiteFacing!=b.Orientation || SiteHp!=s.Health ||
-                            !ShownPose.SequenceEqual(new[]{s.X,s.Y,s.Z,s.RotationX,s.RotationY,s.RotationZ,s.RotationW}))
+                        if(p.Kind!=MessageKind.Building || SiteFacings[s.Id]!=b.Orientation || SiteHealth[s.Id]!=s.Health ||
+                            !SitePoses[s.Id].SequenceEqual(new[]{s.X,s.Y,s.Z,s.RotationX,s.RotationY,s.RotationZ,s.RotationW}))
                             throw new Exception("duplicate spawn or unplaced building");
                     }
                     Buildings[s.Id]=b;
@@ -1090,7 +1101,7 @@ static partial class TestCoopSession
             var wrong=frame.Take(19).Concat(Protocol.Encode(new Packet{Epoch=31,Kind=MessageKind.Heartbeat},6)).ToArray();
             Invalid(()=>guest.ReceiveStock(Channel.World,wrong),"only resources can terminate a town revision");
             Check(guest.ReceiveStock(Channel.World,frame),"valid overcapacity display admitted");
-            Invalid(()=>guest.Boundary(null,0),"missing stock revision");
+            Invalid(()=>guest.Boundary(null,0,0),"missing stock revision");
             Check(driver.Displays==0 && driver.TownWrites==0,"invalid batches never reach presenter");
             var shifted=driver.Input("UnitTrainCommand",1,17);
             shifted.Modifiers=(P)62;
@@ -1778,6 +1789,72 @@ static partial class TestCoopSession
         Check(conflict.Applied==0 && conflict.BuildItems.All(v=>v.Entity==0) && d.All(v=>v.Stock[1]==11),
             "another player cannot spend twice at same wall location");
     }
+    static void PassiveSites(CoopSession[] s,Driver[] d,Action poll,string fault)
+    {
+        foreach(var p in d)p.TownTest=true;
+        var h=d[0];var guests=d.Skip(1).ToArray();
+        h.Stock[1]=80;
+        ulong a=Issue(s,d,poll,1,Build(3,2),ResultCode.Committed).Created.Single();
+        Wait(()=>guests.All(v=>v.UiRevision==2),poll);
+        ulong b=Issue(s,d,poll,0,Build(5,1),ResultCode.Committed).Created.Single();
+        Wait(()=>guests.All(v=>v.UiRevision==3),poll);
+        h.Buildings[a].State.Health=200;
+        h.Finish(a);
+        Wait(()=>guests.All(v=>v.UiRevision==4),poll);
+        int reads=h.BuildingReads;
+        h.Buildings[a].State.Health=138;
+        h.Buildings[b].State.Health=42;
+        for(int i=0;i<4;i++)poll();
+        Check(!h.TownChanged && h.BuildingReads==reads && guests.All(v=>v.SiteHealth[a]==200 &&
+            v.SiteHealth[b]==50 && v.Stock[1]==20),"paused buildings do not poll or publish synthetic changes");
+        if(fault=="passive-site-drift")h.SiteFault="drift";
+        Check(s[1].RequestTime(SessionTimeAction.Resume),"guest resumes shared town");
+        if(fault=="passive-site-drift")
+        {
+            Abort(()=>Wait(()=>d[1].UiRevision>4,poll),h,fault);
+            string log=File.ReadAllText(s[0].TracePath);
+            Check(log.Contains("construction-capture-failed") && log.Contains("\"poll\":true") &&
+                d[1].UiRevision==4 && d[1].SiteHealth[a]==200 && d[1].SiteHealth[b]==50 &&
+                h.ReadingBuilding==0 && h.TownWrites==2,"invalid host health sample cannot publish any partial changes");
+            return;
+        }
+        Wait(()=>guests.All(v=>v.UiRevision>=5),poll);
+        Check(guests.All(v=>v.UiRevision==5 && v.SiteHealth[a]==138 && v.SiteHealth[b]==42 &&
+            v.Buildings[a].Flags==0 && v.Buildings[b].Flags==1 && v.SiteInstances==2 &&
+            v.SiteHpWrites==5 && v.LocalSteps==0 && v.Stock[1]==20) && h.TownWrites==2,
+            "silent damage to both players' buildings in one revision without respawn or charges");
+        int drains=h.SiteDrains;
+        Wait(()=>h.SiteDrains>drains,poll);
+        Check(h.UiRevision==5 && guests.All(v=>v.Displays==5 && v.SiteHpWrites==5),
+            "unchanged poll leaves the last acknowledged town revision intact");
+        h.Buildings[a].State.Health=171;
+        Wait(()=>guests.All(v=>v.SiteHealth[a]==171),poll);
+        Issue(s,d,poll,1,Remove(b),ResultCode.Committed);
+        Wait(()=>guests.All(v=>v.UiRevision==7),poll);
+        h.Buildings[a].State.Health=92;
+        Wait(()=>guests.All(v=>v.SiteHealth[a]==92),poll);
+        Check(d.All(v=>v.UiRevision==8 && !v.Buildings.ContainsKey(b) && v.Stock[1]==50 && v.Income[1]==30) &&
+            guests.All(v=>v.SiteInstances==2 && v.SiteDeletes==1 && v.TownWrites==0 && v.LocalSteps==0) &&
+            h.TownWrites==3,"silent repairs and damage continue after teammate cancellation, one refund");
+        h.SyntheticSites(8);
+        Wait(()=>guests.All(v=>v.UiRevision==9),poll);
+        h.OnFreeze=()=>{
+            h.OnFreeze=null;
+            foreach(var site in h.Buildings.Values)site.State.Health=21;
+        };
+        Check(s[1].RequestTime(SessionTimeAction.Pause),"guest asks to freeze nine damaged buildings");
+        Wait(()=>s.All(v=>v.TimeState.Paused && !v.AligningPause),poll);
+        Check(d.All(v=>v.UiRevision==11 && v.Tick==h.Tick && v.Stock[1]==50) &&
+            guests.All(v=>v.SiteHealth.Count==9 && v.SiteHealth.Values.All(x=>x==21) && v.LocalSteps==0),
+            "two bounded health batches acknowledged by every guest before pause alignment");
+        foreach(var session in s)session.Dispose();
+        string report=File.ReadAllText(s[0].TracePath);
+        int start=report.IndexOf("construction-pause",StringComparison.Ordinal);
+        int end=report.IndexOf("construction-pause-sampled",StringComparison.Ordinal);
+        Check(report.Contains("construction-poll") && start>=0 && end>start &&
+            report.IndexOf("pause-aligned",StringComparison.Ordinal)>end,"final site results precede host pause receipt");
+    }
+
     static void TownPlay(CoopSession[] s,Driver[] d,Action poll,string fault)
     {
         foreach(var item in d)item.TownTest=true;

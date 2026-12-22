@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using DnoCoop.Core;
 using N=DnoCoop.Il2Cpp.Native;
@@ -12,9 +13,87 @@ namespace DnoCoop.Il2Cpp
         {
             internal ulong Token;
             internal int Prefab;
+            internal LinkedListNode<BuildingRecord> Sample;
         }
-        readonly System.Collections.Generic.Dictionary<ulong,PlacedSite> placedSites=
-            new System.Collections.Generic.Dictionary<ulong,PlacedSite>();
+        readonly Dictionary<ulong,PlacedSite> placedSites=new Dictionary<ulong,PlacedSite>();
+        // These are the host's owned, decoded snapshots. Never retain a borrowed
+        // producer record, a send buffer or a box from the entity manager.
+        readonly LinkedList<BuildingRecord> siteSamples=new LinkedList<BuildingRecord>();
+        ulong sampledTick;
+        double nextSites,siteDeadline;
+        int pauseSites;
+        ulong siteTick;
+
+        // The unit pause snapshot is sent on Control, which can overtake
+        // World. Hold it until this last building sweep and its receipts.
+        internal void PauseConstructions(ulong tick,double now)
+        {
+            Require(host && pauseSites==0);
+            siteTick=tick;
+            pauseSites=siteSamples.Count;
+            siteDeadline=now+60;
+            if(pauseSites>0 && trace.Sample(45))trace.Event("construction-pause",new {tick,revision,count=pauseSites});
+        }
+
+        // Combat damage and repairs can change Health without a TownChanged
+        // notification. Rotate through a bounded slice once per live interval.
+        // A missing change event is never evidence of a birth or a deletion.
+        void PollConstructions(ulong tick,double now)
+        {
+            bool final=pauseSites>0;
+            if(final && (tick!=siteTick || now>siteDeadline))
+            {
+                trace.Event("construction-pause-failed",new {tick,revision,siteTick,pauseSites});
+                throw new InvalidOperationException("Construction pause lost");
+            }
+            if(siteSamples.Count==0){sampledTick=tick;pauseSites=0;return;}
+            if(!final && (tick==sampledTick || now<nextSites) || world.TownChanged)return;
+            sampledTick=tick;
+            const int budget=8;
+            nextSites=now+Math.Max(.05,.5/Math.Ceiling((double)siteSamples.Count/budget));
+            int count=Math.Min(budget,siteSamples.Count);
+            if(final)count=Math.Min(count,pauseSites);
+            int? fence=null;
+            List<BuildingRecord> changed=null;
+            var timer=Stopwatch.StartNew();
+            for(int i=0;i<count;i++)
+            {
+                var node=siteSamples.First;
+                siteSamples.RemoveFirst();
+                siteSamples.AddLast(node);
+                var site=node.Value;
+                var known=placedSites[site.State.Id];
+                Require(known.Sample==node && known.Prefab==site.ObjectId);
+                var state=units.ReadConstruction(world,site,known.Token,false,true,ref fence);
+                if(state.Health==site.State.Health)continue;
+                if(changed==null)changed=new List<BuildingRecord>();
+                changed.Add(site);
+            }
+            if(world.TownChanged)
+            {
+                if(final)pauseSites=siteSamples.Count;
+                return;
+            }
+            if(changed!=null)
+            {
+                // Recheck the exact roots and stock in the ordinary transaction.
+                // Never quote, execute, respawn or refund during a refresh.
+                Publish(false,refresh:changed);
+                if(changed.Count==0)
+                {
+                    if(final)pauseSites=siteSamples.Count;
+                    return;
+                }
+                if(trace.Sample(44))trace.Event("construction-poll",new {tick,revision,count,final,
+                    changed=changed.Count,ms=timer.ElapsedMilliseconds});
+            }
+            if(final)
+            {
+                pauseSites-=count;
+                if(pauseSites==0 && trace.Sample(45))
+                    trace.Event("construction-pause-sampled",new {tick,revision});
+            }
+        }
 
         // Only roots we instantiated can take the direct removal path.
         // The port still owns complex linked groups and opening entities.
@@ -33,6 +112,8 @@ namespace DnoCoop.Il2Cpp
                 trace.Event("construction-still-bound",new {id,version});
                 throw new InvalidOperationException("Construction target still bound");
             }
+            var node=placedSites[id].Sample;
+            if(node!=null)siteSamples.Remove(node);
             placedSites.Remove(id);
         }
 
@@ -46,9 +127,10 @@ namespace DnoCoop.Il2Cpp
         // CaptureTown supplies the change list, not the final display values.
         // Work on owned packet copies after its iterator has closed. Do not
         // enqueue any part of the batch until every root and stock rechecks.
-        void SampleConstructions(ulong version,Packet[] updates,System.Collections.Generic.List<byte[]> frames)
+        void SampleConstructions(ulong version,Packet[] updates,List<byte[]> frames)
         {
             if(version==1)return;
+            int? fence=null;
             for(int i=0;i<updates.Length;++i)
             {
                 var p=updates[i];
@@ -65,13 +147,15 @@ namespace DnoCoop.Il2Cpp
                 }
                 else if(!placedSites.TryGetValue(id,out known))continue;
                 Require(known.Prefab==site.ObjectId && site.State.Version==version);
-                units.CaptureConstruction(world,site,known.Token,fresh);
+                site.State=units.ReadConstruction(world,site,known.Token,fresh,false,ref fence);
                 frames[i]=Protocol.Encode(p,6);
                 if(fresh)
                 {
                     tokens.Add(id,known.Token);
+                    known.Sample=siteSamples.AddLast(site);
                     placedSites.Add(id,known);
                 }
+                else known.Sample.Value=site;
             }
         }
 
@@ -96,7 +180,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal long PlacedBuildings;
 
-        internal void CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,bool fresh)
+        internal StateRecord ReadConstruction(ITownWorld map,BuildingRecord site,ulong token,bool fresh,bool poll,ref int? fence)
         {
             var timer=Stopwatch.StartNew();
             var state=site.State;
@@ -107,15 +191,16 @@ namespace DnoCoop.Il2Cpp
                 if(!host || token==0 || LocalId(token)!=(fresh?0UL:state.Id) ||
                     map.BuildingToken(state.Id,site.ObjectId)!=token)
                     throw new InvalidOperationException("Invalid host construction");
-                site.State=battle.CaptureConstruction(map,site,token,ref stage);
+                var current=battle.CaptureConstruction(map,site,token,poll,ref fence,ref stage);
                 check();
-                if(Trace!=null && Trace.Sample(42))Trace.Event("construction-captured",
-                    new {state.Id,state.Version,fresh,site.ObjectId,site.Orientation,site.State.Health,ms=timer.ElapsedMilliseconds});
+                if(!poll && Trace!=null && Trace.Sample(42))Trace.Event("construction-captured",
+                    new {state.Id,state.Version,fresh,site.ObjectId,site.Orientation,current.Health,ms=timer.ElapsedMilliseconds});
+                return current;
             }
             catch(Exception ex)
             {
                 if(Trace!=null)Trace.Event("construction-capture-failed",
-                    new {stage,state.Id,state.Version,fresh,site.ObjectId,ms=timer.ElapsedMilliseconds,error=ex.GetType().Name});
+                    new {stage,state.Id,state.Version,fresh,poll,site.ObjectId,ms=timer.ElapsedMilliseconds,error=ex.GetType().Name});
                 throw;
             }
         }
@@ -227,12 +312,14 @@ namespace DnoCoop.Il2Cpp
     {
         const string SiteOrientation="Components.RawComponents.Orientation",
             SiteFacing="Utility.EnumsStorage.OrientationType";
+        NativeComponents siteTypes;
         N.Ref facingSetter;
 
         // The requested grid cell and orientation identify the order. Read
         // terrain elevation, quaternion and HP from this exact host building,
         // never from the click preview or the nominal catalog defaults.
-        internal StateRecord CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,ref string stage)
+        internal StateRecord CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,bool poll,
+            ref int? batchVersion,ref string stage)
         {
             check();
             var state=site.State;
@@ -240,16 +327,24 @@ namespace DnoCoop.Il2Cpp
             if(!host || disposed || owner==P.Zero || map.WorldBinding.Root.Value!=owner ||
                 !map.WorldBinding.Matches())throw new InvalidOperationException("Invalid host construction");
             stage="jobs";
-            N.ExactMethod(N.Class(Manager),"CompleteAllTrackedJobs",false,"System.Void");
+            if(siteTypes==null)
+            {
+                N.ExactMethod(N.Class(Manager),"CompleteAllTrackedJobs",false,"System.Void");
+                siteTypes=new NativeComponents(new[]{BuildingBase,BuildingId,Prefab,Unit,Parent,Enemy,
+                    Transform,Health,SiteOrientation,Dead,Dying,Destroy});
+            }
+            var types=siteTypes;
             using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
             using(var box=BuildingBox(map,state.Id,token))
-            using(var types=new NativeComponents(new[]{BuildingBase,BuildingId,Prefab,Unit,Parent,Enemy,
-                Transform,Health,SiteOrientation,Dead,Dying,Destroy}))
             {
                 P m=manager.Value,e=N.ExactObject(box.Value,N.Class(Entity));
                 if(N.ValueCall(m,"get_World")!=owner)throw new InvalidOperationException("Foreign construction world");
-                N.ValueCall(m,"CompleteAllTrackedJobs");
-                int revision=N.Int(N.ValueCall(m,"get_Version"));
+                if(!batchVersion.HasValue)
+                {
+                    N.ValueCall(m,"CompleteAllTrackedJobs");
+                    batchVersion=N.Int(N.ValueCall(m,"get_Version"));
+                }
+                int revision=batchVersion.Value;
                 Action fence=()=>{
                     check();
                     if(disposed || currentWorld()!=owner || !map.WorldBinding.Matches() ||
@@ -260,9 +355,12 @@ namespace DnoCoop.Il2Cpp
                 };
                 stage="root";
                 fence();
-                if(!types.Has(m,e,BuildingBase) || !types.Has(m,e,BuildingId) ||
+                // Terminal components can precede the reliable delete. Leave
+                // the previous presentation intact until that event arrives.
+                bool retiring=types.Has(m,e,Dead) || types.Has(m,e,Dying) || types.Has(m,e,Destroy);
+                if(retiring && poll){fence();return state;}
+                if(retiring || !types.Has(m,e,BuildingBase) || !types.Has(m,e,BuildingId) ||
                     types.Has(m,e,Unit) || types.Has(m,e,Prefab) || types.Has(m,e,Parent) || types.Has(m,e,Enemy) ||
-                    types.Has(m,e,Dead) || types.Has(m,e,Dying) || types.Has(m,e,Destroy) ||
                     !types.Has(m,e,Transform) || !types.Has(m,e,SiteOrientation) || !types.Has(m,e,Health))
                     throw new InvalidOperationException("Invalid host construction");
                 using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))

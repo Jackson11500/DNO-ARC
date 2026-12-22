@@ -14,6 +14,8 @@ namespace DnoCoop.Il2Cpp
         Native.Ref ReadUnitEntity(ulong id,ulong generation);
         IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice);
         void DisplayUnit(StateRecord state,ulong generation,IntPtr localTransform);
+        // Presentation only. Never run the guest's target search or damage jobs.
+        void DisplayDefense(DefensePreferenceRecord state,ulong generation);
         bool Targetable(ulong id,ulong generation);
         int FormationGroupFor(ulong id,ulong generation);
         bool CanAttackPoint(ulong id,ulong generation,float x,float z);
@@ -43,6 +45,9 @@ namespace DnoCoop.Il2Cpp
             internal double Sent;
             internal float BornAt;
             internal float? LastHealth;
+            internal byte Preference;
+            internal ulong PreferenceVersion;
+            internal bool PreferencePending;
         }
 
         struct Outgoing
@@ -58,6 +63,7 @@ namespace DnoCoop.Il2Cpp
         internal readonly HashSet<ulong> Reserved=new HashSet<ulong>();
         readonly Queue<Packet> inbound = new Queue<Packet>();
         readonly Queue<Outgoing> outbound = new Queue<Outgoing>();
+        readonly Queue<Binding> preferences=new Queue<Binding>();
         readonly Queue<Binding> awaiting = new Queue<Binding>();
         readonly IBattleWorld world;
         readonly NativeBattle battle;
@@ -71,7 +77,7 @@ namespace DnoCoop.Il2Cpp
         internal int LiveCount { get { return checked(units.Count-(int)Retirements); } }
         internal bool Settled
         {
-            get { return inbound.Count==0 && outbound.Count==0 && awaiting.Count==0; }
+            get { return inbound.Count==0 && outbound.Count==0 && awaiting.Count==0 && preferences.Count==0; }
         }
 
         internal void ValidatePause(StateRecord[] states)
@@ -133,6 +139,7 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidDataException("Missing, mismatched or recycled unit binding");
             var item=new Binding { Id=id, Token=token, ObjectId=objectId, Enemy=enemy, Published=published };
             units.Add(id,item);
+            if(host)QueuePreference(item);
             return item;
         }
 
@@ -148,6 +155,82 @@ namespace DnoCoop.Il2Cpp
         {
             ulong id;
             return localIds.TryGetValue(token,out id)?id:0;
+        }
+
+        // Coalesce unsent preferences per actor. They travel on the same
+        // reliable stream as birth and retirement, never in motion datagrams.
+        void QueuePreference(Binding item)
+        {
+            if(item.PreferencePending || item.Enemy || item.Retired)return;
+            item.PreferencePending=true;
+            preferences.Enqueue(item);
+        }
+
+        void PublishPreferences()
+        {
+            int left=Math.Min(Burst,preferences.Count);
+            while(left-- > 0 && outbound.Count<Backlog)
+            {
+                var item=preferences.Dequeue();
+                item.PreferencePending=false;
+                if(item.Retired)continue;
+                if(!item.Published){QueuePreference(item);continue;}
+                byte filter=battle.Preference(item.Id,UnitGeneration(item.Id));
+                if(item.PreferenceVersion!=0 && item.Preference==filter)continue;
+                item.Preference=filter;
+                item.PreferenceVersion=checked(item.PreferenceVersion+1);
+                Enqueue(new Packet{Kind=MessageKind.Defense,Epoch=epoch,Defense=new DefensePreferenceRecord{
+                    Id=item.Id,Version=item.PreferenceVersion,Filter=filter}});
+                if(Trace!=null && Trace.Sample(2))Trace.Event("defense-publish",
+                    new {id=item.Id,version=item.PreferenceVersion,filter});
+            }
+        }
+
+        void ApplyPreference(DefensePreferenceRecord state)
+        {
+            state.Validate();
+            Binding item;
+            if(!units.TryGetValue(state.Id,out item) || item.Enemy || item.Retired || !item.Published ||
+                state.Version!=item.PreferenceVersion+1 || !Live(item.Id,false))
+                throw new InvalidDataException("Invalid defense revision");
+            check();
+            world.DisplayDefense(state,item.Token);
+            check();
+            if(!Live(item.Id,false))throw new InvalidOperationException("Stale combat component");
+            item.Preference=state.Filter;
+            item.PreferenceVersion=state.Version;
+            if(Trace!=null && Trace.Sample(2))Trace.Event("defense-apply",
+                new {id=state.Id,version=state.Version,filter=state.Filter});
+        }
+
+        CommandResult Defense(CommandEnvelope order,byte player)
+        {
+            var keep=new List<ulong>();
+            foreach(ulong id in order.Targets)
+                if(Live(id,false) && battle.Preference(id,UnitGeneration(id))!=DefensePreferenceRecord.Absent)
+                    keep.Add(id);
+            if(keep.Count==0)return new CommandResult{Code=ResultCode.InvalidTarget};
+            var request=order.Freeze();
+            request.Targets=keep.ToArray();
+            check();
+            var result=world.Commit(request,player,IntPtr.Zero);
+            check();
+            if(result==null)throw new InvalidOperationException("Defense readback mismatch");
+            if(result.Code!=ResultCode.Committed && result.Code!=ResultCode.Partial)return result;
+            byte expected=order.Operation==Operation.Defend?(byte)1:(byte)2;
+            int confirmed=0;
+            foreach(ulong id in keep)
+            {
+                if(battle.Preference(id,UnitGeneration(id))==expected)++confirmed;
+                QueuePreference(units[id]);
+            }
+            if(result.Applied<=0 || result.Applied>confirmed ||
+                (result.Code==ResultCode.Committed && result.Applied!=keep.Count))
+                throw new InvalidOperationException("Defense readback mismatch");
+            if(keep.Count!=order.Targets.Length)result.Code=ResultCode.Partial;
+            if(Trace!=null && Trace.Sample(2))Trace.Event("defense-commit",
+                new {player,order.Sequence,selected=order.Targets.Length,confirmed,filter=expected});
+            return result;
         }
 
         Binding Spawn(SpawnRecord value)
@@ -211,7 +294,7 @@ namespace DnoCoop.Il2Cpp
         internal bool Receive(Channel channel, Packet packet)
         {
             bool ack=packet.Kind==MessageKind.SpawnAck;
-            if (!ack && packet.Kind!=MessageKind.Spawn && packet.Kind!=MessageKind.Delete) return false;
+            if (!ack && packet.Kind!=MessageKind.Spawn && packet.Kind!=MessageKind.Delete && packet.Kind!=MessageKind.Defense) return false;
             if (ack!=host || packet.Epoch!=epoch || channel!=PacketChannels.Expected(packet) ||
                 inbound.Count>=Backlog) throw new InvalidDataException("Invalid unit lifecycle packet");
             inbound.Enqueue(packet);
@@ -233,6 +316,7 @@ namespace DnoCoop.Il2Cpp
                 Changed("spawn-all-ack",item);
                 return;
             }
+            if(packet.Kind==MessageKind.Defense){ApplyPreference(packet.Defense);return;}
             if (packet.Kind==MessageKind.Spawn)
             {
                 item=Spawn(packet.Spawn);
@@ -266,6 +350,7 @@ namespace DnoCoop.Il2Cpp
                 collecting=true;
                 try { world.CollectChanges(Born,Retired); }
                 finally { collecting=false; }
+                PublishPreferences();
             }
             check();
             var channel=host ? Channel.World : Channel.Control;
@@ -365,6 +450,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(!host) throw new InvalidOperationException("Replica cannot commit");
             check();
+            if(Protocol.IsDefense(order.Operation))return Defense(order,player);
             if(!DirectOrder(order.Operation)) return new CommandResult { Code=ResultCode.UnsupportedState };
             if(!ValidTargets(order)) return new CommandResult { Code=ResultCode.InvalidTarget };
             return battle.Commit(order,player,this);

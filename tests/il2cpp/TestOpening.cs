@@ -53,10 +53,11 @@ namespace DnoCoop.Il2Cpp
                 string issue=Active.CombatFault;
                 if(receiver==(P)2)
                 {
-                    bool present=type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
+                    bool present=type==96?!Active.NoFilter:type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
                         type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp":type==13;
                     return (P)(present?6401:6400);
                 }
+                if(receiver==(P)81 && type==96 && Active.Host)return (P)96;
                 if(receiver!=(P)81 || (type!=13 && (type!=12 || !Active.Host)))
                     throw new Exception("unsafe combat copy");
                 if(type==12 && issue=="changed")++Active.Version;
@@ -110,6 +111,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static byte ComponentByte(P v)
         {
+            if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));
             if(v!=(P)88 || Active.Subject!=57)throw new Exception("orientation");
             return Active.Buildings[57].Orientation;
         }

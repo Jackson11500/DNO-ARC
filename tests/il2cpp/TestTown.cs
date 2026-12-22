@@ -15,13 +15,26 @@ namespace DnoCoop.Il2Cpp
         internal static P Number(int v){number=v;return (P)52;}
         static readonly string[] names={"Food","Wood","Stone","Iron","Money","Souls"};
         internal static P ObjectClass(P marker){return marker;}
+        internal static int EnumInt(string type,string name)
+        {
+            if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
+            return name=="Defend"?10:name=="DefendPriority"?11:name=="Stop"?2:name=="Hold"?3:-1;
+        }
         internal static int EnumByte(string type,string name)
         {
+            if(type=="Utility.EnumsStorage.UnitSearchFilter")
+                return name=="Ignore"?7:name=="Defend"?8:name=="DefendPriority"?9:-1;
             if(type!=NativeInput.TimeType)throw new Exception("wrong enum");
             return 101+Array.IndexOf(new[]{"Pause","TogglePause","FirstSpeed","SecondSpeed","ThirdSpeed","Increase","Decrease"},name);
         }
         static P TownClass(string type)
         {
+            if(type=="Components.Commands.CommandViewUpdateTag")return (P)95;
+            if(type=="Components.UnitSearchFilterState")return (P)96;
+            if(type=="Utility.EnumsStorage.UnitSearchFilter")return (P)97;
+            if(type=="Components.RawComponents.Dead")return (P)98;
+            if(type=="Components.RawComponents.DelayedDestroy")return (P)99;
+            if(type=="Components.RawComponents.BuildingDestroyRequest")return (P)100;
             if(type=="Components.Commands.CommandDataTag")return (P)92;
             if(type=="Components.Commands.CommandTargetData")return (P)93;
             if(type=="Unity.Entities.Disabled")return (P)94;
@@ -98,7 +111,7 @@ static partial class TestCoopSession
                 throw new Exception("command outside dispatch");
             var v=current.Value;
             bool present=k==92?CommandFault!="missing-tag":k==91?CommandFault=="prefab":
-                k==94?CommandFault=="disabled":k==93?v.Target!=0:
+                k==95?CommandFault=="view-tag":k==94?CommandFault=="disabled":k==93?v.Target!=0:
                 k==60?v.Ground!=P.Zero:k==67?v.Direction!=P.Zero:k==61?v.Parameter!=P.Zero:
                 k==62?v.Modifiers!=P.Zero:k>=200 && k<224 && CommandFault!="unknown" &&
                 (v.MarkerClass==(P)k || (k==200 && CommandFault=="ambiguous"));
@@ -173,6 +186,19 @@ static partial class TestCoopSession
             LastUnit=command;
             return new CommandResult{Code=ResultCode.Committed,Applied=command.Targets.Length};
         }
+        public byte Primary=1,Secondary=1;
+        public int Preferences,PreferenceWrites;
+        public bool NoFilter,IgnorePreference;
+        public void DisplayDefense(DefensePreferenceRecord state,ulong generation)
+        {
+            if(Host || !Bound || LocalSteps!=0 || !Replica.IsolatedAtBoundary ||
+                generation!=UnitGeneration(state.Id))throw new Exception("unsafe AI filter presentation");
+            if(state.Id==42)Primary=state.Filter;
+            else if(state.Id==420)Secondary=state.Filter;
+            else throw new Exception("unregistered defense target");
+            ++Preferences;
+        }
+
         public bool SiegeReady;
         public float GroundX,GroundZ;
         public bool BadPoint,LostSiege;
@@ -820,6 +846,25 @@ static partial class TestCoopSession
         Click(d[1],enter,poll);
         Wait(()=>d.All(v=>v.Seat==0),poll);
         Check(h.LastGarrison.Append,"native tower entry retains command mode");
+        var priority=d[1].Input("UnitCommands.UnitSwitchStateCommand",id,11);
+        priority.Selection=new[]{id,42UL,420UL};
+        var switched=Click(d[1],priority,poll);
+        Wait(()=>d.All(v=>v.Primary==2 && v.Secondary==2),poll);
+        Check(switched.Applied==2 && h.LastUnit.Targets.SequenceEqual(new ulong[]{42,420}),
+            "tower + direct selection deduplicates garrison while applying strongest");
+        Click(h,h.Input("UnitCommands.UnitSwitchStateCommand",id,10),poll);
+        Wait(()=>d.All(v=>v.Primary==1 && v.Secondary==2),poll);
+        Check(h.LastUnit.Targets.SequenceEqual(new[]{42UL}),"host returns only the garrison to nearest");
+        var subset=Issue(s,d,poll,2,new CommandEnvelope{Operation=Operation.Defend,
+            Targets=new ulong[]{420,999999}},ResultCode.Partial);
+        Wait(()=>d.All(v=>v.Primary==1 && v.Secondary==1),poll);
+        Check(subset.Applied==1 && h.PreferenceWrites==3 && d.Skip(1).All(v=>v.PreferenceWrites==0),
+            "lost unit cannot block a surviving teammate selection or run guest AI");
+        h.NoFilter=true;
+        Click(d[2],d[2].Input("UnitCommands.UnitSwitchStateCommand",42,11),poll,ResultCode.InvalidTarget);
+        h.NoFilter=false;
+        Check(h.PreferenceWrites==3,"missing native preference does not mutate army");
+        var oldDefense=d[1].Input("UnitCommands.UnitSwitchStateCommand",id,11);
         var staleSlot=d[1].Input("UnitCommands.UnitOutTowerCommand",id,0);
         staleSlot.Ground=P.Zero;
         var swap=new CommandEnvelope{Operation=Operation.SwapTowerSlots,Targets=new[]{id},
@@ -827,6 +872,7 @@ static partial class TestCoopSession
         Click(d[2],d[2].Input("BuildingCommands.TowerSwitchPlaceCommand",id,1),poll);
         Wait(()=>d.All(v=>v.Seat==1),poll);
         Issue(s,d,poll,0,swap,ResultCode.StaleOrder);
+        NoClick(d[1],oldDefense,poll,"old garrison cannot redirect H to another occupant");
         NoClick(d[1],staleSlot,poll,"stale garrison panel revision");
         NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",id,0),poll,"empty seat");
         NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",id,64),poll,"out of range seat");

@@ -122,6 +122,8 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==96 && name=="currentFilter")return (IntPtr)97;
+            if(v==97 && name=="value__")return (IntPtr)101;
             if(v==93 && name=="value")return (IntPtr)704;
             if(v==703 && name=="m_RawData")return (IntPtr)(long)Active.CommandToken;
             if(v==704 && name=="m_RawData")return (IntPtr)(long)Active.CommandTargetToken;
@@ -424,6 +426,20 @@ static partial class TestCoopSession
         }
         public CommandResult Commit(CommandEnvelope command,byte slot,IntPtr attack)
         {
+            if(Host && Protocol.IsDefense(command.Operation) && attack==IntPtr.Zero)
+            {
+                ++PreferenceWrites;
+                foreach(ulong id in command.Targets)
+                {
+                    byte filter=command.Operation==Operation.Defend?(byte)1:(byte)2;
+                    if(IgnorePreference)continue;
+                    if(id==42)Primary=filter;
+                    else if(id==420 && Recruit)Secondary=filter;
+                    else throw new Exception("unknown defense unit");
+                }
+                LastUnit=command;
+                return new CommandResult{Code=ResultCode.Committed,Applied=command.Targets.Length};
+            }
             if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||
                 command.Operation==Operation.QueueHold || command.Operation==Operation.Move ||
                 command.Operation==Operation.Stop))return UnitOrder(command);
@@ -771,8 +787,20 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
-                Native.ComponentPins<=players*6,
+                Native.ComponentPins<=players*11,
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault=="defense-drift")
+            {
+                var h=drivers[0];
+                Wait(()=>drivers[1].Preferences==1,poll);
+                h.IgnorePreference=true;
+                h.NextInput=h.Input("UnitCommands.UnitSwitchStateCommand",42,11);
+                Abort(poll,h,"preference command cannot succeed without native readback");
+                Check(h.PreferenceWrites==1 && h.Primary==1 && drivers[1].Primary==1 &&
+                    drivers[1].Preferences==1 && File.ReadAllText(sessions[0].TracePath).Contains("defense-readback"),
+                    "failed native preference is neither retried nor displayed");
+                return;
+            }
             if(fault!=null && fault.StartsWith("command-",StringComparison.Ordinal))
             {
                 var guest=drivers[1];
@@ -782,7 +810,7 @@ static partial class TestCoopSession
                     foreach(var peer in drivers)
                     {
                         foreach(var issue in new[]{"missing-tag","disabled","prefab","recycled","retired",
-                            "unknown","ambiguous","retired-target","unbound","stale-selection"})
+                            "unknown","ambiguous","retired-target","unbound","stale-selection","view-tag"})
                         {
                             var raw=peer.Input("UnitCommands.UnitAttackCommand",42);
                             raw.Target=42;
@@ -1075,8 +1103,8 @@ static partial class TestCoopSession
         try{replica.BindTownToken(driver.Friendly,99);throw new Exception("actor token alias");}
         catch(InvalidOperationException){Check(replica.LocalId(driver.Friendly)==42,"town binding cannot steal unit token");}
         foreach(var op in new[]{Operation.Pickup,Operation.HealTarget,Operation.Disband,Operation.Trade,
-            Operation.SetMarketRepeat,Operation.UseSkill,Operation.SetAutoCast,Operation.Defend,
-            Operation.DefendPriority,Operation.GlobalSpell,Operation.Sandbox,Operation.Build,(Operation)255})
+            Operation.SetMarketRepeat,Operation.UseSkill,Operation.SetAutoCast,
+            Operation.GlobalSpell,Operation.Sandbox,Operation.Build,(Operation)255})
         {
             var order=new CommandEnvelope{Operation=op,Targets=new ulong[]{42}};
             Check(!hostUnits.ValidTargets(order) && hostUnits.Commit(order,1).Code==ResultCode.UnsupportedState,
@@ -1160,6 +1188,27 @@ static partial class TestCoopSession
             catch(TimeoutException){Check(host.Pending,"timeout never acts as acknowledgement");}
         }
     }
+    static void DefenseFailures()
+    {
+        var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],new[]{
+            new NativeSaveFacts.Entity(42,"units",17,false,1),new NativeSaveFacts.Entity(71,"units",19,true,1)});
+        var d=Native.Active=new Driver(false){ Enemy=true };
+        Func<ulong,ulong,Packet> packet=(id,revision)=>new Packet{Kind=MessageKind.Defense,Epoch=21,
+            Defense=new DefensePreferenceRecord{Id=id,Version=revision,Filter=2}};
+        using(var host=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            Invalid(()=>host.Receive(Channel.World,packet(42,1)),"a guest cannot set authoritative defense state");
+        using(var guest=new BattleUnits(false,21,facts,d,()=>{},()=>d.Pointer))
+        {
+            Invalid(()=>guest.Receive(Channel.State,packet(42,1)),"preferences must follow reliable unit order");
+            foreach(var wrong in new[]{packet(42,2),packet(71,1),packet(99,1)})
+            {
+                guest.Receive(Channel.World,wrong);
+                Invalid(()=>guest.Boundary(null,0),"no preference gap, enemy or unknown entity "+wrong.Defense.Id);
+            }
+            Check(d.Preferences==0 && d.PreferenceWrites==0,"invalid preferences never reach display or AI");
+        }
+    }
+
     static void NativeOrders()
     {
         var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],new[]{
@@ -1246,6 +1295,8 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            DefenseFailures();
+            Run(2,"defense-drift");
             Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");
             if(commands)
             {

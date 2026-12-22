@@ -61,6 +61,14 @@ static partial class TestCoopSession
             d.Spent[2]==4 && d.Income[2]==4 && d.TownWrites==(d.Host?4:0) &&
             d.Results.Count==(d.Host?2:3) && d.Results.TrueForAll(r=>r.Player==(d.Host?0:1)),
             "both builders share two charges and refunds without advancing tick zero");
+        if(!d.Host)
+        {
+            Wait(()=>d.Preferences==1,tick);
+            Click(d,d.Input("UnitCommands.UnitSwitchStateCommand",42,11),tick);
+        }
+        Wait(()=>d.Primary==2,tick);
+        Check(d.Paused && d.LocalSteps==0 && (d.Host?d.PreferenceWrites==1 && d.Preferences==0:
+            d.PreferenceWrites==0 && d.Preferences==2),"guest sets strongest on shared unit while paused");
         d.TownTest=false;
     }
 
@@ -90,7 +98,7 @@ static partial class TestCoopSession
         }
         Wait(()=>room.Started,lobby);
         d.OpeningBuilding=true;
-        if(!host)d.Friendly=(1UL<<42)+9;
+        if(!host){d.Friendly=(1UL<<42)+9;d.Primary=0;}
         var launch=d.Schedule(room);
         if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
             throw new Exception("missing controlled loop readback");

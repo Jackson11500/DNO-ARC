@@ -33,14 +33,14 @@ namespace DnoCoop.Il2Cpp
             Target=NativeInput.Prefix+"CommandTargetData", Ground=NativeInput.Prefix+"CommandGroundPositionData",
             Direction=NativeInput.Prefix+"CommandGroundDirectionData", Modifiers=NativeInput.Prefix+"CommandModifyData",
             Parameter=NativeInput.Prefix+"CommandParameterData", Prefab="Unity.Entities.Prefab",
-            Disabled="Unity.Entities.Disabled";
+            Disabled="Unity.Entities.Disabled", View=NativeInput.Prefix+"CommandViewUpdateTag";
         readonly NativeComponents components;
         readonly NativeWorldBinding world;
 
         internal NativeCommandReader(NativeWorldBinding world)
         {
             this.world=world;
-            var names=new List<string>{Tag,Target,Ground,Direction,Modifiers,Parameter,Prefab,Disabled};
+            var names=new List<string>{Tag,Target,Ground,Direction,Modifiers,Parameter,Prefab,Disabled,View};
             foreach(string key in NativeInput.Markers)names.Add(NativeInput.Prefix+key);
             if(N.FieldShape(Target,"value")!=Entity || N.FieldShape(Entity,"m_RawData")!="System.UInt64")
                 throw new InvalidOperationException("Unexpected command target type");
@@ -76,6 +76,7 @@ namespace DnoCoop.Il2Cpp
                 // Command tags may have no storage. Read their type, never a
                 // component payload or an assumed offset for a zero-size tag.
                 P marker=P.Zero;
+                if(components.Has(m,e,View)){reason="preview";return false;}
                 reason="ambiguous-command";
                 foreach(string key in NativeInput.Markers)
                 {
@@ -151,6 +152,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal const string Prefix="Components.Commands.";
+        internal const string StateType="Utility.EnumsStorage.UnitStateCommandType";
         internal const string TimeType="Utility.EnumsStorage.TimeScaleTaskType";
         internal static readonly string[] Markers={
             "TimeControlCommand","ConstructionCommands.ConstructionBuildCommand","BuildingDestroyCommand",
@@ -357,9 +359,12 @@ namespace DnoCoop.Il2Cpp
                     c.Operation=Operation.QueueHold;c.Mode=input.Mode();return c;
                 case "UnitCommands.UnitSwitchStateCommand":
                     int state=input.Argument();
-                    if(state!=2 && state!=3)return null;
-                    c.Operation=state==2?Operation.Stop:Operation.ToggleHold;
-                    return c;
+                    if(state==N.EnumInt(NativeInput.StateType,"Stop"))c.Operation=Operation.Stop;
+                    else if(state==N.EnumInt(NativeInput.StateType,"Hold"))c.Operation=Operation.ToggleHold;
+                    else if(state==N.EnumInt(NativeInput.StateType,"Defend"))c.Operation=Operation.Defend;
+                    else if(state==N.EnumInt(NativeInput.StateType,"DefendPriority"))c.Operation=Operation.DefendPriority;
+                    else return null;
+                    return Protocol.IsDefense(c.Operation)?DefenseSelection(c,input.TownRevision):c;
                 case "BuildingDestroyCommand":m.Action=BuildingAction.Demolish;break;
                 case "WorkersDistributionLimitChangeCommand":m.Action=BuildingAction.Workers;m.Value=input.Argument();break;
                 case "WorkersRadiusChangeCommand":

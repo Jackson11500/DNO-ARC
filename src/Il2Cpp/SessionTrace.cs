@@ -129,6 +129,9 @@ namespace DnoCoop.Il2Cpp
                     case "ECS component invocation failed": reason=stage=="ui-input"?"input-read":
                         stage=="motion" || stage=="unit-lifecycle" || stage=="orders" || stage=="pause-frame"?
                             "combat-read":"opening-read";break;
+                    case "Unknown native defense state": reason="defense-state";break;
+                    case "Invalid defense revision": reason="defense-revision";break;
+                    case "Defense readback mismatch": reason="defense-readback";break;
                     case "Invalid combat unit root": reason="combat-root";break;
                     case "Unexpected command component type":
                     case "Unexpected command target type": reason="input-component-type";break;

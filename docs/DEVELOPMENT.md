@@ -23,6 +23,12 @@
 4. 对照 `ui-command`、房主的 `commit` 和发起方的 `result`。输入带有显示时的城镇版本、序号和接受结果。按角色、槽位、指令序号和房主执行顺序匹配。replay 表示重复，stale-selection 和 stale-target 表示本地对象已失效。ui-command 仅表示请求进入队列，资源不足等拒绝以回执为准。诊断按类别限频，不记录原始地址、昵称和指令正文。
 5. 查看 `artifacts/il2cpp-session-pair/verified-pair.json`。第 0 帧两人轮流建造和拆除对方的建筑，五次城镇状态中木材应为 50、20、50、20、50，石材应为 8、6、8、6、8。两次暂停帧号可随网络时序变化，同一轮两端必须相等。目标 71 的生命值只从 100 降到 75 一次。可靠删除后再次攻击应在客机拒绝。
 
+## 部队和驻军目标偏好
+
+原版 H 键走 UnitSwitchStateCommand。按 UnitStateCommandType 的枚举名称区分最近、最强、停止和坚守。优先级只在确认时展开塔内人员，与直接选中的部队去重。旧面板、空塔、无可用单位和预览事件不得产生操作。多人可以交叉改变同一支部队的偏好。
+
+房主读取 UnitSearchFilterState，执行后核对实际值。初始及变更状态沿可靠 World 通道按单位发送 Defense 记录，版本从 1 连续递增。观察 `defense-commit`、`defense-publish`、`defense-apply`。客机只更新显示。当前假定原版操作在同一回调内可回读。若实机延迟生效，须在对应系统执行后再核对，不可提前回成功。仍需验证塔内父子关系、无筛选组件的兵种和原版按钮显示。
+
 ## 仍缺的原生适配
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。

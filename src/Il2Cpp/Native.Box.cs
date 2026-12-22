@@ -86,6 +86,12 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidOperationException("Not a value type: " + Name(klass));
         }
 
+        internal static int EnumInt(string type,string member)
+        {
+            using(var field=new Ref(ExactObject(StaticField(type,member),Class(type))))
+                return Int(ExactObject(Field(field.Value,"value__"),Class("System.Int32")));
+        }
+
         internal static int EnumByte(string type,string member)
         {
             using(var field=new Ref(ExactObject(StaticField(type,member),Class(type))))

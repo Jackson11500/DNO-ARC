@@ -37,6 +37,9 @@ namespace DnoCoop.Il2Cpp
 
         const string Debug=Manager+"/EntityManagerDebug", Unit="Components.Unit",
             Prefab="Unity.Entities.Prefab", Parent="Unity.Transforms.Parent", Enemy="Components.Enemy";
+        const string Filter="Components.UnitSearchFilterState", Search="Utility.EnumsStorage.UnitSearchFilter",
+            Dead="Components.RawComponents.Dead", Dying="Components.RawComponents.DelayedDestroy",
+            Disabled="Unity.Entities.Disabled", Destroy="Components.RawComponents.BuildingDestroyRequest";
         NativeComponents components;
         bool disposed;
 
@@ -68,7 +71,7 @@ namespace DnoCoop.Il2Cpp
                 try
                 {
                     if(battle.components==null)
-                        battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform});
+                        battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy});
                     owner=battle.currentWorld();
                     manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager)));
                     version=N.Int(N.ValueCall(manager.Value,"get_Version"));
@@ -125,6 +128,30 @@ namespace DnoCoop.Il2Cpp
             float v=N.Float(N.ExactObject(N.Field(box,name),N.Class("System.Single")));
             if(float.IsNaN(v) || float.IsInfinity(v)) throw new InvalidDataException("Non-finite combat value");
             return v;
+        }
+
+        // Map the native filter enum by name. UnitStateCommandType and
+        // UnitSearchFilter use different underlying types and numeric values.
+        internal byte Preference(ulong id,ulong token)
+        {
+            if(!host)throw new InvalidOperationException("Replica cannot read AI preference");
+            using(var actor=new Actor(this,id,token))
+            {
+                if(!actor.Exists || actor.Has(Enemy) || actor.Has(Dead) || actor.Has(Dying) ||
+                    actor.Has(Disabled) || actor.Has(Destroy) || !actor.Has(Filter))
+                    return DefensePreferenceRecord.Absent;
+                using(var hp=actor.Copy(Health))
+                using(var state=actor.Copy(Filter))
+                using(var filter=Field(state.Value,"currentFilter",Search))
+                {
+                    if(!actor.Current() || Read(hp.Value,"currentHealth")<=0)return DefensePreferenceRecord.Absent;
+                    byte raw=N.ComponentByte(N.Field(filter.Value,"value__"));
+                    if(raw==N.EnumByte(Search,"Defend"))return 1;
+                    if(raw==N.EnumByte(Search,"DefendPriority"))return 2;
+                    if(raw==N.EnumByte(Search,"Ignore"))return 0;
+                    throw new InvalidOperationException("Unknown native defense state");
+                }
+            }
         }
 
         internal StateRecord Capture(StateRecord state,ulong token)

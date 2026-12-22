@@ -113,6 +113,9 @@ if($Members){
         'DynamicFogComputeBuffer||UnityEngine.ComputeBuffer'
     )){$wanted.Add("DNO.Main|Systems.FogOfWarCalculationSystem|field|$line".Replace('|',"`t"),0)}
     foreach($line in @(
+        'DNO.Main|Components.UnitSearchFilterState|field|currentFilter||Utility.EnumsStorage.UnitSearchFilter',
+        'DNO.Main|Utility.EnumsStorage.UnitSearchFilter|field|value__||System.Byte',
+        'DNO.Main|Utility.EnumsStorage.UnitStateCommandType|field|value__||System.Int32',
         'DNO.Main|Components.Commands.CommandTargetData|field|value||Unity.Entities.Entity',
         'DNO.Main|Components.Commands.CommandGroundPositionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandGroundDirectionData|field|value||Unity.Mathematics.float2',
@@ -122,6 +125,13 @@ if($Members){
         "$math|Unity.Mathematics.float2|field|y||System.Single",
         'DNO.Main|Utility.EnumsStorage.TimeScaleTaskType|field|value__||System.Byte'
     )){$wanted.Add($line.Replace('|',"`t"),0)}
+    foreach($enum in 'UnitStateCommandType','UnitSearchFilter'){
+        $fields=if($enum -eq 'UnitStateCommandType'){'Defend','DefendPriority','Stop','Hold'}else{'Defend','DefendPriority','Ignore'}
+        foreach($field in $fields){
+            $type="Utility.EnumsStorage.$enum"
+            $wanted.Add("DNO.Main|$type|field|$field||$type".Replace('|',"`t"),0)
+        }
+    }
     $speed='Utility.EnumsStorage.TimeScaleTaskType'
     foreach($field in 'Pause','TogglePause','FirstSpeed','SecondSpeed','ThirdSpeed','Increase','Decrease'){
         $wanted.Add("DNO.Main|$speed|field|$field||$speed".Replace('|',"`t"),0)
@@ -132,6 +142,9 @@ if($Members){
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
+        'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
+        'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
+        'DNO.Main:Components.RawComponents.BuildingDestroyRequest',
         'DNO.Main:Components.Unit','DNO.Main:Components.BuildingBase'){
         if(($parents -ceq ($type+"`tSystem.ValueType")).Count -ne 1){throw "Unexpected native component $type"}
     }
@@ -160,7 +173,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 22$') -or !($lines -match '^Checks passed 16$')){
+    if(!($lines -match '^Guest checks passed 25$') -or !($lines -match '^Checks passed 17$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -212,14 +225,20 @@ if($ProcessPair) {
             ($role -eq 'guest' -and ($mapping.Count -ne 1 -or $mapping[0].line -ge $bound[0].line))){
             throw "Unverified $role opening entity lifecycle"
         }
+        $prefs=@($rows|Where-Object {$_.action -in 'defense-publish','defense-apply'})
+        if(($prefs.data.id -join ',') -ne '42,42' -or ($prefs.data.filter -join ',') -ne '1,2' -or
+            ($prefs.data.version -join ',') -ne '1,2' -or
+            ($prefs.action -join ',') -ne $(if($role -eq 'host'){'defense-publish,defense-publish'}else{'defense-apply,defense-apply'})){
+            throw "Wrong $role attack preferences"
+        }
         $ui=@($rows|Where-Object action -eq 'ui-command')
         $accepted=@($ui|Where-Object {$_.data.accepted})
         if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
-            $accepted.Count -ne $(if($role -eq 'guest'){9}else{2}) -or
+            $accepted.Count -ne $(if($role -eq 'guest'){10}else{2}) -or
             @($ui|Where-Object {$_.data.reason -eq 'stale-target'}).Count -ne $(if($role -eq 'guest'){1}else{0}) -or
             ($role -eq 'guest' -and (@($accepted|Where-Object {$_.data.key -eq 'TimeControlCommand'}).Count -ne 4 -or
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitAttackCommand' -and $_.data.sequence -gt 0}).Count -ne 1 -or
-                @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'}).Count -ne 1))){
+                @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'}).Count -ne 2))){
             throw "Missing $role input dispatch or replay protection"
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
@@ -259,7 +278,7 @@ if($ProcessPair) {
         $summary+=[pscustomobject]@{Role=$role;Epoch=$start[0].epoch;Revision=$start[0].revision;Pair=$start[0].pair
             MapBytes=$directory[0].data.bytes;Rebuilds=$rebuilt.Count;FrozenTick=$start[0].frozenTick
             Buildings=$town[0].data.buildings;BuildingChecks=$buildings.Count
-            AcceptedInputs=$accepted.Count;Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
+            Defense=$prefs.data.filter;AcceptedInputs=$accepted.Count;Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
             UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
             Retirements=$rows[-1].data.retirements}
     }

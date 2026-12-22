@@ -64,6 +64,30 @@ namespace DnoCoop.Il2Cpp
                 occupied=seats.Count, units=placements.Count });
         }
 
+        // The game resolves H to an explicit preference. Freeze selected
+        // occupants here, so a later seat change cannot retarget the order.
+        CommandEnvelope DefenseSelection(CommandEnvelope order,ulong displayed)
+        {
+            var actors=new HashSet<ulong>();
+            foreach(ulong id in order.Targets)
+            {
+                GarrisonTower tower;
+                if(towers.TryGetValue(id,out tower))
+                {
+                    if(displayed!=revision || !Live(id) || (buildingFlags[id]&1)!=0)return null;
+                    foreach(var seat in tower.Slots)
+                        if(seat.Unit!=0 && units.Live(seat.Unit,false))actors.Add(seat.Unit);
+                }
+                else if(units.Live(id,false))actors.Add(id);
+                if(actors.Count>DefensePreferenceRecord.MaxEntities)return null;
+            }
+            if(actors.Count==0)return null;
+            order.Targets=new ulong[actors.Count];
+            actors.CopyTo(order.Targets);
+            Array.Sort(order.Targets);
+            return order;
+        }
+
         CommandResult Garrison(CommandEnvelope order,byte slot)
         {
             bool swap=order.Operation==Operation.SwapTowerSlots;

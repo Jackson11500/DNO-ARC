@@ -246,6 +246,15 @@ namespace DnoCoop.Il2Cpp
         {
             if((int)entity>=861 && (int)entity<=866 && method==receiver)
                 return StockComponent(receiver,(int)entity,(int)component-1000);
+            if(entity==(P)891 && method==receiver)
+            {
+                string barIssue=Active.BarFault;
+                bool present=component==(P)1138 && barIssue!="missing" || component==(P)1091 && barIssue=="prefab" ||
+                    component==(P)1089 && barIssue=="unit" || component==(P)1085 && barIssue=="parent";
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver==(P)81 && present)return (P)((int)component-1000);
+                throw new Exception("unexpected combat bar read");
+            }
             if(entity==(P)851 && method==receiver)
             {
                 bool present=component==(P)1138 && Active.VisualFault!="missing" ||
@@ -272,6 +281,12 @@ namespace DnoCoop.Il2Cpp
             {
                 int type=(int)component-1000;
                 string issue=Active.CombatFault;
+                if(type==137)
+                {
+                    if(receiver==(P)2)return (P)(Active.LiveBars && Active.BarFault!="absent"?6401:6400);
+                    Active.LiveBar=true;
+                    return (P)137;
+                }
                 if(type>=110 && type<=118)
                 {
                     bool skill=Active.HasSkills && Active.Subject==42 &&
@@ -320,6 +335,7 @@ namespace DnoCoop.Il2Cpp
                 throw new Exception("unexpected component overload");
             bool building=entity==(P)702;
             Active.Subject=building?57UL:42UL;
+            if(k==137)Active.LiveBar=false;
             if(building && k==87)Active.ReadFrozenBuilding(57,Active.BuildingToken(57,330));
             if(k==12 && fault=="version")Active.Version++;
             if(k==12 && fault=="wrong-box")return (P)13;

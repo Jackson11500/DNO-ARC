@@ -120,24 +120,37 @@ namespace DnoCoop.Il2Cpp
             return closed;
         }
 
-        const string Transform="Unity.Transforms.LocalTransform";
+        const string Transform="Unity.Transforms.LocalTransform",Bar="Components.BarFillPercent";
 
         // Share the exact Entity overload resolver with the scene loader,
         // without acquiring any loading state or creating a new entity.
-        internal static N.Ref TransformSetter()
+        internal static N.Ref TransformSetter(){return DisplaySetter(Transform);}
+        internal static N.Ref BarSetter(){return DisplaySetter(Bar);}
+
+        static N.Ref DisplaySetter(string type)
         {
-            N.ValueClass(N.Class(Transform));
+            N.ValueClass(N.Class(type));
             using(var methods=new N.Ref(N.Call(N.TypeOf(Manager),"GetMethods")))
             using(var setter=new N.Ref(Setter(methods.Value)))
-                return new N.Ref(Close(setter.Value,Transform));
+                return new N.Ref(Close(setter.Value,type));
         }
 
         internal static void WriteTransform(N.Ref setter,P manager,P entity,P transform,Action fence)
         {
+            WriteDisplay(setter,manager,entity,transform,Transform,fence);
+        }
+
+        internal static void WriteBar(N.Ref setter,P manager,P entity,P fill,Action fence)
+        {
+            WriteDisplay(setter,manager,entity,fill,Bar,fence);
+        }
+
+        static void WriteDisplay(N.Ref setter,P manager,P entity,P value,string type,Action fence)
+        {
             N.ExactObject(manager,N.Class(Manager));
             N.ExactObject(entity,N.Class(Entity));
-            N.ExactObject(transform,N.Class(Transform));
-            using(var args=N.PinnedArray("System.Object",new[]{entity,transform}))
+            N.ExactObject(value,N.Class(type));
+            using(var args=N.PinnedArray("System.Object",new[]{entity,value}))
             {
                 fence();
                 N.Call(setter.Value,"Invoke",manager,args.Value);

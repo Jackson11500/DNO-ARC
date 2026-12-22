@@ -100,7 +100,7 @@ static partial class TestCoopSession
             room.Start(selection.Revision);
         }
         Wait(()=>room.Started,lobby);
-        d.OpeningBuilding=d.OpeningOrders=true;
+        d.OpeningBuilding=d.OpeningOrders=d.LiveBars=true;
         if(!host){d.Friendly=(1UL<<42)+9;d.Primary=0;}
         var launch=d.Schedule(room);
         if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
@@ -146,7 +146,8 @@ static partial class TestCoopSession
             Wait(()=>session.TimeState.Version==4 && !d.Paused && d.EnemyHp==75,tick);
             if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),"guest acknowledges damage through second pause");
             Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
-            Check((host?d.TransformWrites==0:d.TransformSetters==1 && d.TransformWrites>0 && !d.TransformReady) &&
+            Check((host?d.TransformWrites==0 && d.BarWrites==0:d.TransformSetters==1 && d.TransformWrites>0 &&
+                !d.TransformReady && d.BarSetters==1 && d.BarWrites>0 && d.BarValues[71]==.6f && d.BarValues[42]==.32f) &&
                 launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&
                 RootDispatch.Active.Simulations==(int)d.LocalSteps && (host? d.Applied==1 && d.LocalSteps==launch.CompletedTick :
                 d.Applied==0 && d.LocalSteps==0),"host applied damage once at tick "+launch.CompletedTick);

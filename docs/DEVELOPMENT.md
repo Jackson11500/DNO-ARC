@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -69,6 +69,12 @@ WorldTransfer 按 v112 键 50 逐条解析组号、地点、目标引用、指�
 客机按本地完整代次找到实体，在模拟已隔离的边界复制现有 LocalTransform。保留 Scale，填入房主传来的位置和四元数。与场景载入器共用 SetComponentData 的精确 Entity 重载选择，排除同参数数量的 SystemHandle 重载。仅在本局内缓存闭合方法。调用前后复核原实体、世界与版本，重新读取全部七个数值及原缩放后才允许显示回调。
 
 观察客机首次 transform-applied，故障查 transform-failed、transform-readback 和 stale-combat-entity。-Scenario pose 包含连续显示、代次漂移、写后实体消失、位置、旋转与缩放错误。TestNativeLoad.ps1 通过真实 CLR 反射调用替代重载。游戏中泛型预编译是否可用、变换系统是否刷新、插值和动画仍待验证。
+
+## 受伤、治疗和原版血条
+
+冻结和战斗共用 HealthBarReference.Bar 查找本机的显示实体。房主有原版条时采集 BarFillPercent.Value，沿用现有 StateRecord.BarFill。血条比例可能与当前生命值除以 100 不同。无引用时沿用既有采样，客机缺条或空引用时跳过显示写入。只修改客机已有的显示组件，不写 Health，不触发伤害和治疗。检查范围、目标存活、完整代次、类型及可选 Parent，写入前后复查引用和所属单位。与现值相同时省略写入。
+
+观察首次 bar-applied、会话结束 barUpdates、失败 bar-failed 及 unit-bar、bar-readback。-Scenario bar 在接收初始暂停帧后再注入故障，覆盖错绑、父对象不符、换代、缺失组件和写回不生效。-ProcessPair 同时检查友军与敌军的独立数值。仍需确认真实血条创建时序、父级结构、泛型实例及渲染刷新，尚未安装游戏回调。
 
 ## 移动、攻击移动和巡逻
 

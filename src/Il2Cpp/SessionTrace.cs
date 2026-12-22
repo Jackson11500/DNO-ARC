@@ -152,7 +152,8 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid frozen order": reason="map-order";break;
                     case "Opening queue mismatch": reason="opening-queue";break;
                     case "Opening display changed": reason="opening-display";break;
-                    case "Invalid opening health bar": reason="opening-bar";break;
+                    case "Invalid native health bar": reason=stage=="copy-baseline"?"opening-bar":"unit-bar";break;
+                    case "Replica health bar readback mismatch": reason="bar-readback";break;
                     case "Missing opening building view": reason="opening-building-view";break;
                     case "Invalid opening checkpoints": reason="opening-checkpoints";break;
                     case "Opening index mismatch": reason="opening-index";break;
@@ -286,6 +287,7 @@ namespace DnoCoop.Il2Cpp
                 incomingStates=StateRecords, sampledOut=skipped, births=units==null?0:units.Births,
                 retirements=units==null?0:units.Retirements, spawnAcks=units==null?0:units.Acks,
                 captured=units==null?0:units.Captured, displayed=units==null?0:units.Displayed,
+                barUpdates=units==null?0:units.BarUpdates,
                 healthDrops=units==null?0:units.HealthDrops, healthGains=units==null?0:units.HealthGains,
                 townBatches=TownBatches, townRecords=TownRecords,
                 fogRegions=FogRegions, skippedFog=SkippedFog

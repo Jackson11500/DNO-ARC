@@ -60,12 +60,19 @@ namespace DnoCoop.Il2Cpp
             Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
             Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
-        N.Ref transformSetter;
+        N.Ref transformSetter,barSetter;
+        N.Ref BarSetter()
+        {
+            if(host || disposed)throw new InvalidOperationException("Invalid native health bar");
+            if(barSetter==null)barSetter=NativeLoad.BarSetter();
+            return barSetter;
+        }
         bool disposed;
 
         public void Dispose()
         {
             disposed=true;
+            if(barSetter!=null){barSetter.Dispose();barSetter=null;}
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
             if(rayComponents!=null)rayComponents.Dispose();
@@ -102,6 +109,8 @@ namespace DnoCoop.Il2Cpp
                     {
                         var names=new System.Collections.Generic.List<string>{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy,
                             UnitBase,Citizen,Summoned,Exploded,Tower,Crew,Healer};
+                        NativeHealthBar.Contract();
+                        names.AddRange(new[]{BuildingBase,NativeHealthBar.Reference,NativeHealthBar.Fill});
                         names.AddRange(SkillComponents);
                         battle.components=new NativeComponents(names);
                     }
@@ -143,6 +152,19 @@ namespace DnoCoop.Il2Cpp
                 DisplayFence();
                 if(battle.transformSetter==null)battle.transformSetter=NativeLoad.TransformSetter();
                 NativeLoad.WriteTransform(battle.transformSetter,manager.Value,Value,component,DisplayFence);
+            }
+
+            internal float? CaptureBar()
+            {
+                if(!battle.host)throw new InvalidOperationException("Invalid native health bar");
+                return NativeHealthBar.Capture(battle.components,manager.Value,debug.Value,Value,token);
+            }
+
+            internal bool DisplayBar(float amount)
+            {
+                DisplayFence();
+                return NativeHealthBar.Display(battle.components,manager.Value,debug.Value,Value,token,amount,
+                    DisplayFence,battle.BarSetter);
             }
 
             internal bool Has(string name)
@@ -244,6 +266,8 @@ namespace DnoCoop.Il2Cpp
                 state.RotationZ=Read(v.Value,"z");
                 state.RotationW=Read(v.Value,"w");
                 state.Health=Math.Max(0,Read(hp.Value,"currentHealth"));
+                float? bar=actor.CaptureBar();
+                if(bar.HasValue)state.BarFill=bar.Value;
                 summoned=birth && actor.Has(Summoned);
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 return state;
@@ -265,7 +289,7 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException("Replica transform readback mismatch");
         }
 
-        internal void Display(StateRecord state,ulong token)
+        internal bool Display(StateRecord state,ulong token)
         {
             if(host) throw new InvalidOperationException("Host cannot apply replica transform");
             using(var actor=new Actor(this,state.Id,token))
@@ -287,10 +311,12 @@ namespace DnoCoop.Il2Cpp
                 N.PutValue(transform.Value,"Position",position.Value);
                 actor.SetTransform(transform.Value);
                 VerifyTransform(actor,state,scale);
+                bool changed=actor.DisplayBar(state.BarFill);
                 check();
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 world.DisplayUnit(state,token);
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
+                return changed;
             }
         }
 

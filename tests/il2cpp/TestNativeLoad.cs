@@ -20,6 +20,7 @@ namespace DnoCoop.Il2Cpp
     // The actual CLR closes and invokes these overloads. This verifies
     // overload selection, boxing and the transaction, not IL2CPP AOT code.
     struct Entity { internal Type Type; }
+    struct DisplayBar { internal float Value; }
     struct DisplayTransform { internal float X,Scale; }
     struct LoadData { internal Wrapper Value; }
     struct LoadSceneData { internal int Index, Mode; }
@@ -30,6 +31,13 @@ namespace DnoCoop.Il2Cpp
         public void SetComponentData<T>(int system, T data) { throw new Exception("SystemHandle overload"); }
         public void SetComponentData<T>(Entity entity, T data)
         {
+            if(typeof(T)==typeof(DisplayBar))
+            {
+                if(entity.Type!=typeof(T) || ((DisplayBar)(object)data).Value!=.625f ||
+                    Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe bar write");
+                Native.Events+="b";
+                return;
+            }
             if(typeof(T)==typeof(DisplayTransform))
             {
                 var copy=(DisplayTransform)(object)data;
@@ -92,6 +100,15 @@ namespace DnoCoop.Il2Cpp
             return (P)(objects.Count - 1);
         }
         static object Get(P value) { return objects[(int)value]; }
+        internal static void VerifyBar(Action guard)
+        {
+            using(var setter=NativeLoad.BarSetter())
+            {
+                P entity=Box(new Entity{Type=typeof(DisplayBar)});
+                P fill=Box(new DisplayBar{Value=.625f});
+                NativeLoad.WriteBar(setter,Manager,entity,fill,guard);
+            }
+        }
         internal static void VerifyTransform(Action guard)
         {
             using(var setter=NativeLoad.TransformSetter())
@@ -139,6 +156,7 @@ namespace DnoCoop.Il2Cpp
             {
                 case "Unity.Entities.EntityManager": return Box(typeof(FakeManager));
                 case "Unity.Entities.Entity": return Box(typeof(Entity));
+                case "Components.BarFillPercent": return Box(typeof(DisplayBar));
                 case "Unity.Transforms.LocalTransform": return Box(typeof(DisplayTransform));
                 case Raw + "LoadData": return Box(typeof(LoadData));
                 case Raw + "LoadSceneData": return Box(typeof(LoadSceneData));
@@ -466,6 +484,12 @@ namespace DnoCoop.Il2Cpp
             NativeLoad.Inspect(s => message = s);
             Check(message.Contains("matched") && Native.Mutations == 0 && !Native.Fenced && Native.Pins == 0, "read-only inspection");
             if (args.Length != 0) Native.Verify(args[0]);
+            Native.Reset("");
+            Native.Fenced=true;
+            int barChecks=0;
+            Native.VerifyBar(()=>++barChecks);
+            Check(barChecks==2 && Native.Pins==0 && Native.Mutations==0 && Native.Events=="b",
+                "health bar setter only updates the intended value");
             foreach(string fault in new[]{"ok","AOT","transform invoke","before","after"})
             {
                 Native.Reset(fault);

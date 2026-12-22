@@ -85,7 +85,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch;
         ulong high;
         bool collecting;
-        internal long Births, Retirements, Acks, Captured, Displayed, HealthDrops, HealthGains;
+        internal long Births, Retirements, Acks, Captured, Displayed, BarUpdates, HealthDrops, HealthGains;
         internal SessionTrace Trace;
         internal int LiveCount { get { return checked(units.Count-(int)Retirements); } }
         internal bool Settled
@@ -578,10 +578,18 @@ namespace DnoCoop.Il2Cpp
                 (units[state.Id].Enemy && (state.Flags & 4)==0))
                 throw new InvalidOperationException("Unsafe unit presentation");
             check();
-            try {battle.Display(state,generation);}
-            catch
+            try
             {
-                if(Trace!=null)Trace.Event("transform-failed",new {state.Id,state.Version});
+                if(battle.Display(state,generation))
+                {
+                    ++BarUpdates;
+                    if(BarUpdates==1 && Trace!=null)Trace.Event("bar-applied",new {state.Id,state.Version,state.BarFill});
+                }
+            }
+            catch(Exception error)
+            {
+                bool bar=error.Message=="Replica health bar readback mismatch" || error.Message=="Invalid native health bar";
+                if(Trace!=null)Trace.Event(bar?"bar-failed":"transform-failed",new {state.Id,state.Version});
                 throw;
             }
             if(Displayed==0 && Trace!=null)Trace.Event("transform-applied",new {state.Id,state.Version});

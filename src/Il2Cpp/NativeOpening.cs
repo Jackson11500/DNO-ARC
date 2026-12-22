@@ -67,7 +67,7 @@ namespace DnoCoop.Il2Cpp
             ObjectId="Door407.DOTS.Core.Runtime.Components.ObjectId",
             Health="Components.Health", Transform="Unity.Transforms.LocalTransform",
             Parent="Unity.Transforms.Parent", Enemy="Components.Enemy",
-            HealthBar="Components.HealthBarReference", Fill="Components.BarFillPercent", Disabled="Unity.Entities.Disabled",
+            HealthBar=NativeHealthBar.Reference, Fill=NativeHealthBar.Fill, Disabled="Unity.Entities.Disabled",
             Unit="Components.Unit", Building="Components.BuildingBase", Prefab="Unity.Entities.Prefab",
             Orientation="Components.RawComponents.Orientation", Facing="Utility.EnumsStorage.OrientationType";
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
@@ -92,10 +92,10 @@ namespace DnoCoop.Il2Cpp
             Require(N.FieldShape(ObjectId,"value")=="System.Int32" &&
                 N.FieldShape(Health,"currentHealth")=="System.Single" &&
                 N.FieldShape(Health,"underAttackTimerEnd")=="System.Single" &&
-                N.FieldShape(HealthBar,"Bar")==Entity && N.FieldShape(Fill,"Value")=="System.Single" &&
                 N.FieldShape(Transform,"Position")=="Unity.Mathematics.float3" &&
                 N.FieldShape(Orientation,"value")==Facing && N.FieldShape(Facing,"value__")=="System.Byte" &&
                 N.FieldShape(Entity,"m_RawData")=="System.UInt64");
+            NativeHealthBar.Contract();
             components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab,HealthBar,Fill,Disabled});
         }
 
@@ -275,28 +275,6 @@ namespace DnoCoop.Il2Cpp
             return v;
         }
 
-        float? ReadBar(P manager,P debug,P entity,ulong token)
-        {
-            if(!components.Has(manager,entity,HealthBar))return null;
-            using(var reference=components.Read(debug,entity,HealthBar))
-            using(var bar=new N.Ref(N.ExactObject(N.Field(reference.Value,"Bar"),N.Class(Entity))))
-            {
-                P target=bar.Value;
-                ulong raw=N.ReadUInt64(N.Field(target,"m_RawData"));
-                if(raw==0)return null;
-                if(raw==token || !N.Bool(N.ValueCall(manager,"Exists",N.Unbox(target))) ||
-                    components.Has(manager,target,Prefab) || !components.Has(manager,target,Fill))
-                    throw new InvalidOperationException("Invalid opening health bar");
-                using(var copy=components.Read(debug,target,Fill))
-                {
-                    float value=Number(copy.Value,"Value");
-                    if(value<0 || value>1 || !N.Bool(N.ValueCall(manager,"Exists",N.Unbox(target))))
-                        throw new InvalidOperationException("Invalid opening health bar");
-                    return value;
-                }
-            }
-        }
-
         // Only unit and building roots have a visual row. Farm children
         // follow their own saved pose and parent validation.
         internal MapReplica.Visual[] CaptureVisuals(NativeSaveFacts facts,SessionTrace trace)
@@ -368,7 +346,7 @@ namespace DnoCoop.Il2Cpp
                     var state=new MapReplica.Visual{Id=checked((int)id),ObjectId=prefab,
                         X=Number(position.Value,"x"),Y=Number(position.Value,"y"),Z=Number(position.Value,"z"),
                         Health=Number(hp.Value,"currentHealth"),AttackTimer=Number(hp.Value,"underAttackTimerEnd"),
-                        Disabled=components.Has(m,e,Disabled),BarFill=ReadBar(m,debug.Value,e,token)};
+                        Disabled=components.Has(m,e,Disabled),BarFill=NativeHealthBar.Capture(components,m,debug.Value,e,token)};
                     orientation=0;
                     if(!enemy.HasValue)
                     {

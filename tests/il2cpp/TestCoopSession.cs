@@ -123,7 +123,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
-            if(type==(IntPtr)11 && value==(IntPtr)851)return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892))return value;
             if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
                 type==(IntPtr)800 && value==(IntPtr)814 || type==(IntPtr)120 && value==(IntPtr)815)return value;
             if(type==(IntPtr)120 && value==(IntPtr)801 || type==(IntPtr)11 && value==(IntPtr)802 ||
@@ -157,6 +157,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
+                return (IntPtr)(Active.BarFault=="gone"?0:1);
             if(value==(IntPtr)868)return StockQuery(name);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=861 && (int)args[0]<=866)
                 return (IntPtr)(Active.StockFault=="gone"?0:1);
@@ -248,7 +250,19 @@ namespace DnoCoop.Il2Cpp
             }
             if(v>=881 && v<=883)return Number(Active.HudCopies[value][Array.IndexOf(hud,name)]);
             if(v>=860 && v<=867)return StockField(v,name);
-            if(v==137 && name=="Bar")return (IntPtr)851;
+            if(v==137 && name=="Bar")return (IntPtr)(Active.LiveBar?891:851);
+            if(v==891 && name=="m_RawData")
+                return (IntPtr)(long)(Active.BarFault=="self"?Active.UnitGeneration(Active.Subject):
+                    Active.Subject+(Active.Host?9000UL:10000UL)+(Active.BarFault=="replaced" && Active.BarWrites>0?1UL<<38:0));
+            if(v==85 && name=="Value")return (IntPtr)892;
+            if(v==892 && name=="m_RawData")return (IntPtr)303;
+            if(v==138 && name=="Value" && Active.LiveBar)
+            {
+                if(Active.Host)scalar=(Active.Subject==71?Active.EnemyHp:Active.Hp)/125f;
+                else if(!Active.BarValues.TryGetValue(Active.Subject,out scalar))scalar=.8f;
+                if(Active.BarFault=="range")scalar=1.1f;
+                return (IntPtr)17;
+            }
             if(v==851 && name=="m_RawData")return (IntPtr)(long)(Active.VisualFault=="self"?Active.Friendly:
                 Active.Host?1101UL:2101UL);
             if(v==138 && name=="Value")
@@ -307,6 +321,8 @@ namespace DnoCoop.Il2Cpp
         internal static float Float(IntPtr value){if(value!=(IntPtr)17)throw new Exception();return scalar;}
         internal static void PutFloat(IntPtr obj,string name,float value)
         {
+            if(obj==(IntPtr)138 && name=="Value" && !Active.Host && Active.LiveBar)
+            {Active.NextBar=value;return;}
             if(Active.Host || (obj!=(IntPtr)14 && obj!=(IntPtr)16))throw new Exception("unsafe component write");
             Active.NextPose[(obj==(IntPtr)14?0:3)+"xyzw".IndexOf(name)]=value;
             ++Active.Writes;
@@ -389,6 +405,23 @@ namespace DnoCoop.Il2Cpp
     }
     internal static class NativeLoad
     {
+        internal static Native.Ref BarSetter()
+        {
+            if(Native.Active.Host || ++Native.Active.BarSetters!=1)throw new Exception("invalid bar method lifetime");
+            return new Native.Ref((IntPtr)890);
+        }
+        internal static void WriteBar(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
+        {
+            var d=Native.Active;
+            if(setter.Value!=(IntPtr)890 || manager!=(IntPtr)2 || entity!=(IntPtr)891 || value!=(IntPtr)138 ||
+                d.Host || d.CurrentBoundary!=RootBoundary.Simulation || !d.Replica.FrozenAndBound ||
+                !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || !d.TransformReady)
+                throw new Exception("unsafe health bar invocation");
+            fence();
+            ++d.BarWrites;
+            if(d.BarFault!="ignored")d.BarValues[d.Subject]=d.NextBar;
+            fence();
+        }
         internal static Native.Ref TransformSetter()
         {
             if(Native.Active.Host || ++Native.Active.TransformSetters!=1)throw new Exception("invalid transform method lifetime");
@@ -655,6 +688,11 @@ static partial class TestCoopSession
         }
         public ulong Subject;
         public int Writes,Built;
+        internal bool LiveBars,LiveBar;
+        internal string BarFault;
+        internal float NextBar;
+        internal int BarWrites,BarSetters;
+        internal readonly System.Collections.Generic.Dictionary<ulong,float> BarValues=new System.Collections.Generic.Dictionary<ulong,float>();
         internal string TransformFault;
         internal bool TransformReady;
         internal float[] NextPose=new float[7],ShownPose;
@@ -1206,13 +1244,48 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
-                Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters) && drivers[0].PagePins<=1 &&
+                Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters) && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
-                Native.ComponentPins<=7+players*(18+NativeBattle.SkillComponents.Length),
+                Native.ComponentPins<=7+players*(21+NativeBattle.SkillComponents.Length),
                 "one world and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
+            // Drain the initial paused sample before attributing a display to a live update.
+            if(fault!=null && (fault.StartsWith("bar-",StringComparison.Ordinal) || fault.StartsWith("pose-",StringComparison.Ordinal)))
+                Wait(()=>drivers[1].Displayed>0,poll);
+            if(fault!=null && fault.StartsWith("bar-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                string issue=fault.Substring(4);
+                bool hostFault=issue=="host";
+                h.LiveBars=g.LiveBars=true;
+                if(hostFault)h.BarFault="range";else g.BarFault=issue;
+                h.Hp=50;h.Position=14;h.Sample=1;
+                int prior=g.Displayed;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before native bar sample");
+                if(issue=="ok" || issue=="absent")
+                {
+                    Wait(()=>g.Hp==50,poll);
+                    h.Position=17;h.Sample=2;
+                    Wait(()=>g.Position==17,poll);
+                    foreach(var s in sessions)s.Dispose();
+                    Check(File.ReadAllText(sessions[1].TracePath).Contains("bar-applied")==(issue=="ok") &&
+                        h.BarWrites==0 && g.LocalSteps==0 && (issue=="absent"?g.BarWrites==0 && g.BarSetters==0:
+                        g.BarWrites==1 && g.BarSetters==1 && g.BarValues[42]==.4f),"native bar percent and unchanged coalescing "+issue);
+                }
+                else
+                {
+                    int slot=hostFault?0:1;
+                    Abort(()=>Wait(()=>g.Displayed>prior,poll),drivers[slot],fault);
+                    string log=File.ReadAllText(sessions[slot].TracePath);
+                    Check((hostFault || log.Contains("bar-failed")) &&
+                        log.Contains(issue=="ignored"?"bar-readback":"unit-bar") &&
+                        h.BarWrites==0 && g.BarWrites==(issue=="ignored" || issue=="replaced"?1:0) &&
+                        g.Displayed==prior && g.LocalSteps==0,"no foreign bar or simulated health update "+fault);
+                }
+                return;
+            }
             if(fault!=null && fault.StartsWith("pose-",StringComparison.Ordinal))
             {
                 string issue=fault.Substring(5);
@@ -1921,6 +1994,9 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="bar")
+            foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
+                Run(2,"bar-"+issue);
         if(focus==null || focus=="pose")
             foreach(string issue in new[]{"ok","before","after","gone","position","rotation","scale"})
                 Run(2,"pose-"+issue);

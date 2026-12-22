@@ -10,12 +10,13 @@ namespace DnoCoop.Il2Cpp
     // interceptor. Never grant a group, a nested call or a later frame.
     internal sealed class NativeLoader : IDisposable
     {
-        const string Type="Systems.GameWorldLoaderSystem";
+        const string Type="Systems.GameWorldLoaderSystem",SceneType="Systems.SceneLoadingSystem";
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
         readonly NativeWorldBinding binding;
         readonly Func<RootBoundary,bool> allowed;
         readonly Action<string> report;
-        N.Ref loader;
+        N.Ref loader,scene;
+        bool sceneDone,sceneDispatched;
         ReplicaLifecycle callbacks;
         P origin,target;
         bool calling,admitted,failed,closed,stepped,finished,reported;
@@ -65,11 +66,63 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
+        void CheckScene()
+        {
+            Require(owner==Thread.CurrentThread.ManagedThreadId && !failed && !closed &&
+                allowed(RootBoundary.Initialization) && binding.Matches(),"scene-boundary");
+        }
+
+        // The replica never runs InitializationSystemGroup. Dispatch the
+        // game's scene request on its own, before looking up the world loader.
+        bool ProcessScene()
+        {
+            CheckScene();
+            P world=binding.Root.Value;
+            if(!NativeLoad.ScenePending(world,binding.RawSequence,sceneDispatched))
+            {
+                CheckScene();
+                Require(sceneDispatched,"scene-skipped");
+                sceneDone=true;
+                scene.Dispose();scene=null;
+                report("scene-ready");
+                return false;
+            }
+            CheckScene();
+            P system=N.Call(world,"GetExistingSystemManaged",N.TypeOf(SceneType));
+            Require(system!=P.Zero && N.ExactObject(system,N.Class(SceneType))==system &&
+                N.Call(system,"get_World")==world && N.Bool(N.Call(system,"get_Enabled")),"scene-system");
+            if(scene==null)
+            {
+                N.ExactMethod(N.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                scene=new N.Ref(system);
+                report("scene-enter");
+            }
+            Require(scene.Value==system,"scene-replaced");
+            CheckScene();
+            Dispatch(system,null);
+            CheckScene();
+            sceneDispatched=true;
+            return true;
+        }
+
+        void Dispatch(P system,ReplicaLifecycle lifecycle)
+        {
+            callbacks=lifecycle;
+            origin=binding.Root.Value;
+            target=system;
+            admitted=false;
+            calling=true;
+            try { N.Call(target,"Update"); }
+            finally { calling=false;target=origin=P.Zero;callbacks=null; }
+            Require(admitted,lifecycle==null?"scene-not-intercepted":"not-intercepted");
+        }
+
         internal void Step(ReplicaLifecycle lifecycle)
         {
             Require(!calling && !finished && lifecycle!=null && lifecycle.Sequence==binding.Generation,"sequence");
             try
             {
+                if(!sceneDone && ProcessScene())return;
                 Check(RootBoundary.Initialization);
                 Require(N.Bool(N.Call(loader.Value,"get_Enabled")),"disabled");
                 if(!stepped)
@@ -79,24 +132,17 @@ namespace DnoCoop.Il2Cpp
                     report("loader-enter");
                 }
                 Check(RootBoundary.Initialization);
-                callbacks=lifecycle;
-                origin=binding.Root.Value;
-                target=loader.Value;
-                admitted=false;
-                calling=true;
-                try { N.Call(target,"Update"); }
-                finally { calling=false;target=origin=P.Zero;callbacks=null; }
-                Require(admitted,"not-intercepted");
+                Dispatch(loader.Value,lifecycle);
                 Check(RootBoundary.Initialization);
             }
-            catch {Fail("update");throw;}
+            catch {Fail(sceneDone?"update":"scene");throw;}
         }
 
         void Event(P sender,string name,Action action)
         {
             try
             {
-                Require(calling && admitted && sender==target && !finished,"callback-"+name);
+                Require(calling && admitted && callbacks!=null && sender==target && !finished,"callback-"+name);
                 Check(RootBoundary.Initialization);
                 action();
                 Check(RootBoundary.Initialization);
@@ -147,6 +193,7 @@ namespace DnoCoop.Il2Cpp
         {
             Require(owner==Thread.CurrentThread.ManagedThreadId && !calling,"dispose");
             closed=true;
+            if(scene!=null){scene.Dispose();scene=null;}
             if(loader!=null){loader.Dispose();loader=null;}
         }
     }

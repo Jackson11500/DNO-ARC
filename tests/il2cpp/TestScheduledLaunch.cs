@@ -201,7 +201,8 @@ static partial class TestCoopSession
     static void LoaderWindows()
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
-            "sender","map","early","wrong-root","no-binding","late","replaced-before-start"})
+            "sender","map","early","wrong-root","no-binding","late","replaced-before-start",
+            "scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -226,6 +227,21 @@ static partial class TestCoopSession
                 if(fault=="early")
                     DeniedSchedule(()=>loader.AfterPrepareSystems((IntPtr)956),"reject early preparation");
                 if(fault=="wrong-root")d.CurrentBoundary=RootBoundary.Simulation;
+                if(fault.StartsWith("scene-",StringComparison.Ordinal))
+                {
+                    if(fault=="scene-lost")lifecycle.LoadStep();
+                    DeniedSchedule(lifecycle.LoadStep,"reject invalid scene dispatch "+fault);
+                    Check(errors==1 && d.LoaderUpdates==0 && copied==0 && d.World.Starts==0,
+                        "no loading or activation after scene failure "+fault);
+                    continue;
+                }
+                if(fault!="early" && fault!="wrong-root")
+                {
+                    lifecycle.LoadStep();
+                    lifecycle.LoadStep();
+                    if(fault=="ok")Check(d.SceneUpdates==2 && d.LoaderUpdates==0 && copied==0 &&
+                        !loader.Admit(d.Pointer,(IntPtr)958),"scene updates are separate from world loader");
+                }
                 if(fault=="ok")
                 {
                     lifecycle.LoadStep();
@@ -424,10 +440,24 @@ static partial class TestCoopSession
         internal NativeMatch Match;
         internal string LoaderFault;
         internal NativeLoader TestLoader;
-        internal int LoaderUpdates;
+        internal int LoaderUpdates,SceneUpdates;
+        internal void UpdateScene(IntPtr system)
+        {
+            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 ||
+                SceneUpdates>=2 || LoaderUpdates>0)throw new Exception("unfenced or repeated scene update");
+            var window=Launch==null?TestLoader:Launch.Loader;
+            Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Launch.BeforeReplicaManaged;
+            if(LoaderFault=="scene-no-hook")return;
+            if(filter(Pointer,(IntPtr)956) || Launch!=null && Launch.BeforeReplicaUnmanaged(Pointer,system))
+                throw new Exception("game processor escaped in scene window");
+            if(!filter(Pointer,system))return;
+            if(LoaderFault=="scene-event")window.AfterPrepareSystems(system);
+            if(LoaderFault=="scene-nested" && filter(Pointer,system))throw new Exception("nested scene update");
+            ++SceneUpdates;
+        }
         internal void UpdateLoader(IntPtr loader)
         {
-            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0)
+            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneUpdates!=2)
                 throw new Exception("unfenced loader");
             var window=Launch==null?TestLoader:Launch.Loader;
             Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Launch.BeforeReplicaManaged;

@@ -373,6 +373,7 @@ namespace DnoCoop.Il2Cpp
                 case "get_GlobalFieldSizeSqr": return Box(Text(obj) == "selected" ? 9 : 4);
                 case "get_SequenceNumber": return Box(Sequence);
                 case "get_IsCreated": return Box(obj != World || !Retired);
+                case "get_EntityManager": return Manager;
                 case "GetExistingSystemManaged": return Loader;
                 case "GetValueImpl": return Box(((Array)value).GetValue(*(int*)args[0]));
                 case "SetValueImpl": ((Array)value).SetValue(Get(args[0]), *(int*)args[1]); return P.Zero;
@@ -578,14 +579,38 @@ namespace DnoCoop.Il2Cpp
             Native.Reset("");
             Native.Sequence = 0;
             NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
-            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 2 &&
+            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 4 &&
                 Native.State == 4, "first Unity world with raw sequence zero");
             Native.Entities.Clear();
             Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins == 0, "zero sequence unload");
             Native.Reset("");
             NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
             Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.State == 4 &&
-                Native.Pins == 2 && Native.Destroyed == 0, "exact setter, native index and payload before scene");
+                Native.Pins == 4 && Native.Destroyed == 0, "exact setter, native index and payload before scene");
+            Check(NativeLoad.ScenePending(Native.World,Native.Sequence,false),
+                "submitted scene and payload still belong to the original world");
+            Native.Entities.Remove(typeof(LoadSceneData));
+            foreach(var issue in new[]{"initial","payload","origin","unload","repeat"})
+            {
+                Native.Fault=issue=="unload"?"Components.RawComponents.UnloadSceneData":"";
+                if(issue=="payload")Native.Entities.Remove(typeof(LoadData));
+                if(issue=="repeat")
+                {
+                    Native.Fault="Components.RawComponents.LoadSceneInProgress";
+                    Check(NativeLoad.ScenePending(Native.World,Native.Sequence,true),"wait for the asynchronous scene");
+                    Native.Fault="";
+                    Native.Entities.Add(typeof(LoadSceneData));
+                }
+                bool rejected=false;
+                try {NativeLoad.ScenePending(Native.World,Native.Sequence+(issue=="origin"?1UL:0),issue!="initial");}
+                catch(InvalidDataException){rejected=true;}
+                Check(rejected && Native.Pins==4,"hold scene references on "+issue);
+                Native.Entities.Add(typeof(LoadData));
+                Native.Entities.Remove(typeof(LoadSceneData));
+                Native.Fault="";
+            }
+            Check(!NativeLoad.ScenePending(Native.World,Native.Sequence,true) && Native.Pins==2,
+                "scene complete releases request handles but keeps the load wrapper");
             bool duplicate = false;
             try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
             catch (InvalidDataException) { duplicate = true; }

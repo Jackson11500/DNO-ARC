@@ -58,6 +58,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
+            if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
             if(type==ClockType)return (IntPtr)140;
@@ -164,6 +165,15 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9580)
+                return (IntPtr)(Active.LoaderFault=="scene-lost" && Active.SceneUpdates>0?0:958);
+            if(value==(IntPtr)958)
+            {
+                if(name=="get_World")return Active.LoaderFault=="scene-foreign"?(IntPtr)99:Active.Pointer;
+                if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="scene-disabled"?0:1);
+                if(name=="Update"){Active.UpdateScene(value);return IntPtr.Zero;}
+                throw new Exception("unknown scene call");
+            }
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9560)
                 return (IntPtr)(Active.LoaderFault=="missing" || Active.LoaderFault=="lost" &&
                     Active.LoaderUpdates>0 ? 0 : 956);
@@ -491,6 +501,13 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeLoad
     {
         internal static void VerifyContract(){++Native.Active.LoadChecks;}
+        internal static bool ScenePending(IntPtr world,ulong sequence,bool dispatched)
+        {
+            var d=Native.Active;
+            if(world!=d.Pointer || sequence!=d.RawSequence || dispatched!=(d.SceneUpdates>0) ||
+                d.Launch!=null && d.Loads!=1)throw new Exception("unowned scene request");
+            return d.SceneUpdates<2;
+        }
         internal static bool IdleMenu(IntPtr menu,IntPtr world,ulong sequence)
         {
             return !Native.Active.MenuBusy && CanSubmit(menu,world,sequence);

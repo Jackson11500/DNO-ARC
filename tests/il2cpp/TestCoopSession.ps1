@@ -145,6 +145,7 @@ if($Members){
         'DNO.Main|Systems.GameWorldLoaderSystem|method|PrepareSystems|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|WorldLoadingFinished|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|OnUpdate|0|System.Void',
+        'DNO.Main|Systems.SceneLoadingSystem|method|OnUpdate|0|System.Void',
         'Unity.Entities|Unity.Entities.SystemBase|method|Update|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadNavigations|1|System.Void|Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity> mapping',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|ContainsKey|1|System.Boolean|#4062 key',
@@ -352,8 +353,10 @@ if($Members){
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
     if($tags.Count -ne 46){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
-    if(($parents -ceq "DNO.Main:Systems.GameWorldLoaderSystem`tUnity.Entities.SystemBase").Count -ne 1){
-        throw "Unexpected game loader base type"
+    foreach($loader in 'GameWorldLoaderSystem','SceneLoadingSystem'){
+        if(($parents -ceq "DNO.Main:Systems.$loader`tUnity.Entities.SystemBase").Count -ne 1){
+            throw "Unexpected $loader base type"
+        }
     }
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
@@ -434,7 +437,7 @@ if($ProcessPair) {
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
         $expected=@('registered','attached',$middle)
-        if($role -eq 'guest'){$expected+=@('loader-enter','loader-mapped','loader-held','loader-started',
+        if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped','loader-held','loader-started',
             'managed-display','managed-blocked','unmanaged-blocked')}
         $expected+=@('stopping','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}

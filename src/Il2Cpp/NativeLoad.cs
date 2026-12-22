@@ -60,7 +60,9 @@ namespace DnoCoop.Il2Cpp
         const string Common = "ScriptableObjectDefinitions.CommonConfigurationDefinition";
         const string Difficulty = "ScriptableObjectDefinitions.DifficultyConfiguration";
         static bool starting;
-        static N.Ref owned, origin;
+        static N.Ref owned, origin, payloadRequest, sceneRequest;
+        static N.SingletonReader sceneReader;
+        static bool progressing;
         static ulong originSequence;
 
         static void Require(bool condition, string reason)
@@ -348,8 +350,48 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
+        static void ReleaseRequests()
+        {
+            if(payloadRequest!=null){payloadRequest.Dispose();payloadRequest=null;}
+            if(sceneRequest!=null){sceneRequest.Dispose();sceneRequest=null;}
+            sceneReader=null;
+            progressing=false;
+        }
+
+        // Only the submitted game loader scene may be advanced. Keep the
+        // original Entity values, including their versions, across updates.
+        // The menu itself can disappear while the scene is loading.
+        internal static bool ScenePending(P world,ulong sequence,bool dispatched)
+        {
+            Require(!starting && owned!=null && origin!=null && world!=P.Zero && origin.Value==world &&
+                originSequence==sequence && payloadRequest!=null && sceneRequest!=null && sceneReader!=null &&
+                N.Static(World,"get_DefaultGameObjectInjectionWorld")==world && N.Bool(N.Call(world,"get_IsCreated")) &&
+                N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence,"lost scene submission");
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                Require(N.ValueCall(m,"get_World")==world &&
+                    N.Bool(N.ValueCall(m,"Exists",N.Unbox(payloadRequest.Value))) &&
+                    sceneReader.Count(m,Load)==1 && sceneReader.Count(m,Raw+"UnloadSceneData")==0 &&
+                    sceneReader.Count(m,Raw+"UnloadSceneInProgress")==0 &&
+                    sceneReader.Count(m,"Components.SingletonComponents.GameRunningSingleton")==0,
+                    "unexpected scene transition");
+                int requests=sceneReader.Count(m,Scene);
+                int active=sceneReader.Count(m,Raw+"LoadSceneInProgress");
+                Require(requests>=0 && active>=0 && requests<=1 && active<=1 && requests+active<=1 &&
+                    (dispatched || requests==1) && (requests==0 || (!progressing &&
+                    N.Bool(N.ValueCall(m,"Exists",N.Unbox(sceneRequest.Value))))),
+                    "foreign or repeated scene request");
+                if(active==1)progressing=true;
+                if(requests+active!=0)return true;
+                ReleaseRequests();
+                return false;
+            }
+        }
+
         static void DestroyOwned()
         {
+            ReleaseRequests();
             if (owned == null) return;
             if (N.Alive(owned.Value)) N.Static("UnityEngine.Object", "Destroy", owned.Value);
             owned.Dispose();
@@ -458,6 +500,9 @@ namespace DnoCoop.Il2Cpp
                         Require(N.Bool(N.ValueCall(manager, "Exists", N.Unbox(first))) &&
                             contract.Reader.Count(manager, Load) == 1, "load data lost during scene submission");
                         loading();
+                        payloadRequest=new N.Ref(first);
+                        sceneRequest=new N.Ref(second);
+                        sceneReader=contract.Reader;
                     }
                     catch
                     {

@@ -77,6 +77,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.InputSystems.PlayerInputSystem")return (IntPtr)971;
             if(type=="Systems.ObjectSelectionSystem")return (IntPtr)973;
             if(type=="Systems.GameStateSystems.UIInputHandler")return (IntPtr)972;
+            if(type=="Systems.GameStateSystems.UIUpdateHandler")return (IntPtr)396;
             if(type==PlacementSystem)return (IntPtr)392;
             if(type==PlacementSystem+"/ConstructionModeType")return (IntPtr)393;
             if(type=="Systems.GameWorldUnloaderSystem")return (IntPtr)977;
@@ -249,6 +250,16 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)992 && name=="get_DestroyEcb")return (IntPtr)996;
             if(value==Active.Pointer && name=="get_TimeSingleton")return (IntPtr)997;
             if(value==(IntPtr)992 && name=="get_System")return (IntPtr)(Active.JobFault=="context"?99:991);
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)3960)
+                return (IntPtr)396;
+            if(value==(IntPtr)396)
+            {
+                if(name=="get_World")return Active.Pointer;
+                if(name=="get_Enabled")return Active.NoHud?IntPtr.Zero:(IntPtr)1;
+                if(name=="get_SystemHandle")return (IntPtr)397;
+                if(name=="Update"){Active.PausedHud();return IntPtr.Zero;}
+                throw new Exception("unexpected paused HUD method");
+            }
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)3920)
             {
                 if(!Active.Dispatching || !Active.Bound)throw new Exception("retained local preview");
@@ -434,6 +445,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(value==(IntPtr)2 && name=="IsQueryValid" && args.Length==1 && args[0]==(IntPtr)650)
                 return (IntPtr)(Active.JobOpen && Active.JobFault!="query"?1:0);
+            if(value==(IntPtr)397 && name=="ToUlong")return (IntPtr)16;
             if(value==(IntPtr)978 && name=="ToUlong")return (IntPtr)14;
             if(value==(IntPtr)959 && name=="ToUlong")
                 return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);

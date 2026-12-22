@@ -1001,6 +1001,15 @@ namespace DnoCoop.Il2Cpp
                 trace.Stage="motion";
                 motion.Boundary();
                 CheckOwnership();
+                // The normal HUD update belongs to the skipped simulation
+                // root. Refresh only after the complete pause frame is ready.
+                if(host && clock.State.Paused && !disposed && Running && driver is NativeLaunch)
+                {
+                    trace.Stage="paused-hud";
+                    ((NativeLaunch)driver).RefreshPausedHud();
+                    CheckOwnership();
+                    native.CheckPlaying();
+                }
                 // Publish the previous completed step before entering the
                 // next one. Reliable changes are drained on the next boundary.
                 // If input resumed the clock here, the next simulation

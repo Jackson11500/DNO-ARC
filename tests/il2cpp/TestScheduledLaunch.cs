@@ -910,6 +910,18 @@ static partial class TestCoopSession
             }
         }
         internal int PauseInputFrame=-1;
+        internal bool NoHud;
+        int hudFrame=-1;
+        internal void PausedHud()
+        {
+            if(!Host || !Paused || NoHud || Launch==null || Launch.InHostStep || !Launch.Session.Running ||
+                Launch.Session.AligningPause || CurrentBoundary!=RootBoundary.Simulation || Frames==hudFrame ||
+                Launch.InsideHostInput || Launch.ConsumeConfirmed(Pointer,9999,UiRevision,(IntPtr)703,null,null,false,
+                    true,(IntPtr)972)!=NativeLaunch.Confirmation.Suppressed)
+                throw new Exception("invalid host HUD window");
+            hudFrame=Frames;
+            ++UiRefreshes;
+        }
         internal bool NoRawInput;
         internal void PausedUpdate(int id)
         {

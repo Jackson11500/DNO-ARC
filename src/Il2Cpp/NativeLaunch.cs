@@ -200,14 +200,14 @@ namespace DnoCoop.Il2Cpp
         static readonly string[] InputTypes={"Systems.InputSystems.PlayerInputSystem",
             "Systems.GameStateSystems.UIInputHandler","Systems.ObjectSelectionSystem"};
 
-        void CheckPaused()
+        void CheckPaused(bool input=true)
         {
             Require(Owner && host && !busy && Armed(true,selected) && OwnsWorld && session!=null &&
-                session.Running && session.TimeState.Paused && !session.AligningPause && game.ControlsAllowed &&
+                session.Running && session.TimeState.Paused && !session.AligningPause && (!input || game.ControlsAllowed) &&
                 authority.SchedulingFrozen && CurrentBoundary==RootBoundary.Simulation && !InHostStep);
         }
 
-        ulong InputHandle(IntPtr instance,string type)
+        ulong ManagedHandle(IntPtr instance,string type)
         {
             IntPtr root=binding.Root.Value;
             Require(instance!=IntPtr.Zero && Native.ExactObject(instance,Native.Class(type))==instance &&
@@ -218,6 +218,48 @@ namespace DnoCoop.Il2Cpp
                 var value=Native.ReadUInt64(Native.ValueCall(handle.Value,"ToUlong"));
                 Require(value!=0);
                 return value;
+            }
+        }
+
+        int hudState=-1,hudReports;
+        internal void RefreshPausedHud()
+        {
+            const string type="Systems.GameStateSystems.UIUpdateHandler";
+            try
+            {
+                Require(!pausedDispatch);
+                CheckPaused(false);
+                if(!pausedVerified)
+                {
+                    Native.ExactMethod(Native.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                    pausedVerified=true;
+                }
+                IntPtr instance=Native.Call(binding.Root.Value,"GetExistingSystemManaged",Native.TypeOf(type));
+                int state=0;
+                if(instance!=IntPtr.Zero)
+                using(var current=new Native.Ref(instance))
+                {
+                    ulong handle=ManagedHandle(current.Value,type);
+                    state=Native.Bool(Native.Call(current.Value,"get_Enabled"))?2:1;
+                    if(state==2)
+                    {
+                        CheckPaused(false);
+                        Native.Call(current.Value,"Update");
+                        Require(ManagedHandle(current.Value,type)==handle);
+                    }
+                }
+                CheckPaused(false);
+                if(state!=hudState && hudReports<8)
+                {
+                    ++hudReports;
+                    Report(state==2?"host-hud-refresh":state==1?"host-hud-disabled":"host-hud-missing");
+                }
+                hudState=state;
+            }
+            catch(Exception error)
+            {
+                Report("host-hud-failed",error);
+                throw;
             }
         }
 
@@ -241,7 +283,7 @@ namespace DnoCoop.Il2Cpp
                     string type=InputTypes[i];
                     var value=Native.Call(binding.Root.Value,"GetExistingSystemManaged",Native.TypeOf(type));
                     systems[i]=new Native.Ref(value);
-                    handles[i]=InputHandle(value,type);
+                    handles[i]=ManagedHandle(value,type);
                     for(int j=0;j<i;++j)Require(handles[j]!=handles[i]);
                     if(Native.Bool(Native.Call(value,"get_Enabled")))enabled|=1<<i;
                 }
@@ -250,13 +292,13 @@ namespace DnoCoop.Il2Cpp
                 for(int i=0;i<systems.Length;++i)
                 {
                     var instance=systems[i].Value;
-                    Require(InputHandle(instance,InputTypes[i])==handles[i] &&
+                    Require(ManagedHandle(instance,InputTypes[i])==handles[i] &&
                         Native.Bool(Native.Call(instance,"get_Enabled")));
                     if(i==1)pausedProducer=instance;
                     try {Native.Call(instance,"Update");}
                     finally {pausedProducer=IntPtr.Zero;}
                     CheckPaused();
-                    Require(InputHandle(instance,InputTypes[i])==handles[i]);
+                    Require(ManagedHandle(instance,InputTypes[i])==handles[i]);
                 }
                 return enabled;
             }

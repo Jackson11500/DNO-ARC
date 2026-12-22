@@ -178,6 +178,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 客机按本地完整代次找到实体，在模拟已隔离的边界复制现有 LocalTransform。保留 Scale，填入房主传来的位置和四元数。与场景载入器共用 SetComponentData 的精确 Entity 重载选择，排除同参数数量的 SystemHandle 重载。仅在本局内缓存闭合方法。调用前后复核原实体、世界与版本，重新读取全部七个数值及原缩放后才允许显示回调。
 
+房主也会在普通暂停时刷新原版 UIUpdateHandler。必须先结束对齐且停在受控 Simulation 边界。调用前后核对当前世界与完整句柄，保留原启用位。此时没有指令生产者，界面自身不得发起模拟。正常推进时继续使用原有系统组。日志 host-hud-refresh、host-hud-disabled、host-hud-missing 和 host-hud-failed 适用于房主。双进程回归检查初次刷新、禁用和恢复。
+
 客机每个有效模拟边界在状态同步和矩阵更新之后，单独调度当前世界已启用的 Systems.GameStateSystems.UIUpdateHandler 一次。这个系统负责原版界面消费者，保留托管更新拦截、世界版本与句柄核验。此时禁止确认命令。不调度 UIBridge、GameStateUpdateHandler 或经济与战斗逻辑。日志 guest-hud-refresh、guest-hud-disabled、guest-hud-missing 只在状态变化时记录，guest-hud-failed 中止本次调度。未确认具体消费者是否已注册及其选择数据是否齐全。TestNativeReplicaAccess 覆盖遗漏回调、重复、异世界和结构变化。双进程覆盖原版停用和恢复。
 
 客机不调度原版模拟组。单位位置有新写入且暂停对齐完成时，客机在当前受控边界结束前仅调用已登记、原本启用的 Unity.Transforms.LocalToWorldSystem。通过 SystemHandle.Update(WorldUnmanaged) 更新原版世界矩阵。多次位置写入合并一次刷新。再次检查本局系统清单、完整句柄和所属世界，要求非托管拦截器仅放行这一次调用。系统缺失、被替换、停用、调用未经过拦截或重入都会关闭调度。这里不开放普通非托管更新。检查 transform-matrices 首次刷新和 transform-matrices-failed 失败记录。原版变换任务与渲染依赖顺序、父子物体显示仍待实测。

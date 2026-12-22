@@ -161,11 +161,18 @@ static partial class TestCoopSession
             if(host)
             {
                 int calls=d.InputCalls;
+                int views=d.UiRefreshes;
                 d.NoRawInput=true;
                 tick();
-                Check(d.InputCalls==calls && d.Paused && d.LocalSteps==0,
+                Check(d.UiRefreshes==views+1 && d.InputCalls==calls && d.Paused && d.LocalSteps==0,
                     "paused host respects disabled raw input");
                 d.NoRawInput=false;
+                d.NoHud=true;
+                tick();
+                Check(d.UiRefreshes==views+1 && d.LocalSteps==0,"host leaves disabled HUD untouched");
+                d.NoHud=false;
+                tick();
+                Check(d.UiRefreshes==views+2 && !launch.InsideHostInput,"host HUD refreshes outside input");
             }
             else
             {

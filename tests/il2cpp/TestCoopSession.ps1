@@ -665,6 +665,16 @@ if($ProcessPair) {
             throw "Unexpected $role transform writes"
         }
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
+        $health=@($rows|Where-Object action -eq 'unit-health-applied')
+        if($role -eq 'guest'){
+            $enemyHp=@($health|Where-Object {$_.data.id -eq 71})
+            if($health.Count -ne 3 -or $enemyHp.Count -ne 2 -or !$enemyHp[0].data.birth -or
+                $enemyHp[0].data.Health -ne 100 -or $enemyHp[0].line -ge $queued[0].line -or
+                $enemyHp[1].data.birth -or $enemyHp[1].data.Health -ne 75 -or $enemyHp[1].line -ge $hits[0].line -or
+                @($health|Where-Object {$_.data.id -eq 42 -and $_.data.Health -eq 40}).Count -ne 1){
+                throw 'Guest health does not match the birth, the friendly unit or the host damage'
+            }
+        }elseif($health.Count){throw 'Host used a replica health writer'}
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
         $directory=@($rows|Where-Object action -eq 'world-directory')
         $bound=@($rows|Where-Object action -eq 'opening-entities-bound')

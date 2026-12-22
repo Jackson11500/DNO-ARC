@@ -208,11 +208,15 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 客机仅在本局已启动、模拟组边界隔离有效且本地步数为零时，从本地 PrefabsMapSingleton 查出生单位。完成作业后核对模板，释放查询后调用 EntityManager.Instantiate。登记前再次检查世界、类型、阵营、代次与模板标记。血条非空时需确认根和新血条在副本 LinkedEntityGroup 各出现一次，不能沿用模板血条。RegisterInfantry 只借用新实体完成登记。失败记录 spawn-create-failed 和阶段，交给原版卸载，避免销毁身份不明的实体。双进程核对 spawn-instantiated 早于可见性、位置和确认。模拟模板包含独立血条，真实模板层级、复制后的初始状态及安全退场仍待验证。
 
+出生、移动、暂停共用客机单位生命值写入。NativeBattle 仅在模拟隔离有效时操作本局已核验的单位根，使用房主的绝对值替换本机 Components.Health 副本的 currentHealth 并写回。回读时同时核对 underAttackTimerEnd 未变，不启动伤害、治疗或死亡处理。没有血条时仍要同步生命值。相同值不重复写入，零生命值也需等房主的可靠退场消息。DisplayUnit 不负责结算或代填生命值。
+
+对照房主和客机 health-drop 及客机限频的 unit-health-applied。出生值须在 spawn-ack-queued 之前应用。unit-health-failed 记录编号、版本、房主时间和异常类型，结合 unit-health-missing、unit-health-readback 和 stale-combat-entity 排查。-Scenario bar 覆盖无血条、缺失组件、写入未生效、计时被改和代次失效。-ProcessPair 的合成模板生命值特意与出生包不同，验证客机按房主结果更新且没有本地模拟。实际 UI 读取时机、显示刷新及退出隔离后的清理待双机验证。
+
 房主按开图登记和全员确认过的出生名单采样，跳过未确认和已退场单位。出生、运动、暂停共用房主原版对局时钟，乘员等待也在登记出生前采样。普通状态与出生只保留本地编号和版本，位置、旋转、生命、血条、动画、显示隐藏、驻留和移动限制等从本次 ECS 读取。标记和可选值在每次采样重新建立，缺血条不将默认零写入客机。pose 验证组件出现及移除，暂停用例让本地登记丢失并要求中止。尚未接通所有原版单位的创建和退场通知、动画和渲染应用。新版未按旧版 NonUniformScale 假设写入缩放。
 
 房主从本地单位的 Components.RawComponents.HideUnitInFog.Value 取得可见性，覆盖适配层原始标记。敌人缺组件、值越界时停止同步。客机创建后先按本地完整代次在同一单位上确认组件，再经 SetComponentData 写入并读回，成功后才确认出生。后续位姿和暂停沿用此路径，值未变化跳过写入。不放开客机视野计算、目标搜索、伤害或死亡系统。日志 unit-fog-applied 首次记录，unit-fog、unit-fog-readback、missing-fog 区分异常。pose 专项含缺失、越界、写入未生效和代次变化，-ProcessPair 核对首次出生与后续暂停的写入次数。实际原版组件范围、渲染器和选择系统仍需实测。
 
-冻结和战斗共用 HealthBarReference.Bar 查找本机的显示实体。房主有原版条时采集 BarFillPercent.Value，沿用现有 StateRecord.BarFill。血条比例可能与当前生命值除以 100 不同。无引用时沿用既有采样，客机缺条或空引用时跳过显示写入。只修改客机已有的显示组件，不写 Health，不触发伤害和治疗。检查范围、目标存活、完整代次、类型及可选 Parent，写入前后复查引用和所属单位。与现值相同时省略写入。
+冻结和战斗共用 HealthBarReference.Bar 查找本机的显示实体。房主有原版条时采集 BarFillPercent.Value，沿用现有 StateRecord.BarFill。血条比例可能与当前生命值除以 100 不同。无引用时沿用既有采样，客机缺条或空引用时跳过显示写入。血条填充值只写客机已有的显示组件，不参与推算生命值。检查范围、目标存活、完整代次、类型及可选 Parent，写入前后复查引用和所属单位。与现值相同时省略写入。
 
 观察首次 bar-applied、会话结束 barUpdates、失败 bar-failed 及 unit-bar、bar-readback。-Scenario bar 在接收初始暂停帧后再注入故障，覆盖错绑、父对象不符、换代、缺失组件和写回不生效。-ProcessPair 同时检查友军与敌军的独立数值。仍需确认真实血条创建时序、父级结构、泛型实例及渲染刷新，尚未安装游戏回调。
 

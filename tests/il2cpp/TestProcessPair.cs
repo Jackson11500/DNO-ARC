@@ -239,8 +239,9 @@ static partial class TestCoopSession
             Wait(()=>session.TimeState.Version==4 && !d.Paused && d.EnemyHp==75,tick);
             if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),"guest acknowledges damage through second pause");
             Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
-            Check((host?d.UnitFogWrites==0 && d.TransformWrites==0 && d.BarWrites==0 && d.MatrixCount==0:
+            Check((host?d.UnitFogWrites==0 && d.TransformWrites==0 && d.BarWrites==0 && d.HealthWrites==0 && d.MatrixCount==0:
                 d.UnitFogWrites==1 && d.UnitFogSetters==1 && d.TransformSetters==1 && d.TransformWrites>0 && d.MatrixCount==d.TransformWrites &&
+                d.HealthSetters==1 && d.HealthWrites==3 && d.OpeningTimer==7.25f && d.Hp==40 &&
                 !d.TransformReady && d.BarSetters==1 && d.BarWrites>0 && d.BarValues[71]==.6f && d.BarValues[42]==.32f) &&
                 d.TimeChanges==5 && d.TimeSetters==1 && d.SavedSpeed==951 && d.SavedLast==953 &&
                 launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&

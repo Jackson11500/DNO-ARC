@@ -15,7 +15,7 @@ namespace DnoCoop.Il2Cpp
         // Host only. Return the registered local citizen box, never the
         // holder itself or a box reconstructed from a remote id.
         Native.Ref ReadCrewCitizen(ulong id);
-        // Called after the isolated transform setter and readback.
+        // Remaining presentation only. Position, fog, health and bar have already been applied.
         void DisplayUnit(StateRecord state,ulong generation);
         // Presentation only. Never run the guest's target search or damage jobs.
         void DisplayDefense(DefensePreferenceRecord state,ulong generation);
@@ -795,10 +795,13 @@ namespace DnoCoop.Il2Cpp
                 (units[state.Id].Enemy && (state.Flags & 4)==0))
                 throw new InvalidOperationException("Unsafe unit presentation");
             check();
+            string failure="transform-failed";
             try
             {
-                bool fogChanged;
-                bool barChanged=battle.Display(state,generation,out fogChanged);
+                bool fogChanged,healthChanged;
+                bool barChanged=battle.Display(state,generation,out fogChanged,out healthChanged,out failure);
+                if(healthChanged && Trace!=null && Trace.Sample(38))
+                    Trace.Event("unit-health-applied",new {state.Id,state.Version,state.HostTime,state.Health,birth});
                 if(fogChanged)AppliedFog(state,birth);
                 if(barChanged)
                 {
@@ -808,9 +811,8 @@ namespace DnoCoop.Il2Cpp
             }
             catch(Exception error)
             {
-                bool bar=error.Message=="Replica health bar readback mismatch" || error.Message=="Invalid native health bar";
-                bool fog=error.Message=="Invalid unit fog" || error.Message=="Unit fog readback mismatch";
-                if(Trace!=null)Trace.Event(bar?"bar-failed":fog?"unit-fog-failed":"transform-failed",new {state.Id,state.Version});
+                if(Trace!=null)Trace.Event(failure,
+                    new {state.Id,state.Version,state.HostTime,birth,error=error.GetType().Name});
                 throw;
             }
             if(birth && Trace!=null && Trace.Sample(36))

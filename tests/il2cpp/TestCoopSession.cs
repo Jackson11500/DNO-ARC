@@ -800,7 +800,7 @@ namespace DnoCoop.Il2Cpp
             if(v==15 && name=="value")return (IntPtr)16;
             if(v==701 || v==702 || v==893 || v==87 || v==83 || v==84 ||
                 ((Active.Subject==57 || Active.Subject==58) && (v==12 || v==14)))return ActorField(v,name);
-            if(v==12 && name=="currentHealth")scalar=Active.Subject==42?Active.Hp:Active.EnemyHp;
+            if(v==12 && name=="currentHealth")scalar=Active.UnitHp;
             else if(v==14 && name=="x")scalar=Active.Subject==42?Active.Position:83;
             else if(v==14 && name=="y")scalar=Active.Subject==42?1:2;
             else if(v==14 && name=="z")scalar=Active.Subject==42?4:2;
@@ -821,6 +821,8 @@ namespace DnoCoop.Il2Cpp
                 if(obj==(IntPtr)138 && name=="Value" && !Active.LiveBar){Active.NextOpeningBar=value;return;}
                 throw new Exception("unrelated opening mutation");
             }
+            if(obj==(IntPtr)12 && name=="currentHealth" && !Active.Host && Active.TransformReady)
+            {Active.NextHp=value;return;}
             if(obj==(IntPtr)138 && name=="Value" && !Active.Host && Active.LiveBar)
             {Active.NextBar=value;return;}
             if(Active.Host || (obj!=(IntPtr)14 && obj!=(IntPtr)16))throw new Exception("unsafe component write");
@@ -1015,10 +1017,30 @@ namespace DnoCoop.Il2Cpp
                 d.CurrentBoundary!=RootBoundary.Simulation || manager!=(IntPtr)2 || d.Launch.Game.ReplicaHooks.BoundActors==null)
                 throw new Exception("outside exclusive opening binder");
         }
-        internal static Native.Ref HealthSetter(){return new Native.Ref((IntPtr)2941);}
+        internal static Native.Ref HealthSetter()
+        {
+            var d=Native.Active;
+            if(!d.Host && d.Replica.ApplyingBaseline)return new Native.Ref((IntPtr)2941);
+            if(d.Host || ++d.HealthSetters!=1)throw new Exception("invalid health setter lifetime");
+            return new Native.Ref((IntPtr)2943);
+        }
         internal static void WriteHealth(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
         {
             var d=Native.Active;
+            if(setter.Value==(IntPtr)2943)
+            {
+                if(manager!=(IntPtr)2 || entity!=(IntPtr)11 || value!=(IntPtr)12 || d.Host ||
+                    d.CurrentBoundary!=RootBoundary.Simulation || !d.Replica.FrozenAndBound ||
+                    !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || !d.TransformReady || d.NextHp==d.UnitHp)
+                    throw new Exception("unsafe or redundant health write");
+                fence();
+                ++d.HealthWrites;
+                if(d.HealthFault!="ignored")d.UnitHp=d.NextHp;
+                if(d.HealthFault=="timer")d.OpeningTimer=0;
+                if(d.HealthFault=="drift")++d.Version;
+                fence();
+                return;
+            }
             CheckBinder(manager);
             if(setter.Value!=(IntPtr)2941 || entity!=(IntPtr)701 || value!=(IntPtr)12 ||
                 d.NextOpeningTimer!=7.25f || ++d.OpeningTimerWrites!=1)throw new Exception("wrong timer target");
@@ -1414,6 +1436,20 @@ static partial class TestCoopSession
         internal float UnitFog,NextUnitFog;
         internal int UnitFogWrites,UnitFogSetters;
         internal string UnitFogIssue;
+        internal int HealthWrites,HealthSetters;
+        internal string HealthFault;
+        internal float NextHp,RecruitHp=90;
+        internal float UnitHp
+        {
+            get {return Subject==42?Hp:Subject==420?RecruitHp:EnemyHp;}
+            set
+            {
+                if(Subject==42)Hp=value;
+                else if(Subject==420 && Recruit)RecruitHp=value;
+                else if(Subject==71 && Enemy)EnemyHp=value;
+                else throw new Exception("unknown unit health write");
+            }
+        }
         internal string BarFault;
         internal float NextOpeningTimer,NextOpeningBar,OpeningTimer=7.25f,OpeningBar=.8f;
         internal int OpeningTimerWrites,OpeningBarWrites;
@@ -1635,7 +1671,7 @@ static partial class TestCoopSession
             if(!Host && spawn.State.Id==420 && spawn.ObjectId==17 && !Recruit){Recruit=true;return;}
             if(Host || Enemy || spawn.State.Id!=71 || spawn.ObjectId!=19 || !Replica.FrozenAndBound)
                 throw new Exception("unexpected visual");
-            Enemy=true;Births++;EnemyHp=spawn.State.Health;
+            Enemy=true;Births++;EnemyHp=125; // local prefab before applying the authoritative birth
         }
         public void RemoveVisual(ulong id,ulong generation)
         {
@@ -1672,6 +1708,7 @@ static partial class TestCoopSession
             TransformReady=false;
             if(Host || !Bound || !Released || generation!=UnitGeneration(record.Id) || generation==0)
                 throw new Exception("state authority");
+            if(Subject!=record.Id || UnitHp!=record.Health)throw new Exception("missing native health update");
             if(WaitingForPose!=0)
             {
                 if(record.Id!=WaitingForPose || record.Version!=1 || LocalSteps!=0 ||
@@ -1681,10 +1718,10 @@ static partial class TestCoopSession
                 ++BirthPoses;
                 return;
             }
-            if(record.Id==71){EnemySamples++;EnemyHp=record.Health;return;}
+            if(record.Id==71){EnemySamples++;return;}
             if(record.Id==420){SawTrained=true;return;}
             LastMotionSample=record;
-            Displayed++;Position=record.X;Hp=record.Health;
+            Displayed++;Position=record.X;
         }
         public void Stop()
         {
@@ -2378,8 +2415,25 @@ static partial class TestCoopSession
                 return;
             }
             // Drain the initial paused sample before attributing a display to a live update.
-            if(fault!=null && (fault.StartsWith("bar-",StringComparison.Ordinal) || fault.StartsWith("pose-",StringComparison.Ordinal)))
+            if(fault!=null && (fault.StartsWith("bar-",StringComparison.Ordinal) || fault.StartsWith("pose-",StringComparison.Ordinal) ||
+                fault.StartsWith("hp-",StringComparison.Ordinal)))
                 Wait(()=>drivers[1].Displayed>0,poll);
+            if(fault!=null && fault.StartsWith("hp-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                int prior=g.Displayed;
+                g.HealthFault=fault.Substring(3);
+                h.Hp=50;h.Position=14;h.Sample=1;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before replica health fault");
+                Abort(()=>Wait(()=>g.Displayed>prior,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(log.Contains(g.HealthFault=="drift"?"stale-combat-entity":
+                    g.HealthFault=="missing"?"unit-health-missing":"unit-health-readback") &&
+                    log.Contains("unit-health-failed") &&
+                    h.HealthWrites==0 && g.HealthWrites==(g.HealthFault=="missing"?0:1) &&
+                    g.Displayed==prior && g.LocalSteps==0 && g.BarWrites==0,"stop before publishing unsafe health "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("bar-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -2397,6 +2451,8 @@ static partial class TestCoopSession
                     Wait(()=>g.Position==17,poll);
                     foreach(var s in sessions)s.Dispose();
                     Check(File.ReadAllText(sessions[1].TracePath).Contains("bar-applied")==(issue=="ok") &&
+                        File.ReadAllText(sessions[1].TracePath).Contains("unit-health-applied") && h.HealthWrites==0 &&
+                        g.HealthSetters==1 && g.HealthWrites==1 && g.OpeningTimer==7.25f &&
                         h.BarWrites==0 && g.LocalSteps==0 && (issue=="absent"?g.BarWrites==0 && g.BarSetters==0:
                         g.BarWrites==1 && g.BarSetters==1 && g.BarValues[42]==.4f),"native bar percent and unchanged coalescing "+issue);
                 }
@@ -3225,6 +3281,8 @@ static partial class TestCoopSession
         if(focus==null || focus=="population")
             foreach(string issue in new[]{"ok","shape","foreign","invalid","negative","stale","swapped","version"})
                 Run(2,"population-"+issue);
+        if(focus==null || focus=="bar")
+            foreach(string issue in new[]{"missing","ignored","timer","drift"})Run(2,"hp-"+issue);
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);

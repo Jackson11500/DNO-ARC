@@ -69,7 +69,7 @@ namespace DnoCoop.Il2Cpp
             HoldTag="Components.RawComponents.InHold",MoveLimit="Components.RawComponents.ArmyMoveLimiter",
             AgentData="Components.Structs.NavigationAgentBaseData";
         static readonly string[] AnimationTypes={AnimKind,AnimTime,AnimLoop,AnimSpeed,AnimEmission};
-        N.Ref transformSetter,barSetter,unitFogSetter;
+        N.Ref transformSetter,barSetter,unitFogSetter,healthSetter;
         N.Ref BarSetter()
         {
             if(host || disposed)throw new InvalidOperationException("Invalid native health bar");
@@ -88,6 +88,7 @@ namespace DnoCoop.Il2Cpp
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
             if(queueTime!=null){queueTime.Dispose();queueTime=null;}
             if(unitFogSetter!=null){unitFogSetter.Dispose();unitFogSetter=null;}
+            if(healthSetter!=null){healthSetter.Dispose();healthSetter=null;}
             if(barSetter!=null){barSetter.Dispose();barSetter=null;}
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
@@ -206,6 +207,36 @@ namespace DnoCoop.Il2Cpp
                     state.Flags|=4;
                     state.HideInFog=amount;
                 }
+            }
+
+            void HealthFence()
+            {
+                DisplayFence();
+                if(!Has(Health))throw new InvalidOperationException("Missing replica unit health");
+            }
+
+            // Apply a host absolute, never a damage delta. The same path is
+            // used for the reliable spawn, motion and a paused snapshot.
+            // Keep all local fields except currentHealth, including the timer.
+            internal bool ApplyHealth(float amount)
+            {
+                HealthFence();
+                if(!(amount>=0) || float.IsInfinity(amount))
+                    throw new InvalidOperationException("Invalid replica unit health");
+                float timer;
+                using(var copy=battle.components.Read(debug.Value,Value,Health,"Missing replica unit health"))
+                {
+                    if(Read(copy.Value,"currentHealth")==amount)return false;
+                    timer=Read(copy.Value,"underAttackTimerEnd");
+                    N.PutFloat(copy.Value,"currentHealth",amount);
+                    if(battle.healthSetter==null)battle.healthSetter=NativeLoad.HealthSetter();
+                    NativeLoad.WriteHealth(battle.healthSetter,manager.Value,Value,copy.Value,HealthFence);
+                }
+                using(var actual=battle.components.Read(debug.Value,Value,Health,"Missing replica unit health"))
+                    if(Read(actual.Value,"currentHealth")!=amount || Read(actual.Value,"underAttackTimerEnd")!=timer)
+                        throw new InvalidOperationException("Replica unit health readback mismatch");
+                HealthFence();
+                return true;
             }
 
             internal bool ApplyFog(StateRecord state)
@@ -432,8 +463,9 @@ namespace DnoCoop.Il2Cpp
             check();
         }
 
-        internal bool Display(StateRecord state,ulong token,out bool fogChanged)
+        internal bool Display(StateRecord state,ulong token,out bool fogChanged,out bool healthChanged,out string failure)
         {
+            failure="transform-failed";
             if(host) throw new InvalidOperationException("Host cannot apply replica transform");
             using(var actor=new Actor(this,state.Id,token))
             using(var transform=actor.Copy(Transform))
@@ -441,7 +473,9 @@ namespace DnoCoop.Il2Cpp
             using(var rotation=Field(transform.Value,"Rotation",Quaternion))
             using(var v=Field(rotation.Value,"value",Rotation))
             {
+                failure="unit-fog-failed";
                 fogChanged=actor.ApplyFog(state);
+                failure="transform-failed";
                 float scale=Read(transform.Value,"Scale");
                 N.PutFloat(position.Value,"x",state.X);
                 N.PutFloat(position.Value,"y",state.Y);
@@ -455,7 +489,11 @@ namespace DnoCoop.Il2Cpp
                 N.PutValue(transform.Value,"Position",position.Value);
                 actor.SetTransform(transform.Value);
                 VerifyTransform(actor,state,scale);
+                failure="unit-health-failed";
+                healthChanged=actor.ApplyHealth(state.Health);
+                failure="bar-failed";
                 bool changed=(state.Flags & 1)!=0 && actor.DisplayBar(state.BarFill);
+                failure="unit-display-failed";
                 check();
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 world.DisplayUnit(state,token);

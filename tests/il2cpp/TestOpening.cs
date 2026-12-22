@@ -507,11 +507,12 @@ namespace DnoCoop.Il2Cpp
                         type==105?Active.DisbandFault=="summoned" || Active.SummonMarker && Active.Subject==420:type==106?Active.DisbandFault=="exploded":
                         type==107?Active.Seat>=0 && Active.Subject==42:type==108?Active.DisbandFault=="crew":
                         type==96?!Active.NoFilter:type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
-                        type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp":type==13;
+                        type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp" && Active.HealthFault!="missing":type==13;
                     return (P)(present?6401:6400);
                 }
                 if(receiver==(P)81 && (type==96 || type==102 || type==107) && Active.Host)return (P)type;
-                if(receiver!=(P)81 || (type!=13 && (type!=12 || !Active.Host)))
+                if(receiver!=(P)81 || (type!=13 && (type!=12 || !Active.Host &&
+                    (!Active.TransformReady || !Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0))))
                     throw new Exception("unsafe combat copy");
                 if(type==12 && issue=="changed")++Active.Version;
                 return (P)(type==12 && issue=="wrong-copy"?13:type);

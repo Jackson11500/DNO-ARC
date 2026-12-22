@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
         int lines, bytes, skipped;
         // Denied UI gestures must not consume the allowance for valid
         // confirmations and receipts during the same ten-second window.
-        readonly int[] samples=new int[38];
+        readonly int[] samples=new int[39];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -184,6 +184,9 @@ namespace DnoCoop.Il2Cpp
                     case "Opening queue mismatch": reason="opening-queue";break;
                     case "Opening display changed": reason="opening-display";break;
                     case "Invalid native health bar": reason=stage=="copy-baseline"?"opening-bar":"unit-bar";break;
+                    case "Missing replica unit health": reason="unit-health-missing";break;
+                    case "Invalid replica unit health": reason="unit-health-invalid";break;
+                    case "Replica unit health readback mismatch": reason="unit-health-readback";break;
                     case "Replica health bar readback mismatch": reason="bar-readback";break;
                     case "Missing opening building view": reason="opening-building-view";break;
                     case "Unexpected new map spells": reason="opening-spells";break;

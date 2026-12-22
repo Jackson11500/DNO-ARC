@@ -897,7 +897,17 @@ static partial class TestCoopSession
         Click(d[2],d[2].Input("UnitCommands.UnitSwitchStateCommand",42,11),poll,ResultCode.InvalidTarget);
         h.NoFilter=false;
         Check(h.PreferenceWrites==3,"missing native preference does not mutate army");
+        h.HealerId=42;
+        var towerCast=d[2].Input(HealKey,id,2);
+        towerCast.Selection=new[]{id,42UL};
+        towerCast.Target=420;
+        var fromTower=Click(d[2],towerCast,poll);
+        Check(fromTower.Applied==1 && h.LastUnit.Mode==CommandMode.Limited &&
+            h.LastUnit.Targets.Single()==42 && h.LastUnit.Target==420 && h.HealWrites==1,
+            "tower and direct selection send a single limited heal to a trained ally");
         var oldDefense=d[1].Input("UnitCommands.UnitSwitchStateCommand",id,11);
+        var oldCast=d[1].Input(HealKey,id);
+        oldCast.Target=420;
         var staleSlot=d[1].Input("UnitCommands.UnitOutTowerCommand",id,0);
         staleSlot.Ground=P.Zero;
         var swap=new CommandEnvelope{Operation=Operation.SwapTowerSlots,Targets=new[]{id},
@@ -906,6 +916,7 @@ static partial class TestCoopSession
         Wait(()=>d.All(v=>v.Seat==1),poll);
         Issue(s,d,poll,0,swap,ResultCode.StaleOrder);
         NoClick(d[1],oldDefense,poll,"old garrison cannot redirect H to another occupant");
+        NoClick(d[1],oldCast,poll,"stale tower cannot cast with a different occupant");
         NoClick(d[1],staleSlot,poll,"stale garrison panel revision");
         NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",id,0),poll,"empty seat");
         NoClick(d[1],d[1].Input("UnitCommands.UnitOutTowerCommand",id,64),poll,"out of range seat");

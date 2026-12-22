@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=108) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=109) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -73,6 +73,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.InputSystems.PlayerInputState")return (IntPtr)602;
             if(type=="UnityEngine.Vector3")return (IntPtr)603;
             if(type=="DNO.Input.PlayerDevices")return (IntPtr)604;
+            if(type=="Components.Skills.Healer")return (IntPtr)109;
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
@@ -296,6 +297,7 @@ static partial class TestCoopSession
             LocalSteps+=ExtraStep ? 2UL : 1UL;
             Tick=LocalSteps;
             if(Strike){Strike=false;EnemyHp-=25;}
+            if(PendingHeal>0){Hp=Math.Min(100,Hp+15);++HealTicks;--PendingHeal;Sample++;}
             return true;
         }
         public bool CaptureContractVerified {get;set;}
@@ -439,6 +441,7 @@ static partial class TestCoopSession
         }
         public CommandResult Commit(CommandEnvelope command,byte slot,IntPtr attack)
         {
+            if(command.Operation==Operation.HealTarget)return QueueHeal(command,slot,attack);
             if(Host && Protocol.IsDefense(command.Operation) && attack==IntPtr.Zero)
             {
                 ++PreferenceWrites;
@@ -802,8 +805,9 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
-                Native.ComponentPins<=players*17,
+                Native.ComponentPins<=players*18,
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault=="heal" || fault=="heal-receipt"){Healing(drivers,sessions,poll,fault);return;}
             if(fault=="pings"){PingParty(drivers,sessions,poll);return;}
             if(fault!=null && fault.StartsWith("disband-",StringComparison.Ordinal))
             {
@@ -1134,7 +1138,7 @@ static partial class TestCoopSession
         replica.Reserved.Add(99);
         try{replica.BindTownToken(driver.Friendly,99);throw new Exception("actor token alias");}
         catch(InvalidOperationException){Check(replica.LocalId(driver.Friendly)==42,"town binding cannot steal unit token");}
-        foreach(var op in new[]{Operation.Pickup,Operation.HealTarget,Operation.Disband,Operation.Trade,
+        foreach(var op in new[]{Operation.Pickup,Operation.Disband,Operation.Trade,
             Operation.SetMarketRepeat,Operation.UseSkill,Operation.SetAutoCast,
             Operation.GlobalSpell,Operation.Sandbox,Operation.Build,(Operation)255})
         {
@@ -1327,6 +1331,7 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            Run(3,"heal");Run(2,"heal-receipt");
             PingFailures();
             Run(3,"pings");
             foreach(var fault in new[]{"population","bound","resident"})Run(2,"disband-"+fault);

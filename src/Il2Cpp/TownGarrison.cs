@@ -64,9 +64,9 @@ namespace DnoCoop.Il2Cpp
                 occupied=seats.Count, units=placements.Count });
         }
 
-        // The game resolves H to an explicit preference. Freeze selected
-        // occupants here, so a later seat change cannot retarget the order.
-        CommandEnvelope DefenseSelection(CommandEnvelope order,ulong displayed)
+        // H and directed healing can originate from either the tower panel
+        // or an army selection. Freeze occupants before a later seat change.
+        CommandEnvelope ArmySelection(CommandEnvelope order,ulong displayed)
         {
             var actors=new HashSet<ulong>();
             foreach(ulong id in order.Targets)

@@ -146,6 +146,46 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // Heal is an entity cast. Read back the exact enum, entity generation
+        // and group from the native copy before lending it to the queue.
+        internal static Ref CreateHeal(int group,P entity,ulong token)
+        {
+            const string queue="Components.RawComponents.FightComponents.UnitQueueCommand",
+                kind="Utility.EnumsStorage.UnitQueueCommandType",skill="Utility.EnumsStorage.UnitSkillType",
+                actor="Unity.Entities.Entity";
+            P type=Class(queue);
+            P method=ExactMethod(type,"Create",true,queue,"System.Int32",kind,skill,actor);
+            using(var cast=new Ref(ExactObject(StaticField(kind,"Cast"),Class(kind))))
+            using(var heal=new Ref(ExactObject(StaticField(skill,"Heal"),Class(skill))))
+            {
+                P* values=stackalloc P[4];
+                values[0]=(P)(&group);
+                values[1]=Unbox(cast.Value);
+                values[2]=Unbox(heal.Value);
+                values[3]=Unbox(ExactObject(entity,Class(actor)));
+                P exception;
+                P result=il2cpp_runtime_invoke(method,P.Zero,values,out exception);
+                if(exception!=P.Zero)throw new InvalidOperationException("Native heal construction failed");
+                var copy=new Ref(ExactObject(result,type));
+                try
+                {
+                    using(var target=new Ref(ExactObject(Field(copy.Value,"entity"),Class(actor))))
+                    using(var actualKind=new Ref(ExactObject(Field(copy.Value,"commandType"),Class(kind))))
+                    using(var actualSkill=new Ref(ExactObject(Field(copy.Value,"sourceSkill"),Class(skill))))
+                    {
+                        P integer=Class("System.Int32");
+                        if(ReadUInt64(Field(target.Value,"m_RawData"))!=token ||
+                            Int(ExactObject(Field(copy.Value,"groupId"),integer))!=group ||
+                            Int(ExactObject(Field(actualKind.Value,"value__"),integer))!=EnumInt(kind,"Cast") ||
+                            Int(ExactObject(Field(actualSkill.Value,"value__"),integer))!=EnumInt(skill,"Heal"))
+                            throw new InvalidOperationException("Native heal readback mismatch");
+                    }
+                    return copy;
+                }
+                catch { copy.Dispose();throw; }
+            }
+        }
+
         // Construct only a closed value copy. The caller reads the target back
         // and rechecks the current actor generations before any ECS mutation.
         internal static Ref CreateGroundAttack(float x,float z)

@@ -43,7 +43,7 @@ namespace DnoCoop.Il2Cpp
         const string UnitBase="Components.UnitBase", UnitData="Components.Structs.UnitBaseData",
             Citizen="Components.Citizen", Summoned="Components.RawComponents.Summoned",
             Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
-            Crew="Components.RawComponents.GhostCitizenReference";
+            Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
         bool disposed;
 
@@ -76,7 +76,7 @@ namespace DnoCoop.Il2Cpp
                 {
                     if(battle.components==null)
                         battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy,
-                            UnitBase,Citizen,Summoned,Exploded,Tower,Crew});
+                            UnitBase,Citizen,Summoned,Exploded,Tower,Crew,Healer});
                     owner=battle.currentWorld();
                     manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager)));
                     version=N.Int(N.ValueCall(manager.Value,"get_Version"));
@@ -226,6 +226,52 @@ namespace DnoCoop.Il2Cpp
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
                 world.DisplayUnit(state,token,transform.Value);
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
+            }
+        }
+
+        static bool AliveFriendly(Actor actor,bool caster)
+        {
+            if(!actor.Exists || actor.Has(Enemy) || actor.Has(Dead) || actor.Has(Dying) ||
+                actor.Has(Disabled) || actor.Has(Destroy) || actor.Has(Exploded) || !actor.Has(Health) ||
+                (caster && !actor.Has(Healer)))return false;
+            using(var hp=actor.Copy(Health))
+                return Read(hp.Value,"currentHealth")>0 && actor.Current();
+        }
+
+        internal bool CanHeal(ulong id,ulong token,bool caster)
+        {
+            if(!host)throw new InvalidOperationException("Replica cannot heal");
+            using(var actor=new Actor(this,id,token))return AliveFriendly(actor,caster);
+        }
+
+        // A receipt confirms insertion only. HP may increase later, exclusively
+        // via the host's normal simulation and the existing state stream.
+        internal CommandResult Heal(CommandEnvelope order,byte slot,BattleUnits roster)
+        {
+            if(!host)throw new InvalidOperationException("Replica cannot heal");
+            ulong target=order.Target,token=roster.UnitGeneration(target);
+            P owner=currentWorld();
+            int group;
+            var status=world.PrepareHeal(order.Freeze(),slot,out group);
+            check();
+            if(status!=ResultCode.Committed)return Reject(status);
+            if(currentWorld()!=owner || !roster.Live(target,false) || roster.UnitGeneration(target)!=token)
+                return Reject(ResultCode.InvalidTarget);
+            foreach(ulong id in order.Targets)
+                if(!roster.Live(id,false) || !CanHeal(id,roster.UnitGeneration(id),true))
+                    return Reject(ResultCode.InvalidTarget);
+            using(var actor=new Actor(this,target,token))
+            {
+                if(!AliveFriendly(actor,false))return Reject(ResultCode.InvalidTarget);
+                using(var cast=N.CreateHeal(group,actor.Value,token))
+                {
+                    check();
+                    if(!actor.Current() || !AliveFriendly(actor,false) || !roster.Live(target,false))
+                        return Reject(ResultCode.InvalidTarget);
+                    foreach(ulong id in order.Targets)
+                        if(!roster.Live(id,false))return Reject(ResultCode.InvalidTarget);
+                    return world.Commit(order,slot,cast.Value);
+                }
             }
         }
 

@@ -46,6 +46,7 @@ $opts+=Join-Path $repo 'src\Tactical\PingWire.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\BattlePings.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativePingView.cs'
 $opts+=Join-Path $PSScriptRoot TestPings.cs
+$opts+=Join-Path $PSScriptRoot TestHealing.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
 if($Members){
@@ -68,6 +69,13 @@ if($Members){
         "$math|Unity.Mathematics.quaternion|field|value||Unity.Mathematics.float4",
         "$math|Unity.Mathematics.float3|method|get_xz|0|Unity.Mathematics.float2",
         "DNO.Main|$kind|field|Attack||$kind",
+        "DNO.Main|$kind|field|Cast||$kind",
+        "DNO.Main|$skill|field|Heal||$skill",
+        "DNO.Main|$queue|field|entity||Unity.Entities.Entity",
+        "DNO.Main|$queue|field|groupId||System.Int32",
+        "DNO.Main|$queue|field|commandType||$kind",
+        "DNO.Main|$queue|field|sourceSkill||$skill",
+        "DNO.Main|$queue|static method|Create|4|$queue|System.Int32 groupId, $kind commandType, $skill sourceSkill, Unity.Entities.Entity e",
         "DNO.Main|$skill|field|None||$skill",
         "DNO.Main|$queue|static method|Create|5|$queue|System.Int32 groupId, $kind commandType, $skill sourceSkill, Unity.Entities.Entity e, Unity.Mathematics.float2 point"
     )){$wanted.Add($line.Replace('|',"`t"),0)}
@@ -163,11 +171,11 @@ if($Members){
     }
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
-    if($tags.Count -ne 25){throw 'Check native command marker coverage'}
+    if($tags.Count -ne 26){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
-        'DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
+        'DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
         'DNO.Main:Components.RawComponents.Summoned','DNO.Main:Components.RawComponents.Exploded',
         'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',

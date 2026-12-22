@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[7];
+        readonly int[] samples=new int[9];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -78,6 +78,7 @@ namespace DnoCoop.Il2Cpp
 
         // Reserve independent budgets for clock and lifetime events. A burst
         // of command fragments cannot obscure a pause or a reliable deletion.
+        // Keep health samples (7) separate from cast receipts (8) and births.
         internal bool Sample(int group=0)
         {
             if(stream==null) return false;
@@ -187,6 +188,9 @@ namespace DnoCoop.Il2Cpp
                     case "Missing party infantry acknowledgement": reason="spawn-ack-timeout";break;
                     case "Missing or stale world receipt": reason="receipt-mismatch";break;
                     case "Invalid replica lifecycle transition": reason="replica-transition";break;
+                    case "Invalid heal receipt": reason="heal-receipt";break;
+                    case "Native heal readback mismatch": reason="heal-readback";break;
+                    case "Native heal construction failed": reason="heal-create";break;
                     case "World generation changed": reason="file-changed";break;
                     default:
                         reason=error is TimeoutException ? "timeout" : error is InvalidDataException ?
@@ -231,7 +235,8 @@ namespace DnoCoop.Il2Cpp
                 incomingStates=StateRecords, sampledOut=skipped, births=units==null?0:units.Births,
                 retirements=units==null?0:units.Retirements, spawnAcks=units==null?0:units.Acks,
                 captured=units==null?0:units.Captured, displayed=units==null?0:units.Displayed,
-                healthDrops=units==null?0:units.HealthDrops, townBatches=TownBatches, townRecords=TownRecords,
+                healthDrops=units==null?0:units.HealthDrops, healthGains=units==null?0:units.HealthGains,
+                townBatches=TownBatches, townRecords=TownRecords,
                 fogRegions=FogRegions, skippedFog=SkippedFog
             },final);
         }

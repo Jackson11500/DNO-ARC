@@ -164,7 +164,7 @@ namespace DnoCoop.Il2Cpp
             "UnitCommands.UnitOutTowerCommand","UnitCommands.UnitAttackPointCommand",
             "UnitCommands.UnitMoveCommand","UnitCommands.UnitMoveAttackCommand",
             "UnitCommands.UnitPatrolCommand","UnitCommands.UnitAttackCommand","UnitCommands.UnitToggleHoldCommand",
-            "UnitCommands.UnitSwitchStateCommand","UnitCommands.UnitDisbandCommand"
+            "UnitCommands.UnitSwitchStateCommand","UnitCommands.UnitDisbandCommand","UnitCommands.UnitCastHealCommand"
         };
 
         internal string Key()
@@ -355,6 +355,10 @@ namespace DnoCoop.Il2Cpp
                     return c;
                 case "UnitCommands.UnitAttackCommand":
                     c.Operation=Operation.AttackTarget;c.Target=input.Target;c.Mode=input.Mode();return c;
+                case "UnitCommands.UnitCastHealCommand":
+                    if(!units.Live(input.Target,false))return null;
+                    c.Operation=Operation.HealTarget;c.Target=input.Target;c.Mode=input.Mode();
+                    return ArmySelection(c,input.TownRevision);
                 case "UnitCommands.UnitToggleHoldCommand":
                     c.Operation=Operation.QueueHold;c.Mode=input.Mode();return c;
                 case "UnitCommands.UnitDisbandCommand":
@@ -369,7 +373,7 @@ namespace DnoCoop.Il2Cpp
                     else if(state==N.EnumInt(NativeInput.StateType,"Defend"))c.Operation=Operation.Defend;
                     else if(state==N.EnumInt(NativeInput.StateType,"DefendPriority"))c.Operation=Operation.DefendPriority;
                     else return null;
-                    return Protocol.IsDefense(c.Operation)?DefenseSelection(c,input.TownRevision):c;
+                    return Protocol.IsDefense(c.Operation)?ArmySelection(c,input.TownRevision):c;
                 case "BuildingDestroyCommand":m.Action=BuildingAction.Demolish;break;
                 case "WorkersDistributionLimitChangeCommand":m.Action=BuildingAction.Workers;m.Value=input.Argument();break;
                 case "WorkersRadiusChangeCommand":

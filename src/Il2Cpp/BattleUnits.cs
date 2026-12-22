@@ -20,7 +20,10 @@ namespace DnoCoop.Il2Cpp
         int FormationGroupFor(ulong id,ulong generation);
         bool CanAttackPoint(ulong id,ulong generation,float x,float z);
         ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group);
-        // Borrow UnitQueueCommand for AttackTarget and InAttackPoint for
+        // Check target, skill rules, cooldown, garrison range and queue space
+        // without casting. Only Commit may enqueue the validated copy.
+        ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
+        // Borrow UnitQueueCommand for AttackTarget/HealTarget, InAttackPoint for
         // AttackPoint only for this call. Never retain the boxed pointer.
         CommandResult Commit(CommandEnvelope order,byte slot,IntPtr attack);
         // Use complete local tokens and the local prefab catalog. Never infer
@@ -72,7 +75,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch;
         ulong high;
         bool collecting;
-        internal long Births, Retirements, Acks, Captured, Displayed, HealthDrops;
+        internal long Births, Retirements, Acks, Captured, Displayed, HealthDrops, HealthGains;
         internal SessionTrace Trace;
         internal int LiveCount { get { return checked(units.Count-(int)Retirements); } }
         internal bool Settled
@@ -103,7 +106,13 @@ namespace DnoCoop.Il2Cpp
             if(item.LastHealth.HasValue && health<item.LastHealth.Value)
             {
                 ++HealthDrops;
-                if(Trace!=null && Trace.Sample(2)) Trace.Event("health-drop",
+                if(Trace!=null && Trace.Sample(7)) Trace.Event("health-drop",
+                    new { id=item.Id, before=item.LastHealth.Value, after=health });
+            }
+            else if(item.LastHealth.HasValue && health>item.LastHealth.Value)
+            {
+                ++HealthGains;
+                if(Trace!=null && Trace.Sample(7))Trace.Event("health-gain",
                     new { id=item.Id, before=item.LastHealth.Value, after=health });
             }
             item.LastHealth=health;
@@ -201,6 +210,29 @@ namespace DnoCoop.Il2Cpp
             item.PreferenceVersion=state.Version;
             if(Trace!=null && Trace.Sample(2))Trace.Event("defense-apply",
                 new {id=state.Id,version=state.Version,filter=state.Filter});
+        }
+
+        CommandResult Heal(CommandEnvelope order,byte player)
+        {
+            if(!Live(order.Target,false) || !battle.CanHeal(order.Target,UnitGeneration(order.Target),false))
+                return new CommandResult{Code=ResultCode.InvalidTarget};
+            var eligible=new List<ulong>();
+            foreach(ulong id in order.Targets)
+                if(Live(id,false) && battle.CanHeal(id,UnitGeneration(id),true))eligible.Add(id);
+            if(eligible.Count==0)return new CommandResult{Code=ResultCode.InvalidTarget};
+            var request=order.Freeze();
+            request.Targets=eligible.ToArray();
+            check();
+            var result=battle.Heal(request,player,this);
+            check();
+            if(result==null || result.Applied<0 || result.Applied>eligible.Count ||
+                (result.Code==ResultCode.Committed ? result.Applied!=eligible.Count :
+                result.Code==ResultCode.Partial ? result.Applied==0 || result.Applied==eligible.Count :
+                result.Applied!=0))throw new InvalidOperationException("Invalid heal receipt");
+            if(result.Code==ResultCode.Committed && eligible.Count<order.Targets.Length)result.Code=ResultCode.Partial;
+            if(Trace!=null && Trace.Sample(8))Trace.Event("heal-queue",new {player,order.Sequence,target=order.Target,
+                selected=order.Targets.Length,eligible=eligible.Count,queued=result.Applied,mode=(int)order.Mode});
+            return result;
         }
 
         CommandResult Defense(CommandEnvelope order,byte player)
@@ -481,6 +513,7 @@ namespace DnoCoop.Il2Cpp
             if(!host) throw new InvalidOperationException("Replica cannot commit");
             check();
             if(Protocol.IsDefense(order.Operation))return Defense(order,player);
+            if(order.Operation==Operation.HealTarget)return Heal(order,player);
             if(!DirectOrder(order.Operation)) return new CommandResult { Code=ResultCode.UnsupportedState };
             if(!ValidTargets(order)) return new CommandResult { Code=ResultCode.InvalidTarget };
             return battle.Commit(order,player,this);

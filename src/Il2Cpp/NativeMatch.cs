@@ -181,7 +181,7 @@ namespace DnoCoop.Il2Cpp
                                 if(!observersGone)return true;
                                 launch=host?new NativeLaunch(room,game,null,log):NativeReplicaWorld.Create(room,game,replica,log);
                                 game.Connect(launch);
-                                Require(InMenu(menu.Value) && launch.WorldBinding==binding);
+                                Require(InMenu(menu.Value) && launch.WorldBinding==binding && launch.CallbacksInstalled);
                                 arming=true;
                                 launch.Arm();
                                 return true;
@@ -224,7 +224,12 @@ namespace DnoCoop.Il2Cpp
                     else
                     {
                         if(room!=null)room.Dispose();
-                        game.Stop();
+                        if(launch==null)game.Stop();
+                        else
+                        {
+                            launch.Stop();
+                            if(!launch.Disconnect())return true;
+                        }
                         binding.Dispose();
                     }
                     ReleaseMenu();

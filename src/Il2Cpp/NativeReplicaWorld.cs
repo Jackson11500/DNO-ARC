@@ -66,7 +66,7 @@ namespace DnoCoop.Il2Cpp
         public bool IsReplica {get{return launch!=null && game.WorldBinding==binding && hooks.Binding==binding;}}
         public bool InstalledFor(ReplicaFrameGate gate)
         {
-            return IsReplica && gate==launch.GuestGate && hooks.InstalledFor(gate);
+            return IsReplica && gate==launch.GuestGate && launch.CallbacksInstalled && hooks.InstalledFor(gate);
         }
         bool Installed {get{return IsReplica && InstalledFor(launch.GuestGate);}}
         public bool IsMainThread {get{return access.IsMainThread;}}

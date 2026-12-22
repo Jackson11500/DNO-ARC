@@ -288,6 +288,8 @@ static partial class TestCoopSession
                     NativeLaunch.Confirmation.Suppressed ||
                     Launch.ConsumeConfirmed((P)90,value.Serial,value.TownRevision,(P)703,null,null,false)!=
                     NativeLaunch.Confirmation.Suppressed)throw new Exception("foreign or preview command");
+                if((Producing || Launch.InsideGuestInput) && value.Preview==null && value.Formation==null && !value.ViewUpdate)
+                    return ConfirmOriginal(value,Producing?(P)972:P.Zero);
                 return Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(P)703,value.Preview,
                     value.Formation,value.ViewUpdate,ownsEvent:true,producer:Producing?(P)972:P.Zero)==
                     NativeLaunch.Confirmation.Queued;

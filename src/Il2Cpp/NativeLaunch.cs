@@ -44,6 +44,7 @@ namespace DnoCoop.Il2Cpp
             menu=game.Menu;
             Require(binding!=null && binding.Generation!=0 && binding.Matches());
             origin=binding.Root.Value;
+            Callbacks=new NativeCallbacks(this,host);
             if(!host)
             {
                 guest=new ReplicaFrameGate(binding,filters,log);
@@ -73,6 +74,40 @@ namespace DnoCoop.Il2Cpp
         // Supply this gate and this IWorldHooks instance to the guest's
         // independent interceptors before Arm. Identity is checked on use.
         internal NativeLoader Loader {get;private set;}
+        internal NativeCallbacks Callbacks {get;private set;}
+        internal bool CallbacksInstalled
+        {
+            get {return Owner && !disconnecting && !detached && Callbacks.Table.Same(game.ReadCallbacks());}
+        }
+        internal bool InLoaderWindow
+        {
+            get {return Owner && !host && installed && session!=null && !stopping && !failed &&
+                !detached && CurrentBoundary==RootBoundary.Initialization;}
+        }
+        internal void CallbackFailed(string phase,Exception ex)
+        {
+            if(!Owner || detached || failed)return;
+            failed=stopping=true;
+            Report("callback-failed-"+phase,ex);
+        }
+
+        // Keep the delegates strongly reachable until both the loop and
+        // the independent interceptor have acknowledged removal.
+        bool disconnecting,disconnected,reportedDrain;
+        internal bool Disconnect()
+        {
+            Require(Owner && stopped && CurrentBoundary==RootBoundary.None);
+            if(disconnected)return true;
+            disconnecting=true;
+            if(!game.Disconnect(this) || !game.ReadCallbacks().Same(default(NativeCallbackTable)))
+            {
+                if(!reportedDrain){reportedDrain=true;Report("callbacks-draining");}
+                return false;
+            }
+            Callbacks.Retire();
+            disconnected=true;
+            return true;
+        }
         internal ReplicaFrameGate GuestGate {get{return guest;}}
 
         // Both interceptors receive the actual dispatch arguments. A type
@@ -337,7 +372,7 @@ namespace DnoCoop.Il2Cpp
                 if(!reportedWorldLoss){reportedWorldLoss=true;Report("unexpected-unload");}
                 return false;
             }
-            return game.Armed(host,selected.Freeze()) &&
+            return CallbacksInstalled && game.Armed(host,selected.Freeze()) &&
                 game.WorldBinding==binding && binding.Matches() && game.DecoderVerified && game.InputIntercepted &&
                 (host ? game.CaptureContractVerified : filters.SessionHooks==this && filters.InstalledFor(guest));
         }
@@ -456,6 +491,16 @@ namespace DnoCoop.Il2Cpp
             finally {stopInProgress=false;}
         }
 
+        bool FinishRelease()
+        {
+            if(!Disconnect())return true;
+            if(Loader!=null)Loader.Dispose();
+            binding.Dispose();
+            detached=true;
+            Report("detached");
+            return false;
+        }
+
         // Called outside the roots. Returning true retains all interception
         // and pins. The engine must report actual unload, never just a
         // connection loss. A failed guest delegate requires a real, separate
@@ -467,6 +512,9 @@ namespace DnoCoop.Il2Cpp
             busy=true;
             try
             {
+                // Once the loop is restored, only drain the independent
+                // callbacks. Never poll a retired dispatch or release twice.
+                if(disconnecting)return FinishRelease();
                 if(cancel || Faulted)stopping=true;
                 if(!stopping)
                 {
@@ -501,11 +549,7 @@ namespace DnoCoop.Il2Cpp
                     if(session==null)room.Dispose();
                     Stop();
                 }
-                if(Loader!=null)Loader.Dispose();
-                binding.Dispose();
-                detached=true;
-                Report("detached");
-                return false;
+                return FinishRelease();
             }
             catch(Exception e)
             {

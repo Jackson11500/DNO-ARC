@@ -2748,6 +2748,9 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-prepare-fault");
             Run(2,"schedule-guest-submitted-fault");
             Run(2,"schedule-guest-duplicate-unload");
+            Run(2,"claim-guest-table");
+            Run(2,"schedule-host-drain");
+            Run(2,"schedule-guest-drain");
             Run(2,"running-host-unloading");
             Run(2,"running-guest-missing");
             Run(2,"running-guest-drift");

@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using DnoCoop.Core;
 using DnoCoop.Il2Cpp;
 
@@ -57,8 +58,8 @@ namespace DnoCoop.Il2Cpp
             inputInstance=(IntPtr)(long)system.Handle;
             try
             {
-                if(d.Launch.InsideGuestInput || !world.Launch.BeforeReplicaManaged(d.Pointer,inputInstance) ||
-                    !d.Launch.InsideGuestInput || world.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)8))
+                if(d.Launch.InsideGuestInput || !d.Managed(d.Pointer,inputInstance) ||
+                    !d.Launch.InsideGuestInput || d.Unmanaged(d.Pointer,(IntPtr)8))
                     throw new Exception("invalid local input callback");
                 ++d.InputCalls;
                 if(system.Handle==12 && d.ProducerEvent.HasValue)
@@ -81,9 +82,9 @@ namespace DnoCoop.Il2Cpp
                 d.TransformReady || d.MatrixBoundary>=fence.BoundaryId)
                 throw new Exception("invalid transform batch");
             pendingMatrix=true;
-            if(world.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)1) ||
-                !world.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)3) ||
-                world.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)8))
+            if(d.Managed(d.Pointer,(IntPtr)1) ||
+                !d.Unmanaged(d.Pointer,(IntPtr)3) ||
+                d.Unmanaged(d.Pointer,(IntPtr)8))
                 throw new Exception("bad transform allowance");
             d.MatrixCount=d.TransformWrites;
             d.MatrixBoundary=fence.BoundaryId;
@@ -183,11 +184,11 @@ namespace DnoCoop.Il2Cpp
                     var d=Native.Active;
                     if(!d.Host)
                     {
-                        if(!d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)7) ||
-                            !d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)1) ||
-                            d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)2) ||
-                            d.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)5) ||
-                            d.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)8))
+                        if(!d.Managed(d.Pointer,(IntPtr)7) ||
+                            !d.Managed(d.Pointer,(IntPtr)1) ||
+                            d.Managed(d.Pointer,(IntPtr)2) ||
+                            d.Managed(d.Pointer,(IntPtr)5) ||
+                            d.Unmanaged(d.Pointer,(IntPtr)8))
                             throw new Exception("guest presentation filter");
                     }
                 }
@@ -375,7 +376,14 @@ static partial class TestCoopSession
         var duplicate=rooms[slot];
         DeniedSchedule(()=>match.Claim(ref duplicate,3),"no second claim");
         bool pending;
-        if(fault.EndsWith("-swap",StringComparison.Ordinal))
+        if(fault=="claim-guest-table")
+        {
+            d.WrongTable=true;
+            pending=match.Poll(4,true,false);
+            Check(d.Launch!=null && d.DrainAttempts==1 && RootDispatch.Active==null &&
+                d.ReadCallbacks().Same(default(NativeCallbackTable)),"swapped lifecycle callback prevents arming");
+        }
+        else if(fault.EndsWith("-swap",StringComparison.Ordinal))
         {
             d.SwapOnConnect=true;
             pending=match.Poll(4,true,false);
@@ -503,6 +511,18 @@ static partial class TestCoopSession
         var loop=RootDispatch.Active;
         Check(!launch.ReadyToAttach && loop!=null && d.Started==0 && d.Loads==0,"wait for root readback");
         DeniedSchedule(()=>launch.Attach(dir,identity),"cannot attach ahead of readback");
+        if(fault.EndsWith("-drain",StringComparison.Ordinal))
+        {
+            d.HoldDrain=d.DrainReadback=true;
+            var saved=d.ReadCallbacks();
+            Check(launch.Poll(1,true) && launch.Poll(2,false) && d.Stopped==1 && RootDispatch.Active==null &&
+                d.DrainAttempts==1 && d.ReadCallbacks().Same(saved),"keep callbacks alive through pending retirement");
+            Check(launch.Poll(3,false) && d.DrainAttempts==2 && d.ReadCallbacks().Same(saved),
+                "require removal readback after reported drain");
+            Check(!launch.Poll(4,false) && d.DrainAttempts==3 && d.Stopped==1 && Native.Pins==0 &&
+                d.ReadCallbacks().Same(default(NativeCallbackTable)),"retire drained callbacks only once");
+            return;
+        }
         if(fault.EndsWith("-cancel",StringComparison.Ordinal))
         {
             Check(launch.Poll(1,true) && !launch.Poll(2,false) && !launch.Poll(3,true) &&
@@ -593,6 +613,53 @@ static partial class TestCoopSession
     {
         internal NativeLaunch Launch;
         internal NativeMatch Match;
+        NativeCallbackTable callbacks;
+        internal bool WrongTable,HoldDrain,DrainReadback;
+        internal int DrainAttempts,NativeConfirms,NativeMaps;
+
+        public NativeCallbackTable ReadCallbacks(){return callbacks;}
+        public bool Disconnect(NativeLaunch owner)
+        {
+            if(owner!=Launch || RootDispatch.Active!=null || Stopped!=1)
+                throw new Exception("callbacks disconnected before schedule retirement");
+            ++DrainAttempts;
+            if(HoldDrain){HoldDrain=false;return false;}
+            if(DrainReadback){DrainReadback=false;return true;}
+            callbacks=default(NativeCallbackTable);
+            return true;
+        }
+
+        static NativeCallbacks.Dispatch Dispatch(IntPtr address)
+        {
+            return (NativeCallbacks.Dispatch)Marshal.GetDelegateForFunctionPointer(address,typeof(NativeCallbacks.Dispatch));
+        }
+        internal bool Managed(IntPtr world,IntPtr component)
+        {
+            return Dispatch(callbacks.Managed)(Generation,world,component)==1;
+        }
+        internal bool Unmanaged(IntPtr world,IntPtr handle)
+        {
+            return Dispatch(callbacks.Unmanaged)(Generation,world,handle)==1;
+        }
+
+        internal bool ConfirmOriginal(NativeInput value,IntPtr producer)
+        {
+            var call=(NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
+            if(call(Generation+1,Pointer,producer,value.Serial,value.TownRevision,(IntPtr)703)!=0 ||
+                call(Generation,(IntPtr)90,producer,value.Serial,value.TownRevision,(IntPtr)703)!=0)
+                throw new Exception("stale command callback");
+            ++NativeConfirms;
+            return call(Generation,Pointer,producer,value.Serial,value.TownRevision,(IntPtr)703)==1;
+        }
+
+        void MapLoaded(IntPtr loader,IntPtr map)
+        {
+            var call=(NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
+            if(call(Generation+1,Pointer,loader,map)!=0 || call(Generation,(IntPtr)90,loader,map)!=0 ||
+                call(Generation,Pointer,loader,map)!=1)
+                throw new Exception("rejected loader mapping");
+            ++NativeMaps;
+        }
         internal string LoaderFault;
         internal NativeLoader TestLoader;
         internal int LoaderUpdates,SceneUpdates;
@@ -601,7 +668,7 @@ static partial class TestCoopSession
             if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 ||
                 SceneUpdates>=2 || LoaderUpdates>0)throw new Exception("unfenced or repeated scene update");
             var window=Launch==null?TestLoader:Launch.Loader;
-            Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Launch.BeforeReplicaManaged;
+            Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Managed;
             if(LoaderFault=="scene-no-hook")return;
             if(filter(Pointer,(IntPtr)956) || Launch!=null && Launch.BeforeReplicaUnmanaged(Pointer,system))
                 throw new Exception("game processor escaped in scene window");
@@ -615,7 +682,7 @@ static partial class TestCoopSession
             if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneUpdates!=2)
                 throw new Exception("unfenced loader");
             var window=Launch==null?TestLoader:Launch.Loader;
-            Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Launch.BeforeReplicaManaged;
+            Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Managed;
             if(LoaderFault=="no-hook")return;
             if(filter(Pointer,(IntPtr)2) || Launch!=null && Launch.BeforeReplicaUnmanaged(Pointer,loader))
                 throw new Exception("guest system escaped loader window");
@@ -626,13 +693,19 @@ static partial class TestCoopSession
             if(!Released)return;
             if(Launch==null || LoaderUpdates==1)
             {
-                window.BeforeLoadPickableResources(loader);
-                if(LoaderFault=="swap-seed")LoaderFault="wrong-seed";
-                window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
-                    LoaderFault=="map"?IntPtr.Zero:(IntPtr)700);
-                window.AfterPrepareSystems(loader);
-                if(Launch!=null)
+                if(Launch==null)
                 {
+                    window.BeforeLoadPickableResources(loader);
+                    if(LoaderFault=="swap-seed")LoaderFault="wrong-seed";
+                    window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
+                        LoaderFault=="map"?IntPtr.Zero:(IntPtr)700);
+                    window.AfterPrepareSystems(loader);
+                }
+                else
+                {
+                    if(Dispatch(callbacks.Pickables)(Generation,Pointer,loader)!=1)throw new Exception("no pickables");
+                    MapLoaded(loader,(IntPtr)700);
+                    if(Dispatch(callbacks.Prepared)(Generation,Pointer,loader)!=1)throw new Exception("not prepared");
                     if(!World.State[9] || World.State[10] || World.State[2] || World.State[8] ||
                         World.Systems.Any(Replica.AllowUpdate))
                         throw new Exception("unavailable or unfenced loader continuation");
@@ -641,13 +714,14 @@ static partial class TestCoopSession
             }
             if(Launch!=null && (LoaderUpdates!=2 || !World.State[9] || World.State[10]))
                 throw new Exception("lost active loader before WorldLoadingFinished");
-            window.AfterWorldLoadingFinished(loader);
+            if(Launch==null)window.AfterWorldLoadingFinished(loader);
+            else if(Dispatch(callbacks.Finished)(Generation,Pointer,loader)!=1)throw new Exception("not finished");
             if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
         }
         internal int StartAttempts;
         bool AdmitRunGame(IntPtr world,IntPtr loader)
         {
-            return Launch==null?TestLoader.AdmitStart(world,loader):Launch.BeforeReplicaRunGame(world,loader);
+            return Launch==null?TestLoader.AdmitStart(world,loader):Dispatch(callbacks.RunGame)(Generation,world,loader)==1;
         }
         internal void RunGame(IntPtr loader)
         {
@@ -699,6 +773,11 @@ static partial class TestCoopSession
         internal void BindLaunch(NativeLaunch value)
         {
             Launch=value;
+            callbacks=value.Callbacks.Table;
+            if(callbacks.Generation!=Generation || callbacks.Confirm==IntPtr.Zero ||
+                Host!=(callbacks.Managed==IntPtr.Zero) || Host!=(callbacks.RunGame==IntPtr.Zero))
+                throw new Exception("wrong callback table");
+            if(WrongTable)callbacks.Mapped=callbacks.Prepared;
             if(!Host)
             {
                 Replica=Launch.Replica;
@@ -756,7 +835,7 @@ static partial class TestCoopSession
         {
             Native.Active=this;
             var loop=RootDispatch.Active;
-            if(!Scheduled(true))return false;
+            if(NativeConfirms==0 || NativeMaps!=(Host?0:1) || !Scheduled(true))return false;
             int before=loop.Simulations;
             loop.Frame();
             if(!Scheduled(false) || before!=loop.Simulations)return false;
@@ -778,7 +857,8 @@ static partial class TestCoopSession
             if(!Scheduled(false) || Native.Pins==0)return false;
             loop.Frame();
             return !Scheduled(false) && before==loop.Simulations && RootDispatch.Active==null &&
-                Stopped==1 && Native.Pins==0 && !Scheduled(true) &&
+                Stopped==1 && Native.Pins==0 && !Scheduled(true) && DrainAttempts==1 &&
+                callbacks.Same(default(NativeCallbackTable)) &&
                 (Host || (World.UnmanagedWrites==4 && World.State[9] && World.State[10] && World.State[8] && World.State[4] && World.State[2] &&
                     !World.State[5] && World.Writes.Count(h=>h==4)==2 && World.Writes.Count(h=>h==8)==2));
         }

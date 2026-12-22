@@ -14,6 +14,12 @@
 
 提交后客机停止时仍需原版清理。NativeReplicaWorld 对原本启用的 GameWorldUnloaderSystem 保留启用位，正常模拟与显示均禁止其更新。仅在本局已提交且停止后的初始化边界，用世界与完整句柄找到同一实例。若没有卸载标志，向本机原版请求一次返回菜单。出现唯一 BeginGameWorldUnloadingSingleton 或原版 _unloadPending 后每个初始化边界最多更新一次，独立拦截必须核实相同实例。重复标志和原生异常都不重试有副作用的动作。原版调用返回不会解除隔离，仍需确认卸载、恢复系统、读回调度。日志为 unload-request、unload-enter、unload-wait，异常为 unload-failed。RequestUnload 的游戏内请求来源和真实场景切换尚待接入。双进程回归检查正常卸载，frames 检查迟到和重复标志。
 
+### 本局回调的交接
+
+NativeCallbacks 在 Unity 主线程为每次交接建立一张进程内回调表。房主只有原版确认事件，客机另有托管和非托管系统更新、资源载入前、导航映射、系统准备完成、世界载入完成与 RunGame。表中的函数是供本地安装器调用的 Cdecl 入口，不能直接当作游戏方法使用。安装器必须从原版接收合法的装箱参数并且只在其有效期内传入。表和地址均不允许写入网络或日志。调度与 RunGame 只有返回 1 时才允许原调用。生命周期事件返回 0 时应中止载入。最终确认事件返回值只表示是否入队，禁止落回本地模拟。需要摆放预览或完整编队的事件仍走带类型的确认入口。
+
+Connect 后、Arm 前以及运行中核对 ReadCallbacks 的本机实装回读，包括世界代次和每一项地址。根回调恢复后才能 Disconnect，要求所有在途回调结束并读回空表，等待期间保留委托并记录一次 callbacks-draining。取消等待时不能重新访问已释放的调度。原版安装器尚未接通。TestCoopSession 的 frames 检查安装错位、房主与客机延迟撤销和回读失败。双进程夹具从回调地址取回委托，走实际接收代码，未覆盖 IL2CPP 到 CoreCLR 的跨运行时调用。
+
 ### 两端的原版单位和建筑目录
 
 NativePrefabs.Check 在房主冻结采集之后、发图之前运行，客机在锁定已核对的两份文件之后、原版提交之前运行。双方从当前默认世界查询唯一的 Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton，用本地 ObjectId 构造函数和原版映射按不同编号各查一次。核对实体仍存在、带 Prefab、单位和建筑种类互斥、本地编号一致、不同编号没有指向同一实体，前后检查世界和结构版本。只读，不保留映射、查询或实体。日志 opening-prefabs 给出类型数，opening-prefabs-failed 给出失败阶段和对象编号。单位阵营仍以载入后的实际对象为准。其他对象和游戏规则的本地校验保留，不能凭这一张表信任外来存档。

@@ -31,6 +31,10 @@ namespace DnoCoop.Il2Cpp
     {
         INativeReplicaHooks ReplicaHooks {get;}
         void Connect(NativeLaunch launch);
+        // Read the live local registrations, not a copy of the requested
+        // table. Disconnect returns true only after all callbacks drained.
+        NativeCallbackTable ReadCallbacks();
+        bool Disconnect(NativeLaunch launch);
         bool Armed(bool host, LobbySelection selection);
         bool InputIntercepted { get; }
         IntPtr Menu { get; }

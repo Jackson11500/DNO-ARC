@@ -115,6 +115,16 @@ namespace DnoCoop.Il2Cpp
                     Active.SceneQuery=true;
                     return (P)168;
                 }
+                if(component=="Components.Unit")
+                {
+                    if(manager!=(P)2 || !Active.Host || Active.CurrentBoundary!=RootBoundary.Simulation ||
+                        Active.JobOpen || Active.InArray || Active.InQuery || Active.QueryDrains!=Active.UnitScans+1 ||
+                        Active.LastUnitScan==Active.UnitRevision)throw new Exception("unsafe or redundant host unit query");
+                    Active.UnitScan=Active.InQuery=true;
+                    ++Active.UnitScans;
+                    Active.LastUnitScan=Active.UnitRevision;
+                    return (P)650;
+                }
                 if(component==LayoutComponent)
                 {
                     if(!Active.Dispatching || Active.LayoutQuery || manager!=(P)2)
@@ -215,6 +225,32 @@ namespace DnoCoop.Il2Cpp
         static unsafe P SelectionArray(P value,string name,P[] args)
         {
             if(!Active.InQuery && !Active.JobOpen)throw new Exception("query not owned");
+            if(Active.UnitScan)
+            {
+                var d=Active;
+                var roots=new System.Collections.Generic.List<int>();
+                if(d.Friendly!=0)roots.Add(3101);
+                if(d.Enemy)roots.Add(3102);
+                if(d.Recruit)roots.Add(3103);
+                if(value==(P)650 && !d.InArray)
+                {
+                    if(name=="CalculateEntityCount")return Number(roots.Count);
+                    if(name=="Dispose"){d.InQuery=d.UnitScan=false;return P.Zero;}
+                    if(name=="ToEntityArray" && args[0]==(P)653){d.InArray=true;return (P)652;}
+                }
+                if(value==(P)652 && d.InArray)
+                {
+                    if(name=="get_IsCreated")return (P)1;
+                    if(name=="get_Length")return Number(roots.Count);
+                    if(name=="Dispose"){d.InArray=false;return P.Zero;}
+                    if(name=="get_Item")
+                    {
+                        if(d.DiscoveryIssue=="drift")++d.Version;
+                        return (P)roots[*(int*)args[0]];
+                    }
+                }
+                throw new Exception("unexpected host unit query access");
+            }
             var selection=Active.SelectedForJob==null?Active.Selected:Active.SelectedForJob.Reverse().ToArray();
             if(Active.JobOpen && (Active.JobFault=="selection" ||
                 Active.JobFault=="changed-context" && Active.Contexts>0))selection[0]^=1UL<<32;

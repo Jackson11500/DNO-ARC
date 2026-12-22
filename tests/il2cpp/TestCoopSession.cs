@@ -186,6 +186,12 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr LoadInvoke(IntPtr method,IntPtr manager,IntPtr entity)
         {
             var d=Active;
+            if(d.Host && method==(IntPtr)1176 && entity==(IntPtr)1089 && manager==(IntPtr)2 &&
+                d.CurrentBoundary==RootBoundary.Simulation)
+            {
+                ++d.OrderReadsUnits;
+                return Number(d.UnitRevision);
+            }
             if(!d.Host && d.CurrentBoundary==RootBoundary.Simulation && manager==(IntPtr)2 && d.LocalSteps==0)
             {
                 if(method==(IntPtr)1176 && entity==(IntPtr)1175)return Number(d.MarkerOrder);
@@ -230,6 +236,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
+            if(type==(IntPtr)11 && (int)value>=3101 && (int)value<=3103)return value;
             if(type==(IntPtr)11 && (value==(IntPtr)2962 || value==(IntPtr)2965 || value==(IntPtr)2966))return value;
             if(type==(IntPtr)198 && (value==(IntPtr)2967 || value==(IntPtr)2968))return value;
             if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892 || value==(IntPtr)893))return value;
@@ -379,6 +386,11 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.Host &&
+                Active.OrderReadsUnits>0 && Active.UnitRevision!=Active.LastUnitScan)
+            {++Active.QueryDrains;return IntPtr.Zero;}
+            if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && (int)args[0]>=3101 && (int)args[0]<=3103)
+                return (IntPtr)1;
             if((int)value>=2800 && (int)value<=2810 || value==(IntPtr)995 && name=="AsParallelWriter")
                 return DestinationCall(value,name,args);
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
@@ -589,6 +601,9 @@ namespace DnoCoop.Il2Cpp
             if((v==2953 || v==2954) && name=="m_Value")return (IntPtr)(v+2);
             if(v==2955 && name=="m_rawData")return (IntPtr)Active.GameSceneId;
             if(v==2956 && name=="m_rawData")return (IntPtr)Active.HudSceneId;
+            if(v>=3101 && v<=3103 && name=="m_RawData")
+                return (IntPtr)(long)(v==3101?Active.Friendly:v==3102?Active.EnemyToken:1700UL);
+            if(v==3111 && name=="value")return Number(Active.QueryPrefab);
             if(v==2962 && name=="m_RawData")return (IntPtr)(Active.CatalogKey==19?805:1900);
             if(v==2965 && name=="m_RawData")return (IntPtr)7100;
             if(v==2966 && name=="m_RawData")return (IntPtr)(Active.BirthFault=="alias"?7100:Active.CatalogKey==19?10071:10420);
@@ -1629,6 +1644,18 @@ static partial class TestCoopSession
             return new StateRecord{Id=71,Version=1,HostTime=Sample,Health=EnemyHp,Flags=1,
                 X=83,Y=2,Z=2,BarFill=EnemyHp/100,RotationW=1};
         }
+        internal int LastUnitScan=-1,UnitRevision,UnitScans,OrderReadsUnits,QueryDrains,QueryPrefab,Discovered;
+        internal bool UnitScan;
+        internal string DiscoveryIssue;
+        public ulong RegisterHostUnit(IntPtr local,int prefab,bool enemy,ulong after)
+        {
+            if(!Host || InArray || InQuery || UnitScan || CurrentBoundary!=RootBoundary.Simulation ||
+                LastUnitScan!=UnitRevision || (enemy?local!=(IntPtr)3102 || !Enemy || prefab!=19:
+                    local!=(IntPtr)3103 || !Recruit || prefab!=17))
+                throw new Exception("unsafe native unit registration");
+            ++Discovered;
+            return DiscoveryIssue=="reused"?after:enemy?71UL:420UL;
+        }
         public void CollectChanges(Action<SpawnRecord> birth,Action<ulong,ulong> retire)
         {
             if(!Host)throw new Exception("guest collection");
@@ -1651,16 +1678,20 @@ static partial class TestCoopSession
             if(Trained)
             {
                 Trained=false; Recruit=true;
-                birth(new SpawnRecord{ObjectId=17,State=new StateRecord{Id=420,Version=1,Flags=1}});
+                ++UnitRevision;
             }
             if(Born)
             {
                 Born=false; Enemy=true;
-                birth(new SpawnRecord{ObjectId=19,State=EnemyState()});
+                // Persistent entities are visible only to the real query.
+                // Keep direct notifications for a birth and death in one step.
+                ++UnitRevision;
+                if(Dead)birth(new SpawnRecord{ObjectId=19,State=EnemyState()});
             }
             if(Dead)
             {
                 Dead=false; Enemy=false;
+                ++UnitRevision;
                 retire(71,EnemyToken);
             }
         }
@@ -2389,6 +2420,21 @@ static partial class TestCoopSession
                     !log.Contains("spawn-ack-queued") && g.BirthPoses==0 && g.LocalSteps==0 &&
                     (slot==0 || creation?!g.Enemy:g.Enemy) &&
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("discover-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                Wait(()=>h.UnitScans==1,poll);
+                string issue=h.DiscoveryIssue=fault.Substring(9);
+                h.Born=true;
+                Abort(()=>Wait(()=>g.Births>0,poll),h,fault);
+                var log=File.ReadAllText(sessions[0].TracePath);
+                Check(log.Contains("host-discovery-failed") && log.Contains(issue=="drift"?"unit-query-changed":
+                    issue=="incomplete"?"unit-incomplete":"unit-registration") &&
+                    h.Discovered==(issue=="reused"?1:0) && !h.UnitScan && !h.InQuery && !h.InArray &&
+                    !log.Contains("\"action\":\"spawn\"") && !g.Enemy && g.BirthPoses==0 && g.LocalSteps==0,
+                    "no notification or leaked temporary on failed host discovery "+issue);
                 return;
             }
             if(fault=="retire-bound" || fault=="retire-wrong")
@@ -3314,6 +3360,7 @@ static partial class TestCoopSession
                 Run(2,"bar-"+issue);
         if(focus=="birth" || focus==null)
         {
+            foreach(string issue in new[]{"drift","incomplete","reused"})Run(2,"discover-"+issue);
             Run(2,"retire-bound");
             Run(2,"retire-wrong");
         }

@@ -25,7 +25,7 @@ foreach ($name in 'DnoCoop.Core.dll','DnoCoop.Transport.dll','LiteNetLib.dll'){
     Copy-Item -LiteralPath (Join-Path $repo "artifacts\build\mod\$name") -Destination $out -Force
     $opts+='/r:'+(Join-Path $out $name)
 }
-foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeBattle','NativeHealthBar','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativePrefabs','NativeWorldDriver','PauseFrame','CoopSession'){
+foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeUnitDiscovery','NativeBattle','NativeHealthBar','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativePrefabs','NativeWorldDriver','PauseFrame','CoopSession'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 $opts+=Join-Path $PSScriptRoot TestWorldFiles.cs
@@ -517,7 +517,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 33$') -or !($lines -match '^Checks passed 27$')){
+    if(!($lines -match '^Guest checks passed 34$') -or !($lines -match '^Checks passed 28$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -665,6 +665,13 @@ if($ProcessPair) {
             throw "Unexpected $role transform writes"
         }
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
+        $discovery=@($rows|Where-Object action -eq 'host-units-discovered')
+        if($role -eq 'host'){
+            if($discovery.Count -ne 2 -or (($discovery|ForEach-Object {$_.data.count}) -join ',') -ne '1,2' -or
+                ($discovery.data.registered -join ',') -ne '0,1' -or $discovery[1].line -ge $hits[0].line){
+                throw 'Expected the existing army then a newly discovered enemy before the hit'
+            }
+        }elseif($discovery.Count){throw 'Guest enumerated host births'}
         $health=@($rows|Where-Object action -eq 'unit-health-applied')
         if($role -eq 'guest'){
             $enemyHp=@($health|Where-Object {$_.data.id -eq 71})

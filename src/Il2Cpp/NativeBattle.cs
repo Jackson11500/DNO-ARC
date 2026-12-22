@@ -22,7 +22,7 @@ namespace DnoCoop.Il2Cpp
 
         readonly NativeOpening.Index opening;
 
-        // Copy only the Entity returned by the local Instantiate. Like the
+        // Copy only a local query result or instantiated Entity. Like the
         // opening index, keep value-type pages, not a GC handle per soldier.
         // Birth IDs are never reused, and the session caps all units at 100k.
         const int PageSize=256;
@@ -33,7 +33,7 @@ namespace DnoCoop.Il2Cpp
         internal unsafe void RememberSpawn(ulong id,P entity)
         {
             check();
-            if(host || disposed || id==0 || opening==null || opening.UnitToken(id)!=0 ||
+            if(disposed || id==0 || opening==null || opening.UnitToken(id)!=0 ||
                 spawnSlots.ContainsKey(id) || allocated>=BattleUnits.Limit)
                 throw new InvalidOperationException("Invalid replica unit index");
             N.ExactObject(entity,N.Class(Entity));
@@ -76,9 +76,12 @@ namespace DnoCoop.Il2Cpp
         {
             var box=opening==null?null:opening.Find(id,token,"units");
             if(box!=null)return box;
-            if(host)return world.ReadUnitEntity(id,token);
             int slot;
-            if(!spawnSlots.TryGetValue(id,out slot))throw new InvalidOperationException("Invalid replica unit index");
+            if(!spawnSlots.TryGetValue(id,out slot))
+            {
+                if(host)return world.ReadUnitEntity(id,token);
+                throw new InvalidOperationException("Invalid replica unit index");
+            }
             int offset=slot%PageSize;
             P value=N.Call(spawned[slot/PageSize].Value,"GetValueImpl",(P)(&offset));
             // Actor.Current checks the full local token, manager and Exists

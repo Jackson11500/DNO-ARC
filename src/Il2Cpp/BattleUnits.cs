@@ -40,6 +40,9 @@ namespace DnoCoop.Il2Cpp
         // ownership or visibility from a client command or an arbitrary ID.
         bool MatchesUnit(ulong id, ulong generation, int objectId, bool enemy);
         bool InfantryPrefab(int objectId, out bool enemy);
+        // Register a borrowed, newly discovered local root using the same
+        // ID allocator as town events. Do not instantiate or run gameplay.
+        ulong RegisterHostUnit(IntPtr local,int prefab,bool enemy,ulong after);
         void CollectChanges(Action<SpawnRecord> birth, Action<ulong,ulong> retire);
         // Borrow an already instantiated local entity. Only register its
         // identity here. The caller owns all initial presentation writes.
@@ -626,7 +629,11 @@ namespace DnoCoop.Il2Cpp
                 if (awaiting.Count!=0 && now-awaiting.Peek().Sent>30)
                     throw new TimeoutException("Missing party infantry acknowledgement");
                 collecting=true;
-                try { world.CollectChanges(Born,Retired); }
+                try
+                {
+                    world.CollectChanges(Born,Retired);
+                    DiscoverUnits();
+                }
                 finally { collecting=false; }
                 PublishPreferences();
                 PublishSkills();

@@ -214,6 +214,10 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 对照房主和客机 health-drop 及客机限频的 unit-health-applied。出生值须在 spawn-ack-queued 之前应用。unit-health-failed 记录编号、版本、房主时间和异常类型，结合 unit-health-missing、unit-health-readback 和 stale-combat-entity 排查。-Scenario bar 覆盖无血条、缺失组件、写入未生效、计时被改和代次失效。-ProcessPair 的合成模板生命值特意与出生包不同，验证客机按房主结果更新且没有本地模拟。实际 UI 读取时机、显示刷新及退出隔离后的清理待双机验证。
 
+房主在开局首轮和 Components.Unit 的 GetComponentOrderVersion 改变时，完成作业后用本机 EntityQuery 和临时数组枚举单位。结构次序不变时不重查。登记过的对象不再次出生，跳过子物体、模板、建筑、失活和已在退场的对象。对新根核对本机模板、阵营、位置与生命组件。临时数组及查询必须先释放，登记前后复核默认世界、管理器版本和结构次序。RegisterHostUnit 只用本地实体和本局共用的编号分配登记，不能复制一个新兵或运行模拟。保留 CollectChanges 处理同一边界内出生和退场等瞬时事件。客机不扫描。两端都从各自保存的本机实体读取。映射失效时中止。
+
+host-units-discovered 记录首轮或新增时的数量、游戏时刻和耗时，host-discovery-failed 给出阶段。-Scenario birth 覆盖编号重用、缺组件和查询中途换代。双进程用合成单位列表先提供初始友军，随后加入新的敌人，核对房主确实发现一次且客机从未查询。真实游戏需要核对该组件的版本变化、查询覆盖和大规模波次耗时，确认实际全局编号登记与同帧通知来源。
+
 房主按开图登记和全员确认过的出生名单采样，跳过未确认和已退场单位。出生、运动、暂停共用房主原版对局时钟，乘员等待也在登记出生前采样。普通状态与出生只保留本地编号和版本，位置、旋转、生命、血条、动画、显示隐藏、驻留和移动限制等从本次 ECS 读取。标记和可选值在每次采样重新建立，缺血条不将默认零写入客机。pose 验证组件出现及移除，暂停用例让本地登记丢失并要求中止。尚未接通所有原版单位的创建和退场通知、动画和渲染应用。新版未按旧版 NonUniformScale 假设写入缩放。
 
 房主从本地单位的 Components.RawComponents.HideUnitInFog.Value 取得可见性，覆盖适配层原始标记。敌人缺组件、值越界时停止同步。客机创建后先按本地完整代次在同一单位上确认组件，再经 SetComponentData 写入并读回，成功后才确认出生。后续位姿和暂停沿用此路径，值未变化跳过写入。不放开客机视野计算、目标搜索、伤害或死亡系统。日志 unit-fog-applied 首次记录，unit-fog、unit-fog-readback、missing-fog 区分异常。pose 专项含缺失、越界、写入未生效和代次变化，-ProcessPair 核对首次出生与后续暂停的写入次数。实际原版组件范围、渲染器和选择系统仍需实测。

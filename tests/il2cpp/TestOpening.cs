@@ -259,8 +259,8 @@ namespace DnoCoop.Il2Cpp
         internal static Ref NewRecordArray(P type,int length)
         {
             var d=Active;
-            if(type!=(P)11 || length!=256 || d.Host || d.SpawnItems!=null ||
-                !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0)throw new Exception("unsafe spawn array");
+            if(type!=(P)11 || length!=256 || d.SpawnItems!=null ||
+                !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unsafe spawn array");
             d.SpawnItems=new ulong[length];
             return new Ref((P)2970);
         }
@@ -268,11 +268,12 @@ namespace DnoCoop.Il2Cpp
         internal static unsafe P SpawnCall(string name,P[] args)
         {
             var d=Active;
-            if(d.Host || !d.Replica.FrozenAndBound || !d.Replica.IsolatedAtBoundary ||
-                d.CurrentBoundary!=RootBoundary.Simulation || d.LocalSteps!=0)
+            if(d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Host && (!d.Replica.FrozenAndBound || !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))
                 throw new Exception("unfenced spawn array");
             if(name=="get_Length")return (P)d.SpawnItems.Length;
-            if(name=="SetValueImpl" && args.Length==2 && args[0]==(P)2962)
+            if(name=="SetValueImpl" && args.Length==2 && (d.Host?
+                args[0]==(P)3102 || args[0]==(P)3103:args[0]==(P)2962))
             {
                 int index=*(int*)args[1];
                 if(d.SpawnItems[index]!=0)throw new Exception("reused replica slot");
@@ -282,8 +283,11 @@ namespace DnoCoop.Il2Cpp
             if(name!="GetValueImpl" || args.Length!=1)throw new Exception("unexpected spawn access");
             ++d.SpawnReads;
             ulong token=d.SpawnItems[*(int*)args[0]];
-            if(token==805 && d.Enemy)d.Subject=71;
-            else if(token==1900 && d.Recruit)d.Subject=420;
+            // The selection job holds several Entity copies concurrently.
+            // Preserve each token instead of sharing the scalar test box.
+            if(d.SelectedForJob!=null)return d.PinSelection(token);
+            if(token==d.EnemyToken && d.Enemy)d.Subject=71;
+            else if(token==(d.Host?1700UL:1900UL) && d.Recruit)d.Subject=420;
             else throw new Exception("unregistered or retired replica");
             if(d.BirthFault=="swapped")d.Subject=42;
             return (P)11;
@@ -381,6 +385,20 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(((int)entity==3102 || (int)entity==3103) && method==receiver && Active.Host)
+            {
+                if(Active.InQuery || Active.InArray)throw new Exception("borrowed unit query not released");
+                int key=(int)component-1000;
+                bool present=key==89 || key==13 || key==12 || (key==87 && Active.DiscoveryIssue!="incomplete") ||
+                    key==86 && entity==(P)3102;
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver==(P)81 && key==87 && present)
+                {
+                    Active.QueryPrefab=entity==(P)3102?19:17;
+                    return (P)3111;
+                }
+                throw new Exception("unrelated host unit read");
+            }
             if(entity==(P)394 && method==receiver && Active.Dispatching)
             {
                 int kind=(int)component-1000;

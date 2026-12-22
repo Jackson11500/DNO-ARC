@@ -84,12 +84,17 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        ulong[] Snapshot(P manager,Action<P,ulong> keep)
+        internal int ReadUnits(P manager,Action<P,ulong> keep)
+        {
+            return Snapshot(manager,keep,"Components.Unit").Length;
+        }
+
+        ulong[] Snapshot(P manager,Action<P,ulong> keep,string component=Selected)
         {
             using(var temp=new N.Ref(N.ExactObject(N.StaticField("Unity.Collections.AllocatorManager","Temp"),allocator)))
             {
                 N.Ref owner=null;
-                P query=queries.Open(manager,Selected);
+                P query=queries.Open(manager,component);
                 try
                 {
                     owner=new N.Ref(query);

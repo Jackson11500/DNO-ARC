@@ -78,6 +78,7 @@ namespace DnoCoop.Il2Cpp
             if(timeSetter!=null){timeSetter.Dispose();timeSetter=null;}
             if(timeEntity!=null){timeEntity.Dispose();timeEntity=null;}
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
+            if(queueTime!=null){queueTime.Dispose();queueTime=null;}
             if(barSetter!=null){barSetter.Dispose();barSetter=null;}
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
@@ -497,12 +498,12 @@ namespace DnoCoop.Il2Cpp
             CommandResult result;
             try
             {
-                result=world.CommitQueued(order.Freeze(),slot,unit,delta=>{
+                result=world.CommitQueued(order.Freeze(),slot,unit,()=>{
                     if(thread!=System.Threading.Thread.CurrentThread.ManagedThreadId || !open)
                         throw new InvalidOperationException("Expired native queue submission");
                     if(invoked){duplicate=true;throw new InvalidOperationException("Duplicate native queue submission");}
                     invoked=true;
-                    ScheduleQueue(order,roster,owner,enqueue,delta);
+                    ScheduleQueue(order,roster,owner,enqueue);
                     completed=true;
                 });
             }
@@ -518,6 +519,9 @@ namespace DnoCoop.Il2Cpp
 
         const string Commands="Systems.FightSystems.UnitCommandSystem",Context=Commands+"/Context",
             Enqueue=Commands+"/EnqueueCommand",Job="Unity.Jobs.JobHandle",Query="Unity.Entities.EntityQuery";
+        const string Ecb="Unity.Entities.EntityCommandBuffer",WorldTime="Unity.Entities.WorldTime",
+            TimeData="Unity.Core.TimeData";
+        NativeComponents queueTime;
         NativeSelection jobSelection;
         bool insideQueue,queueVerified;
 
@@ -559,16 +563,43 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // Read the active world's own time component, never a packet,
+        // render delta or wall clock. A paused input pass has no time step.
+        float QueueDelta(P owner,P manager)
+        {
+            using(var singleton=new N.Ref(N.ExactObject(N.Call(owner,"get_TimeSingleton"),N.Class(Entity))))
+            using(var debug=new N.Ref(N.ExactObject(N.ValueCall(manager,"get_Debug"),N.Class(Debug))))
+            {
+                P e=singleton.Value;
+                QueueGuard(N.ReadUInt64(N.Field(e,"m_RawData"))!=0 && N.Bool(N.ValueCall(manager,"Exists",N.Unbox(e))) &&
+                    !queueTime.Has(manager,e,Prefab) && queueTime.Has(manager,e,WorldTime));
+                using(var component=queueTime.Read(debug.Value,e,WorldTime,"Missing host world time"))
+                using(var data=Field(component.Value,"Time",TimeData))
+                {
+                    float seconds=N.Float(N.ExactObject(N.Field(data.Value,"DeltaTime"),N.Class("System.Single")));
+                    QueueGuard(seconds>=0 && !float.IsInfinity(seconds));
+                    return queuePaused?0f:seconds;
+                }
+            }
+        }
+
+        static void QueueBuffer(P context,string getter)
+        {
+            using(var buffer=new N.Ref(N.ExactObject(N.Call(context,getter),N.Class(Ecb))))
+                QueueGuard(N.Bool(N.ValueCall(buffer.Value,"get_IsCreated")) &&
+                    N.Bool(N.ValueCall(buffer.Value,"get_ShouldPlayback")));
+        }
+
         // The context and command buffers come from the original live
         // system after the authoritative selection has been established.
         // Never retain them across requests, even within a paused frame.
-        unsafe void ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P enqueue,float delta)
+        unsafe void ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P enqueue)
         {
             string phase="system";
             try
             {
                 check();
-                QueueGuard(host && !disposed && currentWorld()==owner && delta>=0 && !float.IsInfinity(delta));
+                QueueGuard(host && !disposed && currentWorld()==owner);
                 if(!queueVerified)
                 {
                     N.ExactMethod(N.Class(Commands),"CreateContext",false,Context,Commands);
@@ -579,6 +610,13 @@ namespace DnoCoop.Il2Cpp
                     N.ExactMethod(N.Class(Job),"get_IsCompleted",false,"System.Boolean");
                     N.ExactMethod(N.Class(Manager),"IsQueryValid",false,"System.Boolean",Query);
                     QueueGuard(N.FieldShape(Commands,"_selectedUnitQueue")==Query);
+                    N.ExactMethod(N.Class("Unity.Entities.World"),"get_TimeSingleton",false,Entity);
+                    N.ExactMethod(N.Class(Context),"get_ChangeEcb",false,Ecb);
+                    N.ExactMethod(N.Class(Context),"get_DestroyEcb",false,Ecb);
+                    N.ExactMethod(N.Class(Ecb),"get_IsCreated",false,"System.Boolean");
+                    N.ExactMethod(N.Class(Ecb),"get_ShouldPlayback",false,"System.Boolean");
+                    QueueGuard(N.FieldShape(WorldTime,"Time")==TimeData && N.FieldShape(TimeData,"DeltaTime")=="System.Single");
+                    queueTime=new NativeComponents(new[]{WorldTime,Prefab});
                     queueVerified=true;
                 }
                 using(var system=new N.Ref(CommandSystem(owner)))
@@ -599,8 +637,15 @@ namespace DnoCoop.Il2Cpp
                         QueueGuard(currentWorld()==owner && N.Call(ctx.Value,"get_System")==instance &&
                             CommandSystem(owner)==instance && N.ValueCall(manager.Value,"get_World")==owner &&
                             N.Int(N.ValueCall(manager.Value,"get_Version"))==revision);
+                        phase="change-buffer";
+                        QueueBuffer(ctx.Value,"get_ChangeEcb");
+                        phase="destroy-buffer";
+                        QueueBuffer(ctx.Value,"get_DestroyEcb");
+                        phase="world-time";
+                        float delta=QueueDelta(owner,manager.Value);
                         phase="context-selection";
-                        QueueGuard(VerifyQueueSelection(instance,owner,order,roster)==revision);
+                        QueueGuard(N.Int(N.ValueCall(manager.Value,"get_Version"))==revision &&
+                            VerifyQueueSelection(instance,owner,order,roster)==revision);
                         phase="schedule";
                         using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
                             ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&delta)),N.Class(Job))))

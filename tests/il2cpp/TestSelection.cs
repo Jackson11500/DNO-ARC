@@ -112,7 +112,8 @@ namespace DnoCoop.Il2Cpp
             }
             public void Dispose()
             {
-                if(Active.JobOpen || Active.InQuery || Active.InArray || !Active.SelectedForJob.SetEquals(original) ||
+                var expected=Active.JobFault=="time-retired"?new[]{Active.Friendly}:original;
+                if(Active.JobOpen || Active.InQuery || Active.InArray || !Active.SelectedForJob.SetEquals(expected) ||
                     Active.ProjectionDrains!=2)throw new Exception("host selection was not restored");
                 ++Active.RestoredSelections;
                 Active.SelectedForJob=null;

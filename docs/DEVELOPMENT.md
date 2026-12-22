@@ -106,9 +106,11 @@ NativeBuild 从大厅已有六项文件摘要派生本机游戏和模组指纹�
 
 ## 房主提交移动与攻击
 
+在创建上下文后核对原版 ChangeEcb、DestroyEcb 已创建且允许回放。只借用两者，不调用 Playback 或 Dispose。房主用本局 World.TimeSingleton 读取 WorldTime.Time.DeltaTime，已回读暂停时传零。异常阶段为 change-buffer、destroy-buffer 或 world-time。结构版本发生变化必须停止本条命令。若仍是原世界、完整代次未丢失且选择未被其他操作替换，允许在清理阶段恢复原选择，禁止向已退役的实体写标志。
+
 NativeBattle 在房主收到移动、攻击移动、巡逻或指定敌人攻击时，从本局已有的 UnitCommandSystem 读取 Dependency，等待原前置作业完成，核对系统、世界和启用状态。用这一个系统调用原版 CreateContext，复核返回对象的 System 仍是同一实例。临时读取原版 _selectedUnitQueue，检查数量和每个单位的完整本地实体代次，不改查询、不释放原版查询。创建上下文前后两次核验敌人和选中对象，按原签名调用 ScheduleParallelQueueCommandJob 并等待完成。只有一次调度和对应的全部成功回执可以确认执行。异常看 host-queue-failed 的阶段、序列、操作、数量和错误类型。绝不拿界面显示成功代替原版作业结果。
 
-双进程和多人测试用替身实现原版上下文工厂与调度器，检查房主替换两次、追加一次，客机不提交原版作业。目前原版的每条指令对应的导航、落点、编队组号、原版帧间隔和结果读取还需适配。原版 CreateContext 在暂停和帧间是否能取得有效命令缓冲仍待实测，不能把房主正在操作的选择和鼠标位置直接用在队友的请求上。
+双进程和多人测试用替身实现原版上下文工厂与调度器，检查房主替换两次、追加一次，客机不提交原版作业。目前原版的每条指令对应的导航、落点、编队组号和结果读取还需适配。原版 CreateContext 在暂停和帧间是否能取得有效命令缓冲仍待实测，不能把房主正在操作的选择和鼠标位置直接用在队友的请求上。
 
 NativeBattle 同时构造原版 UnitQueueCommand 和 UnitCommandSystem.EnqueueCommand。移动、攻击移动与巡逻使用无目标构造，攻击用房主本地的实际目标。以原版操作携带的队列模式决定是否追加，限速仍按编队参数处理。提交前回读 HasCommand、IsEnqueue、目标完整代次、技能和操作类型，并再次检查单位、目标可见性和世界。CommitQueued 的两个原版值只在回调内借用。房主按序号记录 host-unit-queue，异常区分 order-mode-create 和 order-mode-readback。
 

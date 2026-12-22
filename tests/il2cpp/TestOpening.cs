@@ -176,6 +176,8 @@ namespace DnoCoop.Il2Cpp
 
         internal static string FieldShape(string type,string name)
         {
+            if(type=="Unity.Entities.WorldTime" && name=="Time")return "Unity.Core.TimeData";
+            if(type=="Unity.Core.TimeData" && name=="DeltaTime")return "System.Single";
             if(type==PrefabRegistry && name=="PrefabsMap")return PrefabTable;
             if(type==ClockType && (name=="timeSpeed" || name=="lastTimeSpeed"))return SpeedType;
             if(type=="Systems.FightSystems.UnitCommandSystem" && name=="_selectedUnitQueue")return "Unity.Entities.EntityQuery";
@@ -321,6 +323,13 @@ namespace DnoCoop.Il2Cpp
                 if(receiver==(P)2)return (P)(exists?6401:6400);
                 if(receiver==(P)81 && exists)return (P)key;
                 throw new Exception("wrong crew component");
+            }
+            if(entity==(P)997 && method==receiver)
+            {
+                if(!Active.JobOpen || !Active.Host)throw new Exception("wrong world time");
+                if(receiver==(P)2)return (P)(component==(P)1144 && Active.JobFault!="time-missing"?6401:6400);
+                if(receiver==(P)81 && component==(P)1144)return (P)144;
+                throw new Exception("unexpected world time component");
             }
             if(entity==(P)932 && method==receiver)
             {

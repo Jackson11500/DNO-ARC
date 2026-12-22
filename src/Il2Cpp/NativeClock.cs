@@ -54,6 +54,7 @@ namespace DnoCoop.Il2Cpp
 
         const string SpeedType="Utility.EnumsStorage.TimeSpeed";
         N.Ref timeSetter;
+        bool queuePaused=true;
 
         // One local Entity for both the initial pause and subsequent playback.
         // All values are freshly boxed. Neither player can supply an entity,
@@ -166,6 +167,7 @@ namespace DnoCoop.Il2Cpp
                 using(var actual=timeTypes.Read(debug,e,SessionTime,"Missing clock after speed change"))
                     ClockCheck(N.Bool(N.Static("System.Object","Equals",copy,actual.Value)));
             });
+            queuePaused=state.Paused;
         }
     }
 }

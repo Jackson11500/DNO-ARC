@@ -127,9 +127,11 @@ namespace DnoCoop.Il2Cpp
                 var actors=new Dictionary<ulong,N.Ref>();
                 var requested=new HashSet<ulong>();
                 var changed=new List<ulong>();
+                Action sameWorld=()=>Require(N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==world &&
+                    N.Bool(N.Call(world,"get_IsCreated")) && N.ValueCall(m,"get_World")==world);
                 Action identity=()=>{
-                    Require(N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==world &&
-                        N.ValueCall(m,"get_World")==world && N.Int(N.ValueCall(m,"get_Version"))==version);
+                    sameWorld();
+                    Require(N.Int(N.ValueCall(m,"get_Version"))==version);
                 };
                 Func<ulong,P> local=token=>{
                     identity();
@@ -171,8 +173,21 @@ namespace DnoCoop.Il2Cpp
                     }
                     finally
                     {
-                        identity();
+                        sameWorld();
                         N.ValueCall(m,"CompleteAllTrackedJobs");
+                        sameWorld();
+                        // A structural change invalidates the order. Restore only
+                        // when every original box still belongs to this world,
+                        // and no new selection has superseded our projection.
+                        int originalVersion=version;
+                        version=N.Int(N.ValueCall(m,"get_Version"));
+                        if(version!=originalVersion)
+                        {
+                            foreach(ulong token in actors.Keys)
+                                Require(selected.Read(m,local(token))==requested.Contains(token));
+                            Require(requested.SetEquals(Snapshot(m,null)));
+                            identity();
+                        }
                         Exception failure=null;
                         for(int i=changed.Count-1;i>=0;--i)
                         {
@@ -189,6 +204,7 @@ namespace DnoCoop.Il2Cpp
                         if(failure!=null)throw new InvalidOperationException("Host selection restore failed",failure);
                         Require(original.SetEquals(Snapshot(m,null)));
                         identity();
+                        Require(originalVersion==version);
                     }
                 }
                 finally {foreach(var value in actors.Values)value.Dispose();}

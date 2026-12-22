@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id==143 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id==143 || id==144 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -59,6 +59,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.FightSystems.UnitCommandSystem")return (IntPtr)991;
             if(type=="Systems.FightSystems.UnitCommandSystem/Context")return (IntPtr)992;
             if(type=="Systems.FightSystems.UnitCommandSystem/EnqueueCommand")return (IntPtr)990;
+            if(type=="Unity.Entities.WorldTime")return (IntPtr)144;
+            if(type=="Unity.Core.TimeData")return (IntPtr)145;
+            if(type=="Unity.Entities.EntityCommandBuffer")return (IntPtr)146;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
             if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
@@ -168,6 +171,8 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)11 && (int)value>=2100 && (int)value<2200 && Active.SelectedForJob!=null)return value;
+            if(type==(IntPtr)146 && (value==(IntPtr)995 || value==(IntPtr)996))return value;
+            if(type==(IntPtr)11 && value==(IntPtr)997)return value;
             if(type==(IntPtr)680 && (value==(IntPtr)993 || value==(IntPtr)994))return value;
             if(type==(IntPtr)650 && value==(IntPtr)895)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
@@ -199,6 +204,9 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)992 && name=="get_ChangeEcb")return (IntPtr)995;
+            if(value==(IntPtr)992 && name=="get_DestroyEcb")return (IntPtr)996;
+            if(value==Active.Pointer && name=="get_TimeSingleton")return (IntPtr)997;
             if(value==(IntPtr)992 && name=="get_System")return (IntPtr)(Active.JobFault=="context"?99:991);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9910)
                 return (IntPtr)(Active.JobFault=="replaced"?0:991);
@@ -293,7 +301,15 @@ namespace DnoCoop.Il2Cpp
                 return IntPtr.Zero;
             }
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && (int)args[0]>=2100 &&
-                (int)args[0]<2100+Active.SelectionBoxes.Count)return (IntPtr)1;
+                (int)args[0]<2100+Active.SelectionBoxes.Count)
+                return (IntPtr)(Active.JobFault=="time-retired" && Active.QueueSamples!=0?0:1);
+            if(value==(IntPtr)995 || value==(IntPtr)996)
+            {
+                if(!Active.JobOpen || !Active.BeforeJob || Active.AfterJob)throw new Exception("unowned job buffer");
+                if(name=="get_IsCreated")return (IntPtr)(value==(IntPtr)995 && Active.JobFault=="buffer"?0:1);
+                if(name=="get_ShouldPlayback")return (IntPtr)(value==(IntPtr)996 && Active.JobFault=="playback"?0:1);
+            }
+            if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)997)return (IntPtr)1;
             if(value==(IntPtr)993 || value==(IntPtr)994)
             {
                 if(!Active.JobOpen)throw new Exception("unowned dependency");
@@ -417,6 +433,15 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.CrewFault=="kind"?22:21);
             }
             if(v>=2100 && v<2200 && name=="m_RawData")return (IntPtr)(long)Active.SelectionBoxes[v-2100];
+            if(v==997 && name=="m_RawData")return value;
+            if(v==144 && name=="Time")return (IntPtr)145;
+            if(v==145 && name=="DeltaTime")
+            {
+                ++Active.QueueSamples;
+                scalar=Active.JobFault=="delta"?float.NaN:.016f;
+                if(Active.JobFault=="time-change" || Active.JobFault=="time-retired")++Active.Version;
+                return (IntPtr)17;
+            }
             if(v==991 && name=="_selectedUnitQueue")return (IntPtr)650;
             if(v==990)
             {
@@ -1127,16 +1152,16 @@ static partial class TestCoopSession
         public bool EnqueueTarget,EnqueueAppend;
         internal string JobFault;
         internal bool JobOpen,BeforeJob,AfterJob;
-        internal int QueueJobs,Contexts;
+        internal int QueueJobs,Contexts,QueueSamples;
         internal unsafe IntPtr QueueJob(IntPtr[] args)
         {
-            if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || Contexts!=QueueJobs+1 || args.Length!=4 ||
+            if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || Contexts!=QueueJobs+1 || QueueSamples!=Contexts || args.Length!=4 ||
                 args[0]!=(IntPtr)992 || args[1]!=(IntPtr)990 || args[2]!=(IntPtr)993 ||
                 *(float*)args[3]!=(Paused?0f:.016f))throw new Exception("wrong native scheduler scope");
             ++QueueJobs;
             return (IntPtr)994;
         }
-        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action<float> schedule)
+        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action schedule)
         {
             if(!Host || JobOpen || InQuery || InArray || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
                 EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
@@ -1149,9 +1174,8 @@ static partial class TestCoopSession
             {
                 if(JobFault=="missing")return new CommandResult{Code=ResultCode.Committed,Applied=1};
                 int before=QueueJobs;
-                float delta=JobFault=="delta"?float.NaN:Paused?0f:.016f;
-                schedule(delta);
-                if(JobFault=="duplicate")schedule(delta);
+                schedule();
+                if(JobFault=="duplicate")schedule();
                 if(QueueJobs!=before+1 || !AfterJob || InArray || InQuery)
                     throw new Exception("native job not completed exactly once");
                 return Commit(command,slot,unitCommand);
@@ -2565,8 +2589,21 @@ static partial class TestCoopSession
                 d.Built==((badCommand || fault=="ok" || fault=="late-fog" || fault=="factory-change" ||
                     fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
         }
+        foreach(bool retired in new[]{false,true})
+        {
+            var d=Native.Active=new Driver(true){Enemy=true,JobFault=retired?"time-retired":null,Selected=new ulong[]{71}};
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            {
+                roster.ApplyTime(LaunchSession.InitialPause);
+                roster.ApplyTime(new SessionTimeState{Version=2,Speed=1,LastSpeed=1});
+                if(retired)DeniedSchedule(()=>roster.Commit(attack,1),"reject a retired host selection");
+                else Check(roster.Commit(attack,1).Code==ResultCode.Committed,"real delta on resumed host");
+            }
+            Check(!d.Paused && d.QueueSamples==1 && d.QueueJobs==(retired?0:1) &&
+                d.ProjectionWrites==(retired?2:4) && Native.Pins==0,"no writes to retired entities "+retired);
+        }
         foreach(string fault in new[]{"tag","partial","ignored","selection","empty","query","busy","foreign","disabled","replaced",
-            "delta","missing","duplicate","unfinished","context","changed-context"})
+            "delta","missing","duplicate","unfinished","context","changed-context","buffer","playback","time-change","time-missing"})
         {
             var d=Native.Active=new Driver(true){Enemy=true,JobFault=fault,Selected=new ulong[]{71}};
             var original=d.Selected;
@@ -2575,7 +2612,8 @@ static partial class TestCoopSession
             Check(Native.Pins==0 && !d.JobOpen && !d.InArray && !d.InQuery && d.Selected==original &&
                 d.SelectedForJob==null && d.RestoredSelections==(fault=="tag"?0:1) &&
                 (fault!="partial" || d.ProjectionWrites==4) &&
-                d.Contexts==(fault=="context" || fault=="changed-context" || fault=="duplicate" || fault=="unfinished"?1:0) &&
+                d.Contexts==(fault=="delta" || fault=="time-change" || fault=="time-missing" ||
+                    fault=="buffer" || fault=="playback" || fault=="context" || fault=="changed-context" || fault=="duplicate" || fault=="unfinished"?1:0) &&
                 !d.Strike && d.Applied==0 && d.QueueJobs==(fault=="duplicate" || fault=="unfinished"?1:0),
                 "host selection restored and no replay "+fault);
         }

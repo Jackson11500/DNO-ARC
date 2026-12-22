@@ -168,6 +168,8 @@ NativeBuild 从大厅已有六项文件摘要派生本机游戏和模组指纹�
 
 普通单选和多选替换移动没有方向拖拽时，单靠 EnqueueCommand 不能传递目标位置。NativeDestination 从房主原版 UnitCommandSystem 取得初始化数据，单独创建 TempJob 阵形并核对目标存储。ResetStates 填入发令人坐标，在本次选中范围内调用 ScheduleParallelPrepareFormationJob 和 ProcessFormations，等各自作业完成，再从 Reader 核对同一本地实体的落点。入队作业借用这个阵形，结束后还原房主预览并释放临时阵形。只比较原版字段标明的存储身份，不访问指针指向的数据。若世界、系统或归属异常，停止执行，不覆盖新对象、不释放归属不明的容器。查 host-unit-queue 的 direct 和 host-queue-failed 的 destination、schedule、complete、restore-destination。真实场景仍要确认初始化数据、原版作业的导航处理和本地预览恢复。多选时设置 maxUnitCount 为本次实际选中数量。在提交前要能读到每个人的落点，每名士兵可以有不同的实际落点。缺少任何落点都不下发。记录 host-move-point-failed 的 id、index 和 count。原版阵形宽度、密度等参数实际应用、追加及方向拖拽仍需另外接入核实。
 
+普通点地替换移动（单选或整队，无拖拽朝向）通过 PrepareMovement 的队列、导航和模式检查后，由 NativeBattle 直接调度一次。核对所有落点后再次检查选区、世界版本和组号。恢复阵形、鼠标悬停与选区后才记录 host-unit-queue 成功，adapter=false 表示没有再交给 CommitQueued 执行。双进程中房主先点 13，客机改成 83。测试仅由模拟的原版作业设定移动终点，适配器收到这类提交会报错。暂停时位置保持 3，恢复后房主分五步到 83，客机仅接收位置。回读失败不重试，已发生的写入不可撤回。原版导航检查、原生作业实际写入时机与真实寻路仍待接入验证。
+
 双方点地替换移动时，房主在一次整队作业前后对每个本地实体分别读取 UnitQueueCommand 动态缓冲。原队列不得已有本次组号。完成后必须只剩本组 ForceMove，目标实体为空且无技能，坐标与原版阵形计算给该单位的落点相同。原版可调整点击位置。读取期间核对世界、实体管理器结构版本和单位代次。只缓存只读方法，不保留动态缓冲或元素地址。异常不会重发指令或伪造成功，原版作业已产生的写入无法回退。对照 host-unit-queue 的 slot、Sequence、group、destinationVerified、ms 以及 host-move-readback-failed 的 phase、submitted、count。双进程在暂停中连续替换同一单位的目的地。input 回归覆盖调整落点、缺缓冲、组号冲突、空队列、重复行、动作或坐标错误。仍须确认实机在作业完成时已写入这一行。若原版延迟至命令缓冲回放才写入，应移到可证实的回放后边界确认，不能额外回放。selection 场景让双方先后对同一对友军点地，发出后立即换选，核对两人的独立终点和四次队列读取。input 注入最后一人无落点和队列坐标错配，通过检查后才回执。此处不推断追加攻击的队列格式。
 
 在创建上下文后核对原版 ChangeEcb、DestroyEcb 已创建且允许回放。只借用两者，不调用 Playback 或 Dispose。房主用本局 World.TimeSingleton 读取 WorldTime.Time.DeltaTime，已回读暂停时传零。异常阶段为 change-buffer、destroy-buffer 或 world-time。结构版本发生变化必须停止本条命令。若仍是原世界、完整代次未丢失且选择未被其他操作替换，允许在清理阶段恢复原选择，禁止向已退役的实体写标志。
@@ -176,7 +178,7 @@ NativeBattle 在房主收到移动、攻击移动、巡逻或指定敌人攻击�
 
 双进程和多人测试用替身实现原版上下文工厂与调度器，检查房主替换两次、追加一次，客机不提交原版作业。目前原版的每条指令对应的导航、落点、编队组号和结果读取还需适配。原版 CreateContext 在暂停和帧间是否能取得有效命令缓冲仍待实测，不能把房主正在操作的选择和鼠标位置直接用在队友的请求上。
 
-NativeBattle 同时构造原版 UnitQueueCommand 和 UnitCommandSystem.EnqueueCommand。移动、攻击移动与巡逻使用无目标构造，攻击用房主本地的实际目标。以原版操作携带的队列模式决定是否追加，限速仍按编队参数处理。提交前回读 HasCommand、IsEnqueue、目标完整代次、技能和操作类型，并再次检查单位、目标可见性和世界。CommitQueued 的两个原版值只在回调内借用。房主按序号记录 host-unit-queue，异常区分 order-mode-create 和 order-mode-readback。
+NativeBattle 同时构造原版 UnitQueueCommand 和 UnitCommandSystem.EnqueueCommand。移动、攻击移动与巡逻使用无目标构造，攻击用房主本地的实际目标。以原版操作携带的队列模式决定是否追加，限速仍按编队参数处理。提交前回读 HasCommand、IsEnqueue、目标完整代次、技能和操作类型，并再次检查单位、目标可见性和世界。仍经 CommitQueued 的指令仅在回调内借用原版值。房主按序号记录 host-unit-queue，异常区分 order-mode-create 和 order-mode-readback。
 
 双进程用例核对两次替换移动后追加攻击，客机不运行队列。真实 QueueCommandJob 依赖原版选中集合、寻路、阵形和时间上下文，仍需接入原生作业。直接追加缓冲不能代替原版执行或证明单位已移动。
 
@@ -298,7 +300,7 @@ Unity 的默认世界可能跨地图复用。客机通知启动完成前、双�
 
 单兵直接点地时若原版未给出编队预览，双方从本机已绑定的存活友军读取当前分组，并再次核对实体代次。单人宽度和人数均为 1，密度暂用 0.5，待实机核对。拖拽朝向、多选和未解析的分组不做推断。双进程回归在冻结时依次从双方原版命令替身点地，恢复后房主按最后接受的目标推进替身坐标，客机仅接收。该检查未覆盖原生寻路、入队作业或游戏界面的实际输入拦截。
 
-三种原版指令分别使用 ForceMove、AttackInMove、Patrol 枚举，沿用 Replace、Append 和 Limited 模式。双方可以交叉指挥同一编队。房主在 PrepareMovement 中检查队列容量和可达性并取得原版组号，再用 UnitQueueCommand.Create 末尾两个参数都为 float2 的重载生成命令值。回读组号、类型、None 技能、空实体、目的地和拖拽朝向。准备与构造后都复核队伍成员和编队分组，再交 Commit。仍需游戏适配器提供真实队列、导航与执行，枚举含义、原版寻路和编队效果待实测。
+三种原版指令分别使用 ForceMove、AttackInMove、Patrol 枚举，沿用 Replace、Append 和 Limited 模式。双方可以交叉指挥同一编队。房主在 PrepareMovement 中检查队列容量和可达性并取得原版组号，再用 UnitQueueCommand.Create 末尾两个参数都为 float2 的重载生成命令值。回读组号、类型、None 技能、空实体、目的地和拖拽朝向。准备与构造后都复核队伍成员和编队分组，普通点地替换移动由房主直接调度，其他编队操作还需 CommitQueued。仍需游戏端提供导航和容量检查，枚举含义、原版寻路和编队效果待实测。
 
 按玩家和序号对照 movement-submit 与 movement-commit，另有 tick、模式、位置、方向、分组数和结果。日志独立限频。异常查 movement-create 和 movement-readback。-Scenario input 模拟原版工厂返回错误和中途换组。-Scenario production 在三端逐项比对 12 次指令的来源和参数，包含房主拒绝的编队不匹配请求。
 

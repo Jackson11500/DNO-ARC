@@ -163,6 +163,43 @@ static partial class TestCoopSession
 {
     internal sealed partial class Driver
     {
+        internal bool DirectJob;
+        CommandEnvelope PreparedMove;
+        byte PreparedSlot;
+        static bool PlainMove(CommandEnvelope cmd)
+        {
+            return cmd!=null && cmd.Operation==Operation.Move && !cmd.Append &&
+                cmd.Mode==CommandMode.Replace && cmd.DirectionX==0 && cmd.DirectionZ==0;
+        }
+        internal void BeginDirectJob()
+        {
+            if(!Host || !PlainMove(PreparedMove) || InQuery || InArray || EnqueueTarget || EnqueueAppend ||
+                SelectedForJob==null || !SelectedForJob.SetEquals(System.Linq.Enumerable.Select(PreparedMove.Targets,LocalToken)) ||
+                ProjectionDrains!=1)throw new Exception("wrong selection for direct queue");
+            JobOpen=DirectJob=true;
+            BeforeJob=AfterJob=false;
+        }
+        // Model the original job's side effect. A later readback failure
+        // cannot undo this write, and must never trigger another submission.
+        void RunDirectJob()
+        {
+            var command=PreparedMove;
+            float offset=JobFault=="adjusted"?.25f:0;
+            if(!Allocated || !CheckedPoint || JobX!=command.X+offset || JobZ!=command.Z+offset)
+                throw new Exception("job destination mismatch");
+            if(Match!=null)
+            {
+                var plan=command.Formation;
+                if(!Paused || command.Targets.Length!=1 || command.Targets[0]!=42 ||
+                    plan.ReferenceCount!=1 || plan.Width!=1 || plan.Groups.Length!=1 || plan.Groups[0].ObjectId!=17 ||
+                    PreparedSlot!=FormationOrders || JobX!=(PreparedSlot==0?13:83) || JobZ!=4)
+                    throw new Exception("unexpected single-unit order");
+                MarchDestination=JobX;
+            }
+            ++FormationOrders;
+            LastUnit=command;
+            if(JobFault=="move-group-drift")++OrderGroup;
+        }
         internal bool IsMoveActor(P box)
         {
             int offset=(int)box-2100;
@@ -210,7 +247,7 @@ static partial class TestCoopSession
             }
             Check(Native.Pins==0 && !d.OrderAccess && !d.Allocated && d.Freed==1 && d.Preview==2800 &&
                 d.SelectedForJob==null && d.CursorRay==192 && d.QueueJobs==(issue=="squad-missing"?0:1) &&
-                d.FormationOrders==(ok?1:0),"no split job, replay or leaked preview "+issue);
+                d.FormationOrders==d.QueueJobs && !d.JobOpen,"no split job, replay or leaked preview "+issue);
         }
     }
 
@@ -219,7 +256,7 @@ static partial class TestCoopSession
         SquadMoves();
         foreach(string issue in new[]{"ok","other-player","adjusted","no-preview","wrong-point","ignored-swap",
             "unfinished-prep","process-throw","no-result","off-map","ray-throw","move-no-buffer","move-duplicate",
-            "move-empty","move-stale","move-kind","move-target","move-skill","move-coordinate","move-extra"})
+            "move-empty","move-stale","move-group-drift","move-kind","move-target","move-skill","move-coordinate","move-extra"})
         {
             var d=Native.Active=new Driver(true){TownTest=true,Enemy=true,JobFault=issue,Selected=new ulong[]{71}};
             var order=new CommandEnvelope{Operation=Operation.Move,Mode=CommandMode.Replace,Targets=new ulong[]{42},
@@ -236,7 +273,8 @@ static partial class TestCoopSession
             Check(Native.Pins==0 && d.Preview==2800 && !d.Allocated && !d.PendingDestination &&
                 d.Freed==(issue=="no-preview"?0:1) && d.QueueJobs==(ok || issue=="ray-throw" ||
                     issue.StartsWith("move-") && issue!="move-no-buffer" && issue!="move-duplicate"?1:0) &&
-                d.FormationOrders==(ok?1:0) && d.SelectedForJob==null && d.CursorRay==192,
+                d.FormationOrders==(issue=="ray-throw"?0:d.QueueJobs) && !d.JobOpen &&
+                d.SelectedForJob==null && d.CursorRay==192,
                 "release only the private move and restore host selection "+issue);
         }
     }

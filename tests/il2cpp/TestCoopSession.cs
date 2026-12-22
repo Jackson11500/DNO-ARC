@@ -44,6 +44,8 @@ namespace DnoCoop.Il2Cpp
                 if(indexOwner!=null)indexOwner.IndexItems=null;
                 // A rejected queue item exits before the second length
                 // check. The borrowed buffer still closes with its box.
+                if(Value==(IntPtr)993 && Active.DirectJob)
+                    Active.JobOpen=Active.DirectJob=false;
                 if(Value==(IntPtr)740 && Active.JobOpen)Active.OrderAccess=false;
                 if(Value==(IntPtr)11)Active.DetachedToken=0;
                 if(Value==(IntPtr)3200)Active.RemovingSite=0;
@@ -326,7 +328,11 @@ namespace DnoCoop.Il2Cpp
             {
                 if(name=="get_World")return Active.JobFault=="foreign"?(IntPtr)99:Active.Pointer;
                 if(name=="get_Enabled")return (IntPtr)(Active.JobFault=="disabled"?0:1);
-                if(name=="get_Dependency")return (IntPtr)993;
+                if(name=="get_Dependency")
+                {
+                    if(!Active.JobOpen)Active.BeginDirectJob();
+                    return (IntPtr)993;
+                }
                 if(name=="CreateContext")
                 {
                     if(!Active.JobOpen || !Active.BeforeJob || Active.AfterJob || args.Length!=1 || args[0]!=value ||
@@ -1640,6 +1646,8 @@ static partial class TestCoopSession
             MoveAction=command.Operation==Operation.Move?"ForceMove":
                 command.Operation==Operation.AttackMove?"AttackInMove":command.Operation==Operation.Patrol?"Patrol":null;
             if(MoveAction==null)throw new Exception("wrong movement");
+            PreparedMove=command;
+            PreparedSlot=slot;
             if(MoveFault=="prepare")MovedGroup=true;
             return MoveFault=="full"?ResultCode.QueueFull:MoveFault=="blocked"?ResultCode.InvalidPosition:ResultCode.Committed;
         }
@@ -1663,10 +1671,12 @@ static partial class TestCoopSession
             if(CursorRay!=193)throw new Exception("host hover reached a cooperative order");
             ++QueueJobs;
             if(JobFault=="ray-throw")throw new InvalidOperationException("scheduler threw");
+            if(DirectJob)RunDirectJob();
             return (IntPtr)994;
         }
         public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action schedule)
         {
+            if(PlainMove(command))throw new Exception("ground move reached gameplay adapter");
             if(!Host || JobOpen || InQuery || InArray || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
                 EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
                 throw new Exception("mismatched unit order and enqueue metadata");
@@ -1707,28 +1717,8 @@ static partial class TestCoopSession
             }
             if(Host && TownTest && attack==(IntPtr)810 && Protocol.RequiresFormation(command.Operation))
             {
-                if(command.Targets.Length==1 && command.Operation==Operation.Move && !command.Append &&
-                    command.Mode==CommandMode.Replace && command.DirectionX==0 && command.DirectionZ==0)
-                {
-                    float offset=JobFault=="adjusted"?.25f:0;
-                    if(Preview!=2800 || Allocated || !CheckedPoint || JobX!=command.X+offset || JobZ!=command.Z+offset)
-                        throw new Exception("job destination mismatch");
-                    if(Match==null)
-                    {
-                        ++FormationOrders;
-                        return new CommandResult{Code=ResultCode.Committed,Applied=1};
-                    }
-                }
-                if(Match==null)return UnitOrder(command);
-                var plan=command.Formation;
-                if(!Paused || !command.Targets.SequenceEqual(new ulong[]{42}) || command.Operation!=Operation.Move ||
-                    command.Mode!=CommandMode.Replace || plan.ReferenceCount!=1 || plan.Width!=1 ||
-                    plan.Groups.Length!=1 || plan.Groups[0].ObjectId!=17 || slot!=FormationOrders ||
-                    MovePoint[0]!=(slot==0?13:83) || MovePoint[1]!=4 || MovePoint[2]!=0 || MovePoint[3]!=0)
-                    throw new Exception("unexpected single-unit order");
-                ++FormationOrders;
-                MarchDestination=JobX;
-                return new CommandResult{Code=ResultCode.Committed,Applied=1};
+                if(PlainMove(command) || Match!=null)throw new Exception("unexpected movement commit");
+                return UnitOrder(command);
             }
             if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||
                 command.Operation==Operation.QueueHold || command.Operation==Operation.Stop))return UnitOrder(command);

@@ -848,13 +848,29 @@ namespace DnoCoop.Il2Cpp
             var owner=currentWorld();
             QueueGuard(host && !disposed && !insideQueue);
             if(jobSelection==null)jobSelection=new NativeSelection();
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            bool direct=DirectMove(order);
             insideQueue=true;
             try
             {
-                return jobSelection.WithUnits(owner,order.Targets,roster.UnitGeneration,UnitBox,()=>{
+                var result=jobSelection.WithUnits(owner,order.Targets,roster.UnitGeneration,UnitBox,()=>{
                     check();
                     QueueGuard(currentWorld()==owner && roster.ValidTargets(order));
-                },()=>RunQueue(order,slot,roster,unit,enqueue,owner,group));
+                },()=>{
+                    if(!direct)return RunQueue(order,slot,roster,unit,enqueue,owner,group);
+                    // WithDestination fences the original job and proves every
+                    // replacement from its local buffer. Never submit it again
+                    // via the gameplay adapter, even on a partial write.
+                    ScheduleQueue(order,roster,owner,enqueue,group);
+                    return new CommandResult{Code=ResultCode.Committed,Applied=order.Targets.Length};
+                });
+                // A failed selection restore invalidates the transaction too.
+                if(roster.Trace!=null && roster.Trace.Sample(31))
+                    roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
+                        group,direct,destinationVerified=direct,adapter=!direct,
+                        mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied,
+                        ms=elapsed.ElapsedMilliseconds});
+                return result;
             }
             catch(Exception ex)
             {
@@ -867,7 +883,6 @@ namespace DnoCoop.Il2Cpp
 
         CommandResult RunQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,P owner,int group)
         {
-            var elapsed=System.Diagnostics.Stopwatch.StartNew();
             bool open=true,invoked=false,completed=false,duplicate=false;
             int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
             CommandResult result;
@@ -886,11 +901,6 @@ namespace DnoCoop.Il2Cpp
             if(duplicate || invoked!=completed || completed!=(result.Code==ResultCode.Committed) ||
                 completed && result.Applied!=order.Targets.Length || !completed && result.Applied!=0)
                 throw new InvalidOperationException("Native queue result mismatch");
-            if(roster.Trace!=null && roster.Trace.Sample(31))
-                roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
-                    group,direct=DirectMove(order),destinationVerified=completed && DirectMove(order),
-                    mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied,
-                    ms=elapsed.ElapsedMilliseconds});
             return result;
         }
 

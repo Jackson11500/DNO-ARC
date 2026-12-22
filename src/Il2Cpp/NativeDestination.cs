@@ -242,6 +242,9 @@ namespace DnoCoop.Il2Cpp
                         using(var actor=UnitBox(id,point.Token))
                             ReadMoveQueue(order,roster,id,manager,actor.Value,point.Token,group,point.X,point.Z,current,true);
                     }
+                    QueueGuard(VerifyQueueSelection(system,owner,order,roster)==revision);
+                    NativeFormation.Confirm(currentWorld,group);
+                    verify();
                 }
                 finally
                 {

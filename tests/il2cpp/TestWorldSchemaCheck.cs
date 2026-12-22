@@ -559,11 +559,16 @@ static class TestWorldSchemaCheck
         byte[] plain;
         WorldTransfer.Order[] orders=null;
         float clock=0;
+        int members=0;
         var walls=new List<WorldTransfer.Wall>();
         var facts=WorldTransfer.Read(new Chunked(frame,false),out plain,orders:(id,values)=>{
             Assert(id==42 && orders==null,"one queue in map order");
             orders=values;
-        },wall:walls.Add,elapsed:v=>clock=v);
+        },wall:walls.Add,elapsed:v=>clock=v,crewOwner:(holder,citizen)=>{
+            Assert(holder==42 && citizen==5,"unit crew maps to its original citizen reference");
+            ++members;
+        });
+        Assert(members==1,"one crew member in the verified map");
         Assert(clock==42.75f,"scaled game seconds independent of unscaled clock");
         Assert(walls.Count==1 && walls[0].A==110 && walls[0].B==111 && walls[0].X==4 && walls[0].Z==-3 &&
             walls[0].Orientation==1 && walls[0].Extra && walls[0].ExtraX==0 && walls[0].ExtraZ==7 &&

@@ -323,11 +323,31 @@ namespace DnoCoop.Il2Cpp
 
         internal bool CanRetire(int count) { return count>0 && count<=Backlog-outbound.Count; }
 
+        Dictionary<ulong,int> crewOwners=new Dictionary<ulong,int>();
+
+        internal bool CrewHolder(ulong id)
+        {
+            return Live(id,false) && !units[id].Summoned;
+        }
+
+        internal void SetCrew(Dictionary<ulong,int> owners)
+        {
+            crewOwners=owners;
+        }
+
+        void CheckRetirement(ulong id)
+        {
+            int count;
+            if(!crewOwners.TryGetValue(id,out count))return;
+            if(Trace!=null)Trace.Event("crew-retirement-blocked",new {id,count});
+            throw new InvalidDataException("Unreleased unit crew");
+        }
+
         internal bool CanDisband(ulong id)
         {
             // Temporary infantry must never be converted to a paid resident,
             // even during native teardown after its Summoned tag is removed.
-            return host && Live(id,false) && !units[id].Summoned && battle.CanDisband(id,units[id].Token);
+            return host && !crewOwners.ContainsKey(id) && CrewHolder(id) && battle.CanDisband(id,units[id].Token);
         }
 
         internal void ConfirmDisband(ulong id)
@@ -360,6 +380,7 @@ namespace DnoCoop.Il2Cpp
 
         void Retire(Binding item)
         {
+            CheckRetirement(item.Id);
             item.Retired=true;
             ++Retirements;
             Changed("retire",item);
@@ -408,6 +429,7 @@ namespace DnoCoop.Il2Cpp
             if (packet.Version!=ulong.MaxValue || !units.TryGetValue(packet.Id,out item) ||
                 item.Retired || UnitGeneration(item.Id)!=item.Token)
                 throw new InvalidDataException("Invalid replica retirement");
+            CheckRetirement(item.Id);
             item.Retired=true;
             check();
             world.RemoveVisual(item.Id,item.Token);

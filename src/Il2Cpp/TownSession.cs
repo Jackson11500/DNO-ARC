@@ -50,7 +50,7 @@ namespace DnoCoop.Il2Cpp
 
         internal TownSession(bool host,uint epoch,NativeSaveFacts facts,ITownWorld world,Action check,
             SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial,NativeOpening opening,
-            List<WorldTransfer.Wall> initialWalls)
+            List<WorldTransfer.Wall> initialWalls,Dictionary<ulong,ulong> initialCrew)
         {
             this.host=host;
             this.epoch=epoch;
@@ -63,11 +63,18 @@ namespace DnoCoop.Il2Cpp
             this.opening=opening;
             Require(initialWalls!=null && initialWalls.Count<=WallLinkRecord.MaxLinks);
             this.initialWalls=initialWalls;
+            Require(initialCrew!=null);
+            frozenCrew=initialCrew;
             Require(initial.Count==0 || opening!=null);
             int count=0;
             native=new NativeTown(world,check,host,trace);
             foreach(var item in facts.References.Values)
             {
+                if(item.Kind=="citizens" && frozenCrew.ContainsKey((ulong)item.ReferenceId))
+                {
+                    Require(item.IsGhostCitizen==true && item.ObjectId.HasValue);
+                    crewPrefabs.Add((ulong)item.ReferenceId,item.ObjectId.Value);
+                }
                 if(item.Kind=="farms")
                 {
                     Require(item.ObjectId.HasValue && initialFields.Count<FarmFieldRecord.MaxFields);
@@ -83,7 +90,7 @@ namespace DnoCoop.Il2Cpp
                     ++count;
                 }
             }
-            Require(count==initial.Count && count<=BuildingRecord.MaxBuildings);
+            Require(crewPrefabs.Count==frozenCrew.Count && count==initial.Count && count<=BuildingRecord.MaxBuildings);
         }
 
         void Drift(string phase,ulong id,string field)
@@ -542,12 +549,12 @@ namespace DnoCoop.Il2Cpp
             ControlTrace(changes);
             TraceUpgrades();
             TraceFields(changes);
-            if(revision==1){initial=null;opening=null;}
+            if(revision==1){initial=null;opening=null;frozenCrew=null;crewPrefabs=null;}
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
             if(revision==1 || trace.Sample(3))
                 trace.Event(host?"town-publish":"town-apply",new { revision, count=changes.Length,
-                    buildings=buildings.Count, residents=residents.Count, sources=sources.Count, research=research.Current,
+                    buildings=buildings.Count, residents=residents.Count,crew=crewSize,sources=sources.Count, research=research.Current,
                     trainers=trainers.Count,population.Total,population.Capacity,population.Free,food=stock.Values[1], wood=stock.Values[5], stone=stock.Values[9],
                     iron=stock.Values[13], money=stock.Values[17], souls=stock.Values[21] });
         }

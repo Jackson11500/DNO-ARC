@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -91,6 +91,8 @@ if($Members){
         'Unity.Entities|Unity.Entities.Entity|field|m_RawData||System.UInt64',
         'Unity.Entities|Unity.Entities.EntityManager|method|Exists|1|System.Boolean|Unity.Entities.Entity entity',
         'DNO.Main|Components.Health|field|currentHealth||System.Single',
+        'DNO.Main|Components.RawComponents.GhostCitizenReference|field|ghost||Unity.Entities.Entity',
+        'DNO.Main|Components.RawComponents.GhostCitizen|field|rootUnit||Unity.Entities.Entity',
         'DNO.Main|Components.RawComponents.InAttackPoint|field|targetPoint||Unity.Mathematics.float2',
         'DNO.Main|Components.RawComponents.InAttackPoint|method|.ctor|1|System.Void|Unity.Mathematics.float2 targetPoint',
         "$math|Unity.Mathematics.float2|method|.ctor|2|System.Void|System.Single x, System.Single y"
@@ -339,7 +341,7 @@ if($Members){
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
         'DNO.Main:Components.RawComponents.Selected','DNO.Main:Components.PickableResource','DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
         'DNO.Main:Components.RawComponents.Summoned','DNO.Main:Components.RawComponents.Exploded',
-        'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
+        'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference','DNO.Main:Components.RawComponents.GhostCitizen',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
         'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
         'DNO.Main:Components.RawComponents.InUpgrade','DNO.Main:Components.RawComponents.OverrideNextLevel',

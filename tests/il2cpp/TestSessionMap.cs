@@ -12,10 +12,11 @@ using Node=DnoCoop.Il2Cpp.WorldContract.Node;
 static class TestSessionMap
 {
     internal static readonly int[] Explored={1,0,1,0};
-    internal static NativeSaveFacts Facts(bool building=false,bool farm=false,bool walls=false)
+    internal static NativeSaveFacts Facts(bool building=false,bool farm=false,bool walls=false,bool crew=false)
     {
         var list=new List<NativeSaveFacts.Entity>{new NativeSaveFacts.Entity(42,"units",17,false,1)};
         if(building)list.Add(new NativeSaveFacts.Entity(57,"buildings",walls?332:330,null,0));
+        if(crew)list.Add(new NativeSaveFacts.Entity(31,"citizens",21,isGhostCitizen:true,rootUnitId:42));
         if(walls)list.Add(new NativeSaveFacts.Entity(58,"buildings",332,null,0));
         if(farm)for(int i=0;i<5;i++)list.Add(new NativeSaveFacts.Entity(801+i,"farms",335,
             field:new NativeSaveFacts.FarmPose(57,17+i,25)));
@@ -94,6 +95,15 @@ static class TestSessionMap
         root[59]=new object[]{false};
         return root;
     }
+    internal static void AddCrew(object[] root,bool missing)
+    {
+        var passenger=Entity(16);
+        passenger[0]=21;passenger[1]=31;passenger[29]=true;passenger[30]=42;
+        root[16]=new object[]{passenger};
+        var link=Entity(52);link[1]=42;link[2]=31;
+        if(!missing)root[52]=new object[]{link};
+    }
+
     internal static void AddWall(object[] root,bool extra)
     {
         var a=(object[])((object[])root[13])[0];a[0]=332;

@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ObjectClass(P marker)
         {
             int v=(int)marker;
-            return v==701 || v==702 || v==893 || v==708 || v>=710 && v<=714?(P)11:marker;
+            return v==940 || v==701 || v==702 || v==893 || v==708 || v>=710 && v<=714?(P)11:marker;
         }
         internal static int EnumInt(string type,string name)
         {
@@ -739,6 +739,17 @@ static partial class TestCoopSession
             Buildings[id].Flags=0;
             changes.Add(new Packet{Kind=MessageKind.Building,Building=Buildings[id]});
         }
+        internal ulong CrewShown;
+        internal void Passenger(ulong owner)
+        {
+            changes.Add(new Packet{Kind=MessageKind.Resident,Spawn=new SpawnRecord{
+                Kind=ReplicaEntityKind.Resident,Citizen=true,ViewId=11,ObjectId=CrewFault=="wire-kind"?22:21,
+                CrewOwner=owner,State=new StateRecord{Id=31,RotationW=1,Health=5}}});
+            if(CrewFault=="wire-worker")changes.Add(new Packet{Kind=MessageKind.BuildingManagement,
+                Management=new BuildingManagementRecord{Building=57,Flags=1,WorkerCapacity=3,
+                    WorkerLimit=1,Workers=new ulong[]{31},WorkTarget=new WorkTargetState{}}});
+        }
+
         public IEnumerable<Packet> CaptureTown(bool initial,ulong version)
         {
             if(!Host)throw new Exception("guest town capture");
@@ -820,6 +831,7 @@ static partial class TestCoopSession
                 else if(p.Spawn!=null)
                 {
                     ++Residents;
+                    if(p.Spawn.State.Id==31)CrewShown=p.Spawn.CrewOwner;
                     if(p.Spawn.State.Id==525){++People;++Dismissals;}
                 }
                 else if(p.Management!=null)
@@ -855,7 +867,7 @@ static partial class TestCoopSession
         {
             Func<bool,TownSession> create=host=>{
                 var units=new BattleUnits(host,31,facts,driver,()=>{},()=>driver.Pointer);
-                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>(),null,new List<WorldTransfer.Wall>());
+                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>(),null,new List<WorldTransfer.Wall>(),new Dictionary<ulong,ulong>());
                 town.Begin(host?6:1,0);
                 return town;
             };

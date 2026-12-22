@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=140) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -57,6 +57,7 @@ namespace DnoCoop.Il2Cpp
             if(type==FogType)return (IntPtr)690;
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
+            if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
             if(type==ClockType)return (IntPtr)140;
             if(type=="System.Object")return (IntPtr)897;
             if(type=="Unity.Entities.World")return (IntPtr)1;
@@ -124,6 +125,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
+            if(type==(IntPtr)11 && (int)value>=940 && (int)value<=942)return value;
             if(type==(IntPtr)11 && value==(IntPtr)932)return value;
             if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
@@ -193,6 +195,7 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.PopulationFault=="negative"?-1:Active.People);
             }
             if(value==(IntPtr)931)return ClockQuery(name);
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)940)return Active.CrewFault=="gone"?IntPtr.Zero:(IntPtr)1;
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && args[0]==(IntPtr)932)
                 return (IntPtr)(Active.ClockFault=="gone"?0:1);
             if(value==(IntPtr)868)return StockQuery(name);
@@ -252,6 +255,13 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==940 && name=="m_RawData")return (IntPtr)(Active.Host?1031:2031);
+            if(v==941 && name=="m_RawData")return (IntPtr)(Active.CrewFault=="foreign"?1031:Active.Host?1031:2031);
+            if(v==942 && name=="m_RawData")return (IntPtr)(long)(Active.CrewFault=="reverse" ||
+                Active.CrewFault=="late" && Active.CrewReads==2?1UL:Active.Friendly);
+            if(v==108 && name=="ghost")return (IntPtr)941;
+            if(v==141 && name=="rootUnit")return (IntPtr)942;
+            if(v==87 && name=="value" && Active.CrewAccess)return Number(Active.CrewFault=="kind"?22:21);
             if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
             if(v==140 && name=="elapsedTime")return Elapsed();
             if(v==139 || v>=920 && v<=924)return OrderValue(v,name);
@@ -502,6 +512,7 @@ namespace DnoCoop.Il2Cpp
                 sequence==0 || sequence!=Native.Active.Generation || nativeSequence!=Native.Active.RawSequence ||
                 version!=14 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
             actor(42,(IntPtr)701);
+            if(Native.Active.OpeningCrew)actor(31,(IntPtr)940);
             if(Native.Active.OpeningBuilding)actor(57,(IntPtr)702);
             if(Native.Active.OpeningWalls)actor(58,(IntPtr)893);
             if(Native.Active.OpeningFarm)for(int i=0;i<5;i++)actor(801+i,(IntPtr)(710+i));
@@ -521,10 +532,11 @@ namespace DnoCoop.Il2Cpp
             ((object[])root[19])[1]=Native.Active.ClockFault=="map"?1f:Native.Active.SkillTime;
             ((object[])root[19])[2]=300f;
             if(Native.Active.WrongTerrain)root[6]=new object[]{0};
+            if(Native.Active.OpeningCrew)TestSessionMap.AddCrew(root,Native.Active.CrewFault=="orphan");
             if(Native.Active.OpeningWalls)TestSessionMap.AddWall(root,Native.Active.WallFault!="initial-single");
             if(Native.Active.OpeningOrders)root[50]=new object[]{TestSessionMap.Orders(57)};
             var bytes=TestSessionMap.Frame(root);
-            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm,Native.Active.OpeningWalls);
+            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm,Native.Active.OpeningWalls,Native.Active.OpeningCrew);
             WorldTransfer.Check(bytes,facts,(id,values)=>{
                 if(Native.Active.QueueFault=="capture")values[0].Group=78;
                 orders(id,values);
@@ -665,6 +677,7 @@ static partial class TestCoopSession
                 throw new Exception("mapping lifetime");
             Captures++;
             if(DriftInCapture)Version++;
+            if(OpeningCrew)Passenger(CrewFault=="wire-owner"?43UL:42UL);
             if(OpeningBuilding)
             {
                 AddOpeningBuilding();
@@ -1035,6 +1048,42 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("crew-",StringComparison.Ordinal))
+            {
+                foreach(var p in drivers)p.OpeningCrew=p.Released=true;
+                string issue=fault.Substring(5);
+                int side=issue=="orphan" || issue=="reverse" || issue=="version"?0:1;
+                var peer=drivers[side];
+                peer.CrewFault=issue;
+                if(issue.StartsWith("wire-",StringComparison.Ordinal))
+                {
+                    drivers[0].CrewFault=issue;
+                    foreach(var p in drivers)p.OpeningBuilding=issue=="wire-worker";
+                    Invalid(()=>Wait(()=>sessions.All(s=>s.Running),poll),fault);
+                    var log=File.ReadAllText(sessions[0].TracePath);
+                    Check(log.Contains("crew-rejected") && drivers[1].Displays==0 && drivers[1].LocalSteps==0 &&
+                        drivers[0].Stopped==1,"reject altered first batch "+issue);
+                    return;
+                }
+                if(issue=="ok")
+                {
+                    Wait(()=>sessions.All(s=>s.Running),poll);
+                    bool intact=drivers[1].Residents==1 && drivers[1].CrewShown==42 && drivers.All(p=>p.CrewReads==2 && !p.CrewAccess && p.Applied==0);
+                    foreach(var s in sessions)s.Dispose();
+                    Check(intact && drivers[1].LocalSteps==0 && sessions.All(s=>File.ReadAllText(s.TracePath).Contains("crew-buffers-verified")),
+                        "both peers confirm local crew links twice without native simulation");
+                }
+                else
+                {
+                    if(issue=="orphan")Invalid(()=>Wait(()=>sessions.All(s=>s.Running),poll),fault);
+                    else Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
+                    var log=File.ReadAllText(sessions[side].TracePath);
+                    Check(log.Contains(issue=="map"?"opening-missing":issue=="orphan"?"map-crew":"crew-buffer-failed") &&
+                        (issue!="late" || peer.CrewReads==2) && drivers.All(p=>p.Applied==0 && p.TownWrites==0) &&
+                        drivers[1].LocalSteps==0,"crew conflict blocks launch "+issue);
+                }
+                return;
+            }
             if(fault!=null && fault.StartsWith("orders-",StringComparison.Ordinal))
             {
                 string issue=fault.Substring(7);
@@ -2152,6 +2201,9 @@ static partial class TestCoopSession
         {Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");}
         if(focus==null || focus=="market")
         {Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");}
+        if(focus==null || focus=="crew")
+            foreach(string issue in new[]{"orphan","map","missing","reverse","foreign","double","overflow","citizen",
+                "ghost","prefab","kind","gone","version","late","ok","wire-owner","wire-kind","wire-worker"})Run(2,"crew-"+issue);
         if(focus==null || focus=="timer")
             foreach(string issue in new[]{"clear","shape","map","guest","late","prefab","missing","duplicate",
                 "gone","version","paused","replaced","rollback","nan"})Run(2,"timer-"+issue);

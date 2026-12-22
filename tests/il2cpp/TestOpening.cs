@@ -173,7 +173,7 @@ namespace DnoCoop.Il2Cpp
                 case "Place":return "Unity.Mathematics.float3";
                 case "PositionIndex":case "UnitOnTowerCount":return "System.Int32";
                 case "TargetEntity":case "MergeEntity":case "AdditionalMergeEntity":
-                case "farm":return "Unity.Entities.Entity";
+                case "ghost":case "rootUnit":case "farm":return "Unity.Entities.Entity";
                 case "opened":case "toOpen":return "System.Boolean";
                 case "time":case "timeToEnd":return "System.Single";
                 case "isFixed":return "System.Boolean";
@@ -231,9 +231,16 @@ namespace DnoCoop.Il2Cpp
         {
             BoxShape(value);
             if(name=="get_IsCreated")return (P)1;
-            if(name=="Count")return (P)(Active.OpeningFault=="map-count" && Active.MapReads!=0?0:Active.OpeningFarm?7:Active.OpeningWalls?3:2);
+            if(name=="Count")return (P)(Active.OpeningFault=="map-count" && Active.MapReads!=0?0:Active.OpeningFarm?7:Active.OpeningWalls || Active.OpeningCrew && Active.OpeningBuilding?3:2);
             if(args.Length!=1)throw new Exception("key");
             int id=*(int*)args[0];
+            if(Active.OpeningCrew && id==31)
+            {
+                if(name=="ContainsKey")return Active.CrewFault=="map"?P.Zero:(P)1;
+                if(name!="get_Item")throw new Exception("illegal passenger mapping");
+                ++Active.MapReads;
+                return (P)940;
+            }
             if(Active.OpeningFarm && id>=801 && id<=805)
             {
                 if(name=="ContainsKey")return (P)(Active.FarmFault=="field-missing" && id==803?0:1);
@@ -250,6 +257,15 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)940 && method==receiver && Active.CrewAccess)
+            {
+                int key=(int)component-1000;
+                bool exists=key==104 && Active.CrewFault!="citizen" || key==141 && Active.CrewFault!="ghost" ||
+                    key==87 || key==91 && Active.CrewFault=="prefab";
+                if(receiver==(P)2)return (P)(exists?6401:6400);
+                if(receiver==(P)81 && exists)return (P)key;
+                throw new Exception("wrong crew component");
+            }
             if(entity==(P)932 && method==receiver)
             {
                 if(receiver==(P)2)return (P)(component==(P)1140 && Active.ClockFault!="missing" ||
@@ -339,6 +355,14 @@ namespace DnoCoop.Il2Cpp
             if(receiver==(P)2)
             {
                 bool unit=entity==(P)701;
+                if(k==108)
+                {
+                    if(!unit || !Active.Paused || Active.CrewAccess)throw new Exception("invalid crew access");
+                    if(!Active.OpeningCrew || Active.CrewFault=="missing")return (P)6400;
+                    Active.CrewAccess=true;
+                    Active.CrewStarted=false;
+                    return (P)6401;
+                }
                 if(k==139)
                 {
                     if(!unit || !Active.Paused || !Active.Frozen || Active.OrderAccess)
@@ -362,6 +386,22 @@ namespace DnoCoop.Il2Cpp
             if(k==12 && fault=="version")Active.Version++;
             if(k==12 && fault=="wrong-box")return (P)13;
             return (P)k;
+        }
+
+        static P CrewBuffer(string name)
+        {
+            var d=Active;
+            if(!d.Paused || !d.Frozen || d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unguarded crew");
+            if(name=="get_IsCreated")return (P)1;
+            if(name=="get_Length")
+            {
+                if(d.CrewStarted)d.CrewAccess=false;else d.CrewStarted=true;
+                return (P)(d.CrewFault=="double"?2:d.CrewFault=="overflow"?8:1);
+            }
+            if(name!="get_Item")throw new Exception("mutable crew");
+            if(d.CrewFault=="version")++d.Version;
+            return (P)108;
         }
 
         static unsafe P OrderBuffer(string name,P[] args)
@@ -496,6 +536,9 @@ static partial class TestCoopSession
         internal string OpeningFault,IndexFault,VisualFault;
         internal int BarReads;
         internal P[] IndexItems;
+        internal bool OpeningCrew,CrewAccess,CrewStarted;
+        internal int CrewReads;
+        internal string CrewFault;
         internal bool OrderAccess,OrderStarted;
         internal int OrderReads,OrderIndex;
         internal string OrderFault;

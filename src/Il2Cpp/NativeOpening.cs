@@ -67,7 +67,8 @@ namespace DnoCoop.Il2Cpp
             ObjectId="Door407.DOTS.Core.Runtime.Components.ObjectId",
             Health="Components.Health", Transform="Unity.Transforms.LocalTransform",
             Parent="Unity.Transforms.Parent", Enemy="Components.Enemy",
-            QueueItem="Components.RawComponents.FightComponents.UnitQueueCommand",
+            CrewItem="Components.RawComponents.GhostCitizenReference", Ghost="Components.RawComponents.GhostCitizen",
+            Citizen="Components.Citizen", QueueItem="Components.RawComponents.FightComponents.UnitQueueCommand",
             HealthBar=NativeHealthBar.Reference, Fill=NativeHealthBar.Fill, Disabled="Unity.Entities.Disabled",
             Unit="Components.Unit", Building="Components.BuildingBase", Prefab="Unity.Entities.Prefab",
             Orientation="Components.RawComponents.Orientation", Facing="Utility.EnumsStorage.OrientationType";
@@ -78,6 +79,7 @@ namespace DnoCoop.Il2Cpp
         {
             internal N.Ref Entity;
             internal ulong Token;
+            internal int? Prefab;
         }
         readonly Dictionary<ulong,Local> entities=new Dictionary<ulong,Local>();
         readonly HashSet<ulong> tokens=new HashSet<ulong>();
@@ -97,7 +99,7 @@ namespace DnoCoop.Il2Cpp
                 N.FieldShape(Orientation,"value")==Facing && N.FieldShape(Facing,"value__")=="System.Byte" &&
                 N.FieldShape(Entity,"m_RawData")=="System.UInt64");
             NativeHealthBar.Contract();
-            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab,HealthBar,Fill,Disabled,QueueItem});
+            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab,HealthBar,Fill,Disabled,QueueItem,CrewItem,Ghost,Citizen});
         }
 
         static void Require(bool valid)
@@ -108,7 +110,7 @@ namespace DnoCoop.Il2Cpp
         internal void Add(int id,P entity)
         {
             Require(!closed && !sealedMap && owner==Thread.CurrentThread.ManagedThreadId &&
-                id>0 && entities.Count<100000+BuildingRecord.MaxBuildings+FarmFieldRecord.MaxFields &&
+                id>0 && entities.Count<200000+BuildingRecord.MaxBuildings+FarmFieldRecord.MaxFields &&
                 !entities.ContainsKey((ulong)id) && entity!=P.Zero);
             var temp=new N.Ref(N.ExactObject(entity,N.Class(Entity)));
             try
@@ -118,6 +120,12 @@ namespace DnoCoop.Il2Cpp
                 entities.Add((ulong)id,new Local{Entity=temp,Token=raw});
             }
             catch { temp.Dispose();throw; }
+        }
+
+        static bool Mapped(NativeSaveFacts.Entity item)
+        {
+            return item.Kind=="units" || item.Kind=="buildings" || item.Kind=="farms" ||
+                item.Kind=="citizens" && item.IsGhostCitizen==true;
         }
 
         // Borrow the closed map only during LoadNavigations. Look up the
@@ -140,7 +148,7 @@ namespace DnoCoop.Il2Cpp
                 Require(count>=0 && count<=500000);
                 foreach(var item in facts.References.Values)
                 {
-                    if(item.Kind!="units" && item.Kind!="buildings" && item.Kind!="farms")continue;
+                    if(!Mapped(item))continue;
                     int id=item.ReferenceId;
                     if(!N.Bool(N.ValueCall(mapping,"ContainsKey",(P)(&id))))
                         throw new InvalidOperationException("Missing loaded entity");
@@ -159,9 +167,12 @@ namespace DnoCoop.Il2Cpp
             check();
             int expected=0;
             foreach(var item in facts.References.Values)
-                if(item.Kind=="buildings" || item.Kind=="units" || item.Kind=="farms")
+                if(Mapped(item))
                 {
-                    Require(entities.ContainsKey((ulong)item.ReferenceId));
+                    Local local;
+                    Require(entities.TryGetValue((ulong)item.ReferenceId,out local));
+                    local.Prefab=item.ObjectId;
+                    entities[(ulong)item.ReferenceId]=local;
                     ++expected;
                 }
             Require(expected==entities.Count && world.Matches());
@@ -368,6 +379,76 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException("Opening queue target changed");
                 Verify(manager,local.Entity.Value,token);
             }
+        }
+
+        static void CrewCheck(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Opening crew mismatch");
+        }
+
+        // A passenger is an existing citizen. Resolve the holder list by
+        // local Entity identity and verify each citizen points back to it.
+        internal void VerifyCrew(MapReplica.Visual[] actors,Dictionary<ulong,ulong> expected,string phase,SessionTrace trace)
+        {
+            Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);
+            check();
+            int id=0,verified=0,buffers=0;
+            ulong passenger=0;
+            NativeReadBuffer reader=null;
+            try
+            {
+                var pending=new Dictionary<ulong,ulong>();
+                foreach(ulong member in expected.Keys)pending.Add(entities[member].Token,member);
+                using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+                using(var debug=new N.Ref(N.ExactObject(N.ValueCall(manager.Value,"get_Debug"),N.Class(Debug))))
+                {
+                    P m=manager.Value;
+                    foreach(var actor in actors)
+                    {
+                        id=actor.Id;
+                        passenger=0;
+                        var local=entities[(ulong)id];
+                        P unit=local.Entity.Value;
+                        Verify(m,unit,local.Token);
+                        if(!components.Has(m,unit,CrewItem))continue;
+                        if(reader==null)
+                        {
+                            CrewCheck(N.FieldShape(CrewItem,"ghost")==Entity && N.FieldShape(Ghost,"rootUnit")==Entity);
+                            reader=new NativeReadBuffer(CrewItem);
+                        }
+                        ++buffers;
+                        reader.Read(m,unit,7,()=>Verify(m,unit,local.Token),row=>{
+                            using(var reference=new N.Ref(N.ExactObject(N.Field(row,"ghost"),N.Class(Entity))))
+                            {
+                                ulong token=N.ReadUInt64(N.Field(reference.Value,"m_RawData"));
+                                CrewCheck(pending.TryGetValue(token,out passenger) && pending.Remove(token) &&
+                                    expected[passenger]==(ulong)id);
+                                var saved=entities[passenger];
+                                P citizen=saved.Entity.Value;
+                                Verify(m,citizen,token);
+                                CrewCheck(components.Has(m,citizen,Citizen) && !components.Has(m,citizen,Prefab) &&
+                                    !components.Has(m,citizen,Enemy) && components.Has(m,citizen,Ghost));
+                                using(var ghost=Copy(m,debug.Value,citizen,Ghost))
+                                using(var root=new N.Ref(N.ExactObject(N.Field(ghost.Value,"rootUnit"),N.Class(Entity))))
+                                using(var identity=Copy(m,debug.Value,citizen,ObjectId))
+                                    CrewCheck(N.ReadUInt64(N.Field(root.Value,"m_RawData"))==local.Token &&
+                                        N.Int(N.ExactObject(N.Field(identity.Value,"value"),N.Class("System.Int32")))==saved.Prefab);
+                                Verify(m,citizen,token);
+                                ++verified;
+                            }
+                        });
+                    }
+                }
+                CrewCheck(pending.Count==0 && verified==expected.Count);
+                check();
+            }
+            catch
+            {
+                trace.Event("crew-buffer-failed",new {phase,id,passenger,verified,expected=expected.Count});
+                throw;
+            }
+            finally {if(reader!=null)reader.Dispose();}
+            trace.Event("crew-buffers-verified",new {phase,buffers,verified});
         }
 
         // A valid file pair alone cannot prove that the native loader copied

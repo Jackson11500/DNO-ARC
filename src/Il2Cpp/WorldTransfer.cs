@@ -46,11 +46,12 @@ namespace DnoCoop.Il2Cpp
         // Both peers use the same closed v112 projection. Building the table
         // first allows forward references without keeping a second graph.
         static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null,
-            Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null,Action<float> elapsed=null)
+            Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null,Action<float> elapsed=null,
+            Action<int,int> crewOwner=null)
         {
             WorldSchemaCheck.Verify(plain);
             var facts=WorldDirectory.ReadPlain(plain);
-            new Links(facts,unit,building,orders,wall).Validate(plain,explored,elapsed);
+            new Links(facts,unit,building,orders,wall,crewOwner).Validate(plain,explored,elapsed);
             return facts;
         }
 
@@ -91,10 +92,11 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeSaveFacts Read(Stream input,out byte[] plain,int[] explored=null,
-            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null,Action<float> elapsed=null)
+            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null,Action<float> elapsed=null,
+            Action<int,int> crewOwner=null)
         {
             plain=Unpack(input);
-            return Inspect(plain,explored,unit,building,orders,wall,elapsed);
+            return Inspect(plain,explored,unit,building,orders,wall,elapsed,crewOwner);
         }
 
         internal static byte[] VerifiedPlain(Stream input,NativeSaveFacts expected,int[] explored)
@@ -123,11 +125,12 @@ namespace DnoCoop.Il2Cpp
             readonly Action<Building> building;
             readonly Action<int,Order[]> orders;
             readonly Action<Wall> wall;
+            readonly Action<int,int> crewOwner;
             readonly HashSet<ulong> edges=new HashSet<ulong>();
             int orderCount;
             internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit,Action<Building> building,
-                Action<int,Order[]> orders,Action<Wall> wall)
-            {this.facts=facts;this.unit=unit;this.building=building;this.orders=orders;this.wall=wall;}
+                Action<int,Order[]> orders,Action<Wall> wall,Action<int,int> crewOwner)
+            {this.facts=facts;this.unit=unit;this.building=building;this.orders=orders;this.wall=wall;this.crewOwner=crewOwner;}
 
             static void Require(bool ok)
             {
@@ -153,6 +156,7 @@ namespace DnoCoop.Il2Cpp
                 Require(n<7 && (passenger.Kind!="citizens" || (passenger.IsGhostCitizen==true &&
                     (passenger.RootUnitId<=0 || passenger.RootUnitId==holder))));
                 counts[holder]=n+1;
+                if(crewOwner!=null)crewOwner(holder,member);
             }
 
             bool RotationPresent()

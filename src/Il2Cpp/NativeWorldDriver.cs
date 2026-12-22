@@ -112,11 +112,13 @@ namespace DnoCoop.Il2Cpp
         {
             if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
             Opening.VerifyOrders(actors,frozenQueues,phase,trace);
+            Opening.VerifyCrew(actors,FrozenCrew,phase,trace);
         }
 
         internal void ReleaseOpening()
         {
             frozenQueues=null;
+            FrozenCrew=null;
             if(opening==null)return;
             opening.Dispose();
             opening=null;
@@ -124,6 +126,7 @@ namespace DnoCoop.Il2Cpp
         }
         Dictionary<ulong,WorldTransfer.Building> buildings;
         OpeningQueues frozenQueues;
+        internal Dictionary<ulong,ulong> FrozenCrew {get;private set;}
         internal float FrozenSeconds {get;private set;}
         List<WorldTransfer.Wall> frozenWalls;
 
@@ -241,11 +244,24 @@ namespace DnoCoop.Il2Cpp
             var poses=new Dictionary<ulong,WorldTransfer.Building>();
             var orders=new OpeningQueues();
             var walls=new List<WorldTransfer.Wall>();
+            var crew=new Dictionary<ulong,ulong>();
             var facts=WorldTransfer.Read(input,out plain,frozenExplored,unit,b=>{
                 if(poses.Count>=BuildingRecord.MaxBuildings || poses.ContainsKey((ulong)b.Id))
                     throw new InvalidDataException("Invalid frozen building");
                 poses.Add((ulong)b.Id,b);
-            },orders.Add,walls.Add,seconds=>FrozenSeconds=seconds);
+            },orders.Add,walls.Add,seconds=>FrozenSeconds=seconds,(holder,id)=>crew.Add((ulong)id,(ulong)holder));
+            foreach(var entry in crew)
+            {
+                var member=facts.References[(int)entry.Key];
+                if(member.Kind!="citizens" || member.IsGhostCitizen!=true || !member.ObjectId.HasValue ||
+                    facts.References[(int)entry.Value].IsEnemy!=false)
+                    throw new InvalidDataException("Invalid frozen crew");
+            }
+            foreach(var value in facts.References.Values)
+                if(value.Kind=="citizens" && value.IsGhostCitizen==true && value.RootUnitId>0 &&
+                    facts.References[value.RootUnitId.Value].Kind=="units" && !crew.ContainsKey((ulong)value.ReferenceId))
+                    throw new InvalidDataException("Invalid frozen crew");
+            FrozenCrew=crew;
             if(facts.FogCells!=cells || facts.SaveVersion!=version || facts.Map!=manifest.Map ||
                 facts.Difficulty!=manifest.Difficulty)throw new InvalidDataException("Wrong binary world selection");
             var budget=new WorldRecordReader();
@@ -259,7 +275,7 @@ namespace DnoCoop.Il2Cpp
             frozenWalls=walls;
             frozenQueues=orders;
             trace.Event("world-directory",new { bytes=input.Length,plainBytes=plain.Length,entities=facts.References.Count,
-                buildings=poses.Count,walls=walls.Count,seconds=FrozenSeconds,
+                buildings=poses.Count,walls=walls.Count,crew=crew.Count,seconds=FrozenSeconds,
                 cells=facts.FogCells,pickups=facts.PickableCount,budget.Elements });
             return facts;
         }

@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 timer、counts、population、opening、bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 crew、timer、counts、population、opening、bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -97,6 +97,12 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 确认后只保留已解析的值，帧间队列最多 64 个意图。下一模拟边界和现有时间、指令请求一起按顺序交给房主，解散仍按整次点击预留批次。两条路径复用事件序号，保留最近 256 个命令实体的完整本地代次以防止改序号重投。队列溢出同样消耗事件序号。查看 ui-confirm 的 queued、depth 和 reason，再按 Serial 对照 ui-command 的实际提交结果和网络序号。日志限频，排队或提交均不能代替房主的执行回执。
 
 这个入口只用于确认当下。延迟事件必须带确认时已复制的本机编号，不能临时重查当前选择。原版拦截点仍需接入，需实测 Selected 标签在命令产生前后的时序。离线验证覆盖三端不同实体编号、传输中换选、查询漂移和清理。
+
+## 器械乘员
+
+新图 v112 键 52 的单位与乘员关系同键 16 的居民、所属单位和预制体交叉核对。选取有 isGhostCitizen 标志的居民进入两端本地实体索引。在 Hello 和 Ready 前按原版 GhostCitizenReference 只读缓冲逐人核对完整实体代次、Citizen、ObjectId 以及 GhostCitizen.rootUnit 的反向关系。不同进程的本地编号可以不同。当前只接受友方单位持有居民的关系，每组最多七人。没有证据的单位持有其他单位场景保持拦截。建筑持有的记录不作为器械乘员。
+
+第一批城镇记录以可靠 Resident.CrewOwner 表达同一关系，允许居民有住所，禁止同时在建筑工作。归属丢失、换人、换预制体或器械先于乘员退场均停止同步。客机只消费完整版本，不开经济和死亡结算。-Scenario crew 覆盖断链、跨端编号、代次变化、重复、超员和错误首批居民。日志按角色和阶段对照 crew-buffers-verified、crew-buffer-failed、crew-publish、crew-apply、crew-rejected 与 crew-retirement-blocked。原生乘员标志、加载时序、人物外观以及战斗中动态乘员变化仍待接入或实测。
 
 ## 普通人类士兵解散
 

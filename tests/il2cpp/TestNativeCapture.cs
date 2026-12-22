@@ -227,10 +227,12 @@ namespace DnoCoop.Il2Cpp
                 case "units": return (P)111;
                 case "buildings": return (P)112;
                 case "farms": return (P)115;
+                case "citizens": return (P)117;
+                case "isGhostCitizen": return Fault=="missing crew"?(P)1:P.Zero;
                 case "corpsesSaveData": return Corpses;
                 case "m_RawData": return (P)(long)(Fault == "zero key" ? 0 : index == 1 || Fault == "duplicate key" ? KeyA : KeyB);
                 case "referenceId":
-                    if (obj == (P)116) return (P)103;
+                    if (obj == (P)116 || obj == (P)118) return (P)103;
                     if (obj == (P)113) return (P)101;
                     if (obj == (P)114) return (P)(Fault=="miss actor"?103:Fault=="duplicate actor"?101:102);
                     if (obj == (P)91) return (P)(Fault == "invalid corpse" ? 0 : 801);
@@ -271,12 +273,14 @@ namespace DnoCoop.Il2Cpp
                     buildStage = 2;
                     return P.Zero;
                 case "get_Length":
+                    if (obj == (P)117) return (P)1;
                     if (obj == (P)115) return Fault=="missing field"?(P)1:P.Zero;
                     if (obj == (P)111 || obj == (P)112) return (P)1;
                     if (obj == Perks) return (P)(Fault == "perks overflow" ? 129 : 2);
                     if (obj == Corpses) return (P)(Fault == "duplicate corpse" ? 2 : 1);
                     break;
                 case "GetValueImpl":
+                    if (obj == (P)117) return (P)118;
                     if (obj == (P)115) return (P)116;
                     if (obj == (P)111 || obj == (P)112) return (P)((int)obj+2);
                     if (obj == Corpses) return (P)91;
@@ -384,7 +388,7 @@ namespace DnoCoop.Il2Cpp
                     throw new Exception("stale or unrelated mapping");
                 selected++;
             }))Check(selected==2 && Native.Pins==1,"live unit and building boxes only while mapping exists");
-            foreach(var mode in new[]{"miss actor","duplicate actor","read failure","missing field"})
+            foreach(var mode in new[]{"miss actor","duplicate actor","read failure","missing field","missing crew"})
             {
                 try
                 {

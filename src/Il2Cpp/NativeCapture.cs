@@ -303,7 +303,9 @@ namespace DnoCoop.Il2Cpp
                 int size=Size(data.Value,limit);
                 for(int i=0;i<size;++i)
                 {
-                    int id=N.Int(N.Field(At(data.Value,i),"referenceId"));
+                    P item=At(data.Value,i);
+                    if(field=="citizens" && !N.Bool(N.Field(item,"isGhostCitizen")))continue;
+                    int id=N.Int(N.Field(item,"referenceId"));
                     Require(id>0 && ids.Add(id),"invalid opening reference");
                 }
             }
@@ -316,6 +318,7 @@ namespace DnoCoop.Il2Cpp
             {
                 wanted=new HashSet<int>();
                 SelectActors(wanted,"units",100000);
+                SelectActors(wanted,"citizens",100000);
                 SelectActors(wanted,"buildings",BuildingRecord.MaxBuildings);
                 SelectActors(wanted,"farms",FarmFieldRecord.MaxFields);
             }

@@ -8,6 +8,9 @@ namespace DnoCoop.Il2Cpp
     internal sealed partial class TownSession
     {
         readonly Dictionary<ulong,string> saved=new Dictionary<ulong,string>();
+        Dictionary<ulong,ulong> frozenCrew;
+        Dictionary<ulong,int> crewPrefabs=new Dictionary<ulong,int>();
+        int crewSize;
         readonly Dictionary<ulong,SpawnRecord> residents=new Dictionary<ulong,SpawnRecord>();
         readonly Dictionary<ulong,ResourceSourceRecord> sources=new Dictionary<ulong,ResourceSourceRecord>();
         readonly Dictionary<ulong,BuildingManagementRecord> management=new Dictionary<ulong,BuildingManagementRecord>();
@@ -67,6 +70,46 @@ namespace DnoCoop.Il2Cpp
             return -1;
         }
 
+        void CrewCheck(bool ok,string field,ulong member,ulong holder,ulong next)
+        {
+            if(ok)return;
+            trace.Event("crew-rejected",new {revision=next,member,holder,field});
+            throw new InvalidDataException("Invalid town crew");
+        }
+
+        // Resolve after processing the entire revision. A home is allowed
+        // but the same citizen cannot work a second job while riding.
+        void ValidateCrew(HashSet<ulong> assigned,ulong next)
+        {
+            var owners=new Dictionary<ulong,int>();
+            int total=0;
+            foreach(var person in residents.Values)
+            {
+                ulong member=person.State.Id,holder=person.CrewOwner;
+                Require(person.Parent==0 || buildings.ContainsKey(person.Parent));
+                if(next==1)
+                {
+                    ulong expected;
+                    frozenCrew.TryGetValue(member,out expected);
+                    CrewCheck(holder==expected && (holder==0 || person.ObjectId==crewPrefabs[member]),
+                        "opening",member,holder,next);
+                }
+                if(holder==0)continue;
+                CrewCheck(person.Citizen && member!=holder && !assigned.Contains(member),"occupation",member,holder,next);
+                int count;
+                if(!owners.TryGetValue(holder,out count))
+                    CrewCheck(units.CrewHolder(holder),"holder",member,holder,next);
+                CrewCheck(count<7,"capacity",member,holder,next);
+                owners[holder]=count+1;
+                ++total;
+            }
+            if(next==1)CrewCheck(total==frozenCrew.Count,"count",0,0,next);
+            units.SetCrew(owners);
+            if(total!=crewSize && (next==1 || trace.Sample(3)))
+                trace.Event(host?"crew-publish":"crew-apply",new {revision=next,previous=crewSize,total,holders=owners.Count});
+            crewSize=total;
+        }
+
         // Hooks may order changes independently within a revision. Resolve
         // parent, worker, stock source and catalog links after the entire set.
         void ValidateProduction(Packet[] changes,ulong next)
@@ -109,14 +152,18 @@ namespace DnoCoop.Il2Cpp
                     {
                         var citizen=p.Spawn;
                         ulong id=citizen.State.Id;
-                        Require(actorUpdates.Add(id) && citizen.CrewOwner==0 && citizen.CrewCount==0);
+                        Require(actorUpdates.Add(id) && citizen.CrewCount==0);
                         SpawnRecord old;
                         if(residents.TryGetValue(id,out old))
+                        {
                             Require(old.ObjectId==citizen.ObjectId && old.Male==citizen.Male &&
                                 old.State.HostTime<=citizen.State.HostTime);
+                            CrewCheck(citizen.CrewOwner==old.CrewOwner,"changed",id,citizen.CrewOwner,next);
+                        }
                         else
                         {
                             Require(residents.Count<100000);
+                            CrewCheck(next==1 || citizen.CrewOwner==0,"new",id,citizen.CrewOwner,next);
                             Register(id,"citizens",next);
                         }
                         residents[id]=citizen;
@@ -167,8 +214,6 @@ namespace DnoCoop.Il2Cpp
                 completed=done;
             }
             if(progress)Require(research.CatalogVersion==catalog && !completed.Contains(research.Current));
-            foreach(var resident in residents.Values)
-                Require(resident.Parent==0 || buildings.ContainsKey(resident.Parent));
             var assigned=new HashSet<ulong>();
             foreach(var m in management.Values)
             {
@@ -177,6 +222,7 @@ namespace DnoCoop.Il2Cpp
                 if(m.WorkTarget.Target!=0)Require(sources.ContainsKey(m.WorkTarget.Target));
                 foreach(ulong worker in m.Workers)Require(residents.ContainsKey(worker) && assigned.Add(worker));
             }
+            ValidateCrew(assigned,next);
         }
 
         // Match the native cancellation group: start with the selected ticket,

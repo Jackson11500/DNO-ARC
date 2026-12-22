@@ -180,7 +180,9 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)956)
             {
                 if(name=="get_World")return Active.LoaderFault=="foreign"?(IntPtr)99:Active.Pointer;
-                if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="disabled"?0:1);
+                if(name=="get_SystemHandle")return (IntPtr)959;
+                if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="disabled" ||
+                    Active.Launch!=null && !Active.World.State[9]?0:1);
                 if(name=="Update"){Active.UpdateLoader(value);return IntPtr.Zero;}
                 throw new Exception("unknown loader call");
             }
@@ -205,6 +207,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)959 && name=="ToUlong")
+                return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
                 return (IntPtr)(Active.BarFault=="gone"?0:1);
             if(value==(IntPtr)2 && name=="IsQueryValid" && args.Length==1 && args[0]==(IntPtr)895)

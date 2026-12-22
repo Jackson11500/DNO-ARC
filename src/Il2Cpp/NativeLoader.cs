@@ -19,6 +19,7 @@ namespace DnoCoop.Il2Cpp
         bool sceneDone,sceneDispatched;
         ReplicaLifecycle callbacks;
         P origin,target;
+        ulong handle;
         bool calling,admitted,failed,closed,stepped,finished,reported;
 
         internal NativeLoader(NativeWorldBinding binding,Func<RootBoundary,bool> allowed,Action<string> report)
@@ -53,6 +54,19 @@ namespace DnoCoop.Il2Cpp
                 N.Call(system,"get_World")==world,"system");
             if(loader==null)loader=new N.Ref(system);
             Require(loader.Value==system && binding.Matches() && allowed(phase),"replaced");
+            using(var id=new N.Ref(N.Call(system,"get_SystemHandle")))
+            {
+                ulong current=N.ReadUInt64(N.ValueCall(id.Value,"ToUlong"));
+                Require(current!=0 && (handle==0 || current==handle),"handle");
+                handle=current;
+            }
+        }
+
+        internal bool Awaiting(ReplicaSystem system)
+        {
+            return owner==Thread.CurrentThread.ManagedThreadId && stepped && !closed && !failed &&
+                !finished && loader!=null && handle!=0 && handle==system.Handle &&
+                system.World==binding.Generation && binding.Matches();
         }
 
         internal bool Admit(P world,P component)

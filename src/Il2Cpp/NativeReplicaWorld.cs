@@ -21,7 +21,7 @@ namespace DnoCoop.Il2Cpp
         void RunUnloaderStep();
     }
 
-    internal sealed class NativeReplicaWorld : IReplicaFrameWorld,IReplicaAccessFence,IUnmanagedReplicaAccess
+    internal sealed class NativeReplicaWorld : IReplicaFrameWorld,IReplicaAccessFence,IUnmanagedReplicaAccess,IReplicaLoaderWindow
     {
         readonly NativeWorldBinding binding;
         readonly INativeMapWorld game;
@@ -150,6 +150,12 @@ namespace DnoCoop.Il2Cpp
             Require(Installed && ManagedHookReady && HookReady && InputFiltered && LifecycleHooksReady &&
                 AtBoundary && BoundaryId==lastLifecycle &&
                 (unloading && Unloaded(SequenceNumber) || IsCreated && !Unloaded(SequenceNumber)));
+        }
+
+        public bool AwaitingLoader(ReplicaSystem system)
+        {
+            return !applied && AtBoundary && Installed && LifecycleHooksReady &&
+                launch.Replica.NeedsLoader && launch.Loader.Awaiting(system);
         }
 
         public void RunLoaderStep(ReplicaLifecycle callbacks)

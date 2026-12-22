@@ -51,6 +51,13 @@ namespace DnoCoop.Il2Cpp
         void WriteEnabled(ReplicaSystem system, bool enabled);
     }
 
+    // Only the native loader can identify the exact, already enabled
+    // instance it still needs. This never changes the update allowlist.
+    internal interface IReplicaLoaderWindow
+    {
+        bool AwaitingLoader(ReplicaSystem system);
+    }
+
     public sealed class ReplicaGuard
     {
         // Exact assembly, class and implementation kind. Never grant access
@@ -245,7 +252,7 @@ namespace DnoCoop.Il2Cpp
             if (snapshot == null || snapshot.Length != managed + unmanaged)
                 throw new InvalidOperationException("Incomplete replica system inventory");
             var next = new Dictionary<ulong, Entry>(snapshot.Length);
-            int count = 0, blocked = 0;
+            int count = 0;
             foreach (var system in snapshot)
             {
                 if (system.World != sequence || system.Handle == 0 || next.ContainsKey(system.Handle))
@@ -261,7 +268,6 @@ namespace DnoCoop.Il2Cpp
                     entry = new Entry { Identity = system, Allowed = InPolicy(system) };
                     if (!entry.Allowed) entry.Original = Read(system, expected);
                 }
-                if (!entry.Allowed) ++blocked;
                 next.Add(system.Handle, entry);
             }
             if (count != managed) throw new InvalidOperationException("Replica system kinds do not match");
@@ -270,7 +276,6 @@ namespace DnoCoop.Il2Cpp
             version = expected;
             managedCount = managed;
             unmanagedCount = unmanaged;
-            DisabledCount = blocked;
         }
 
         void Apply(bool restore)
@@ -292,11 +297,20 @@ namespace DnoCoop.Il2Cpp
                 Check(expected);
                 world.CompleteAllTrackedJobs();
                 Refresh(expected);
+                int blocked=0;
+                var loading=world as IReplicaLoaderWindow;
                 // A system may be re-enabled without an inventory version change.
                 foreach (var pair in inventory)
                 {
                     var item = pair.Value;
                     if (item.Allowed) continue;
+                    // PrepareSystems and WorldLoadingFinished may be on
+                    // separate frames. Never re-enable anything. Preserve
+                    // only the pinned loader until its last guarded call.
+                    if(!restore && item.Original && item.Identity.Managed &&
+                        item.Identity.Assembly=="DNO.Main" && item.Identity.FullName=="Systems.GameWorldLoaderSystem" &&
+                        loading!=null && loading.AwaitingLoader(item.Identity))continue;
+                    ++blocked;
                     bool target = restore && item.Original;
                     if (Read(item.Identity, expected) == target) continue;
                     changed.Add(item); // setter may throw after performing its write
@@ -304,7 +318,7 @@ namespace DnoCoop.Il2Cpp
                 }
                 Check(expected);
                 if (restore) Close();
-                else Armed = true;
+                else {DisabledCount=blocked;Armed=true;}
             }
             catch (Exception failure)
             {

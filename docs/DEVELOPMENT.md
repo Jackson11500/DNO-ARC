@@ -30,6 +30,8 @@
 
 NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 后应接管原版开始动作，在所有队友确认后下一个受保护的模拟边界重新核实加载器再调用。
 
+PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时只为当前已启用、与强引用和完整 SystemHandle 一致的原版世界加载器保留启用位，不主动启用它，也不加入普通分发名单。进入载入完成回调后下一次隔离检查连它一起停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。
+
 -Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认场景实际转换及其他流式加载依赖、启动动作的实际挂接点、四个回调的顺序和系统启用状态。未观察到预期回调时不得放开模拟。
 
 ## 版本与最终选图

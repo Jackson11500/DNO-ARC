@@ -114,6 +114,7 @@ static partial class TestCoopSession
         var launch=match.Launch;
         var session=launch.Session;
         Action tick=d.Frame;
+        Exception original=null;
         try
         {
             d.Released=true;
@@ -189,10 +190,20 @@ static partial class TestCoopSession
                 Wait(()=>d.Seen==2,tick);
             }
         }
+        catch(Exception failure){original=failure;throw;}
         finally
         {
-            Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null && d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 &&
-                !File.Exists(d.Received),"released private transfer and all world handles");
+            try
+            {
+                Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null &&
+                    d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !File.Exists(d.Received),
+                    "released private transfer and all world handles");
+            }
+            catch(Exception cleanup)
+            {
+                if(original!=null)throw new AggregateException(original,cleanup);
+                throw;
+            }
         }
         // Identify just this run's generated trace. Do not scan previous
         // test directories or print the machine's full working path.

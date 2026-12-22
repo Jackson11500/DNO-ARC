@@ -202,7 +202,7 @@ static partial class TestCoopSession
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start",
-            "scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
+            "handle-swap","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -469,10 +469,22 @@ static partial class TestCoopSession
             if(Launch!=null)++World.LoadSteps;
             if(LoaderFault=="nested" && filter(Pointer,loader))throw new Exception("nested loader");
             if(!Released)return;
-            window.BeforeLoadPickableResources(loader,()=>{});
-            window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
-                LoaderFault=="map"?IntPtr.Zero:(IntPtr)700,()=>{});
-            window.AfterPrepareSystems(loader);
+            if(Launch==null || LoaderUpdates==1)
+            {
+                window.BeforeLoadPickableResources(loader,()=>{});
+                window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
+                    LoaderFault=="map"?IntPtr.Zero:(IntPtr)700,()=>{});
+                window.AfterPrepareSystems(loader);
+                if(Launch!=null)
+                {
+                    if(!World.State[9] || World.State[10] || World.State[2] || World.State[8] ||
+                        World.Systems.Any(Replica.AllowUpdate))
+                        throw new Exception("unavailable or unfenced loader continuation");
+                    return;
+                }
+            }
+            if(Launch!=null && (LoaderUpdates!=2 || !World.State[9] || World.State[10]))
+                throw new Exception("lost active loader before WorldLoadingFinished");
             window.AfterWorldLoadingFinished(loader,()=>{
                 if(CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0)
                     throw new Exception("premature or repeated world start");
@@ -500,6 +512,8 @@ static partial class TestCoopSession
                 Replica=Launch.Replica;
                 World.Launch=Launch;
                 World.Add(8,false,"DNO.Main","Systems.DamageSystem",true);
+                World.Add(9,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
+                World.Add(10,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
                 World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
                 World.Fenced=()=>Launch.CurrentBoundary!=RootBoundary.None;
             }
@@ -523,7 +537,8 @@ static partial class TestCoopSession
                 throw new Exception("update outside guest presentation");
             if(!Host && (RootDispatch.Active.Simulations!=0 || RootDispatch.Active.Initializations!=0))
                 throw new Exception("guest entered original gameplay root");
-            if(!Host && Launch.Session.Running && (World.State[2] || World.State[4] || World.State[8] ||
+            if(!Host && Launch.Session.Running && (World.State[9] || World.State[10] || LoaderUpdates!=2 ||
+                World.State[2] || World.State[4] || World.State[8] ||
                 World.State[5] || World.UnmanagedWrites!=2))throw new Exception("unprotected guest systems");
         }
 
@@ -542,7 +557,7 @@ static partial class TestCoopSession
             loop.Frame();
             return !Scheduled(false) && before==loop.Simulations && RootDispatch.Active==null &&
                 Stopped==1 && Native.Pins==0 && !Scheduled(true) &&
-                (Host || (World.UnmanagedWrites==4 && World.State[8] && World.State[4] && World.State[2] &&
+                (Host || (World.UnmanagedWrites==4 && World.State[9] && World.State[10] && World.State[8] && World.State[4] && World.State[2] &&
                     !World.State[5] && World.Writes.Count(h=>h==4)==2 && World.Writes.Count(h=>h==8)==2));
         }
     }

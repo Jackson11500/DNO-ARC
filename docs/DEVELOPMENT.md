@@ -316,7 +316,9 @@ guest-input 记录本机启用位，位 1、2、4 分别对应上述三个系统
 
 房主在初次同步时读取 Utility.ResourceUtility.EntityContainer，核对 IsInitialized 和六个原始实体。食物、木材、石料、铁、金币和灵魂各自按当前世界唯一的 Current 组件查询，再与原版容器对应。每次发布、扣费或退款前后，在同一世界版本内读取 value、valueContainer 和每日收支。可用数量由原生 CurrentAmount 计算。读取完再复核容器、实体存活和完整代次。原版执行前检查余额，执行后核对实际变化，不追加扣费或自动重试。
 
-房主应有且仅有一次 stock-bound。stock-failed 的 phase 区分 publish、before 和 after，resource 指向具体资源或整个目录。两端按相同城镇版本对照 town-publish 和 town-apply 的六种库存。-Scenario stock 注入资源目录替换、查询结果不唯一、缺失组件和错误结算，复用三人暂停建造与交叉退款场景。原版实体是否始终唯一、延迟结算、资源上限、人口、原始配方报价和执行器仍需游戏侧核验。
+开局双方确认库存后，房主每半秒复核人口及六类原版库存。若没有城镇事件，采集、消耗和每日收支变化也能触发同一可靠批次。探测值只用于比较，发送前在城镇记录取完后统一重读。记录 town-counters 的 resources 按上述资源顺序从低位标识变化，people 表示人口变化。测试覆盖无事件变化和失效实体，客机没有独立采集或结算。
+
+房主应有且仅有一次 stock-bound。stock-failed 的 phase 区分 poll、publish、before 和 after，resource 指向具体资源或整个目录。两端按相同城镇版本对照 town-publish 和 town-apply 的六种库存。-Scenario stock 注入资源目录替换、查询结果不唯一、缺失组件和错误结算，复用三人暂停建造与交叉退款场景。原版实体是否始终唯一、延迟结算、资源上限、人口、原始配方报价和执行器仍需游戏侧核验。
 
 ## 空闲居民与人口不足
 

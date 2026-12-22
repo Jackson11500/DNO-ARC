@@ -41,7 +41,8 @@ namespace DnoCoop.Il2Cpp
         int mask;
         int sectionBudget;
         ulong revision,delivered,acknowledged;
-        double deadline,nextPopulation;
+        double deadline,nextCounters;
+        int[] publishedStock;
         NativeTown.Population lastPopulation;
         bool granted;
         internal bool Ready {get{return granted;}}
@@ -637,15 +638,34 @@ namespace DnoCoop.Il2Cpp
                 UpgradeAction(settlement.Management.Action))UpgradeSettlement(settlement,updates);
             else if(settlement!=null && settlement.Operation!=Operation.Build)CheckSettlement(settlement,updates);
             Accept(updates,stock,population,settlement!=null && settlement.Operation==Operation.Build?settlement:null,farmId);
+            publishedStock=stock.Values;
             lastPopulation=population;
             foreach(var frame in frames)outbound.Enqueue(frame);
             outbound.Enqueue(end);
+        }
+
+        // A harvest, consumption or tax tick can update only the game's
+        // resource counters. No construction event is guaranteed to follow.
+        // Treat this as a change detector only. The committed sample still
+        // comes from FinishBatch, after all queued town records are copied.
+        void PollCounters()
+        {
+            bool people=!native.ReadPopulation().Same(lastPopulation);
+            var stock=native.Stock(revision,null,"poll");
+            Require(publishedStock!=null && publishedStock.Length==stock.Values.Length);
+            int changed=0;
+            for(int i=0;i<publishedStock.Length;i++)
+                if(publishedStock[i]!=stock.Values[i])changed|=1<<(i/4);
+            if(changed==0 && !people)return;
+            if(trace.Sample(35))trace.Event("town-counters",new {revision,people,resources=changed});
+            Publish(false);
         }
 
         internal void Begin(int members,double now)
         {
             mask=members;
             deadline=now+60;
+            nextCounters=now+.5;
             trace.Mark("town-baseline");
         }
 
@@ -683,17 +703,15 @@ namespace DnoCoop.Il2Cpp
                 }
                 else if(granted && revision-acknowledged<Window && outbound.Count<Limit/2)
                 {
-                    // A home can finish or a worker can become available
-                    // without a separate town record. Avoid per-frame polling.
                     if(world.TownChanged)
                     {
                         Publish(false);
-                        nextPopulation=now+.5;
+                        nextCounters=now+.5;
                     }
-                    else if(now>=nextPopulation)
+                    else if(now>=nextCounters)
                     {
-                        nextPopulation=now+.5;
-                        if(!native.ReadPopulation().Same(lastPopulation))Publish(false);
+                        nextCounters=now+.5;
+                        PollCounters();
                     }
                 }
                 if(AwaitingCrew && pendingCrew.Deadline==0)pendingCrew.Deadline=now+30;

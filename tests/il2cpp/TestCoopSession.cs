@@ -1947,16 +1947,17 @@ static partial class TestCoopSession
                 h.TownTest=g.TownTest=g.Released=true;
                 string issue=fault.Substring(6);
                 bool command=issue=="before" || issue=="after";
-                if(command)Wait(()=>sessions.All(s=>s.Running),poll);
-                h.StockFault=issue;
+                bool passive=issue=="poll";
+                if(command || passive)Wait(()=>sessions.All(s=>s.Running),poll);
+                h.StockFault=passive?"missing":issue;
                 if(command)Check(sessions[1].Submit(Build(2,2)),"guest request before stock replacement");
-                Abort(()=>Wait(()=>command?g.Results.Count!=0:sessions.All(s=>s.Running),poll),h,fault);
+                Abort(()=>Wait(()=>passive?g.UiRevision>1:command?g.Results.Count!=0:sessions.All(s=>s.Running),poll),h,fault);
                 string log=File.ReadAllText(sessions[0].TracePath);
-                string phase=command?issue:"publish";
+                string phase=command || passive?issue:"publish";
                 Check(log.Contains("stock-failed") && log.Contains("\"phase\":\""+phase+"\"") &&
                     log.Contains(issue=="wrong-type"?"stock-component":"stock-binding") && h.StockSlot==-1 &&
                     h.TownWrites==(issue=="after"?1:0) && g.TownWrites==0 && g.Results.Count==0 &&
-                    g.StockDirectories==0 && g.LocalSteps==0 && g.Displays==(command?1:0),
+                    g.StockDirectories==0 && g.LocalSteps==0 && g.Displays==(command || passive?1:0),
                     "no success, retry or independent balance on "+fault);
                 return;
             }
@@ -3114,7 +3115,7 @@ static partial class TestCoopSession
         if(focus==null || focus=="stock")
         {
             foreach(string issue in new[]{"uninitialized","duplicate","foreign","gone","missing","prefab","wrong-type",
-                "version","rebound","before","after"})Run(2,"stock-"+issue);
+                "version","rebound","before","after","poll"})Run(2,"stock-"+issue);
             if(focus=="stock"){Run(3,"town");Run(2,"settlement");}
         }
         if(focus==null || focus=="garrison")

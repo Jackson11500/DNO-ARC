@@ -1238,6 +1238,22 @@ static partial class TestCoopSession
             Issue(s,d,poll,0,Remove(h.Buildings.Keys.Single()),ResultCode.Committed);
             Wait(()=>g.UiRevision==4,poll);
             Check(g.CountWrites==2 && g.Stock[1]==50 && g.LocalSteps==0,"unchanged census coalesced across refund");
+            // The game updates its singleton without posting a town event.
+            // Only the authoring peer has a live stock directory.
+            int written=h.TownWrites;
+            h.Stock[0]+=3;h.Stock[5]+=1;
+            Wait(()=>g.UiRevision==5,poll);
+            Check(g.Stock[0]==h.Stock[0] && g.Stock[5]==h.Stock[5] && g.Hud[0]==h.Stock[0] &&
+                g.Hud[5]==h.Stock[5] && g.CountWrites==2 && !h.TownChanged && g.LocalSteps==0,
+                "stock without a town notification reaches both original guest counters");
+            h.Income[1]+=4;h.Spent[4]+=1;
+            Wait(()=>g.UiRevision==6,poll);
+            Check(g.Income[1]==h.Income[1] && g.Spent[4]==h.Spent[4] && h.TownWrites==written &&
+                g.TownWrites==0 && g.StockDirectories==0,"daily changes alone use the same authoritative revision");
+            int samples=h.StockCopies;
+            Wait(()=>h.StockCopies>=samples+6,poll);
+            Check(h.UiRevision==6 && g.UiRevision==6 && g.Displays==6 && !h.TownChanged,
+                "unchanged counters do not produce more network batches");
             return;
         }
         Abort(()=>Wait(()=>s.All(x=>x.Running),poll),g,"population "+fault);

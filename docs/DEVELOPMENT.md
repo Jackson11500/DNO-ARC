@@ -29,6 +29,12 @@
 
 房主读取 UnitSearchFilterState，执行后核对实际值。初始及变更状态沿可靠 World 通道按单位发送 Defense 记录，版本从 1 连续递增。观察 `defense-commit`、`defense-publish`、`defense-apply`。客机只更新显示。当前假定原版操作在同一回调内可回读。若实机延迟生效，须在对应系统执行后再核对，不可提前回成功。仍需验证塔内父子关系、无筛选组件的兵种和原版按钮显示。
 
+## 普通人类士兵解散
+
+仅消费原版确认后的 UnitDisbandCommand，原版长按和取消仍由输入拦截器区分。整次选择先去重并核对队列容量，按 p103 每批最多 96 人发出，每批独立回执。房主逐个检查军籍、生命、驻军及原版 disbandDisabled，按原版报价处理一次人口和资源变化。混合选择可返回部分成功。新居民以独立编号登记，旧士兵通过可靠删除退场。新居民不沿用士兵的选择或编队标记。客机只接收城镇与部队结果。
+
+`disband` 记录请求者、序号、版本和数量。disband-population、disband-resident、disband-binding 分别表示返还人口、居民登记或单位移除异常，均须停止同步，不能盲目重试。当前仅支持普通一人单位，存在乘员缓冲、驻军、召唤物及特殊阵营结算的情况保持保护。原版是否在本次回调内完成退场、释放人口和创建有效居民仍需实测。
+
 ## 仍缺的原生适配
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。

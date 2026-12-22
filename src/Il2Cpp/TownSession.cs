@@ -122,7 +122,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static bool Handles(Operation op)
         {
-            return op==Operation.Build || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
+            return op==Operation.Build || op==Operation.Disband || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
                 Protocol.IsResearch(op) || op==Operation.SetRally || Protocol.IsGarrison(op) || op==Operation.SwapTowerSlots;
         }
 
@@ -157,6 +157,7 @@ namespace DnoCoop.Il2Cpp
             if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
             check();
             if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            if(order.Operation==Operation.Disband)return Disband(order,slot);
             bool build=order.Operation==Operation.Build;
             if(Protocol.IsGarrison(order.Operation) || order.Operation==Operation.SwapTowerSlots)
                 return Garrison(order,slot);
@@ -193,6 +194,39 @@ namespace DnoCoop.Il2Cpp
             if(trace.Sample(3))trace.Event("construction",new { revision,slot,order.Sequence,build,
                 recipe=build?order.Build.ObjectId:0,orientation=build?order.Build.Orientation:0,result.Applied });
             return result;
+        }
+
+        // Requote every soldier against the original game. A resident is
+        // a fresh spawn, never a unit rebind carrying selection/squad tags.
+        CommandResult Disband(CommandEnvelope order,byte slot)
+        {
+            if(!units.CanRetire(order.Targets.Length))return Reject(ResultCode.QueueFull);
+            var residentsCreated=new HashSet<ulong>();
+            var refused=ResultCode.InvalidTarget;
+            foreach(ulong id in order.Targets)
+            {
+                GarrisonUnit place;
+                if((placements.TryGetValue(id,out place) && (place.Tower!=0 || place.Approach!=0)) ||
+                    !units.CanDisband(id))continue;
+                var one=new CommandEnvelope{Operation=Operation.Disband,Epoch=order.Epoch,
+                    Sequence=order.Sequence,Targets=new[]{id}};
+                var reply=native.Settle(one,slot,true,true);
+                if(reply.Code!=ResultCode.Committed){refused=reply.Code;continue;}
+                if(reply.Applied!=1 || reply.Created==null || reply.Created.Length!=1 ||
+                    reply.Created[0]==0 || reserved.Contains(reply.Created[0]) ||
+                    !residentsCreated.Add(reply.Created[0]))
+                    throw new InvalidOperationException("Missing disband resident");
+                units.ConfirmDisband(id);
+            }
+            int applied=residentsCreated.Count;
+            if(applied==0)return Reject(refused);
+            Publish(false);
+            foreach(ulong id in residentsCreated)
+                if(!residents.ContainsKey(id))throw new InvalidOperationException("Missing disband resident");
+            if(trace.Sample(3))trace.Event("disband",new {slot,order.Sequence,revision,requested=order.Targets.Length,
+                applied,residents=residents.Count});
+            return new CommandResult{Applied=applied,
+                Code=applied==order.Targets.Length?ResultCode.Committed:ResultCode.Partial};
         }
 
         // The original wall route can have independent failures. Requote each

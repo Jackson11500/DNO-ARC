@@ -130,6 +130,40 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
+        // Disband is a regular p103 command with at most 96 targets. Validate
+        // and reserve the whole click before admitting any subcommand.
+        internal bool SubmitDisband(ulong[] ids)
+        {
+            if(Frozen || processing || ids==null || ids.Length==0 || ids.Length>Protocol.MaxArmyTargets)return false;
+            CheckParty();
+            if(!canCommand())return false;
+            int count=(ids.Length+Protocol.MaxTargets-1)/Protocol.MaxTargets;
+            if(count>MaxCommands || submitted>ulong.MaxValue-(ulong)count ||
+                (local==0 ? commands.Count+count>MaxCommands || targets+ids.Length>MaxTargets :
+                submitted-acknowledged>(ulong)(MaxCommands-count) || outbound.Count+count>MaxFrames))return false;
+            var seen=new HashSet<ulong>();
+            foreach(ulong id in ids)if(id==0 || !seen.Add(id))return false;
+            var parts=new CommandEnvelope[count];
+            var frames=new byte[count][];
+            for(int i=0;i<count;++i)
+            {
+                int offset=i*Protocol.MaxTargets;
+                var batch=new ulong[Math.Min(Protocol.MaxTargets,ids.Length-offset)];
+                Array.Copy(ids,offset,batch,0,batch.Length);
+                parts[i]=new CommandEnvelope{Operation=Operation.Disband,Epoch=epoch,
+                    Sequence=submitted+(ulong)i+1,Targets=batch};
+                Protocol.ValidateCommand(parts[i]);
+                if(local!=0)frames[i]=Protocol.Encode(new Packet{Kind=MessageKind.Command,Epoch=epoch,Command=parts[i]},6);
+            }
+            for(int i=0;i<count;++i)
+            {
+                if(local==0)Queue(0,parts[i],true);
+                else outbound.Enqueue(new Frame{Bytes=frames[i],FinalSequence=parts[i].Sequence});
+            }
+            submitted+=(ulong)count;
+            return true;
+        }
+
         void Queue(byte player, CommandEnvelope command, bool permitted)
         {
             if (commands.Count >= MaxCommands || command.Targets.Length > MaxTargets - targets)

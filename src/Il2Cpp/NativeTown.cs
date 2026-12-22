@@ -124,6 +124,7 @@ namespace DnoCoop.Il2Cpp
                     P price=N.ExactObject(quote.Value,N.Class(Price));
                     foreach(string name in Other) if(Integer(price,name)!=0) return Refuse(ResultCode.UnsupportedState);
                     int people=Integer(price,"peoplePrice");
+                    if(request.Operation==Operation.Disband && people!=1)return Refuse(ResultCode.UnsupportedState);
                     if(people<0)throw new InvalidDataException("Invalid town price");
                     if(!refund && people>0 && people>world.FreePeople) return Refuse(ResultCode.InsufficientPopulation);
                     for(int i=0;i<due.Length;i++)
@@ -143,11 +144,15 @@ namespace DnoCoop.Il2Cpp
                 if((long)before[i]+due[i]>int.MaxValue)return Refuse(ResultCode.UnsupportedState);
             }
             check();
+            int beforePeople=request.Operation==Operation.Disband?world.FreePeople:0;
             var reply=world.ExecuteTown(request.Freeze(),slot);
             check();
             if(reply==null || reply.Code==ResultCode.Partial ||
                 (reply.Code==ResultCode.Committed ? reply.Applied<=0 : reply.Applied!=0))
                 throw new InvalidOperationException("Ambiguous town settlement");
+            if(request.Operation==Operation.Disband &&
+                (long)world.FreePeople-beforePeople!=(reply.Code==ResultCode.Committed?1:0))
+                throw new InvalidOperationException("Disband population mismatch");
             Stock(1,after);
             for(int i=0;i<due.Length;i++)
                 if((long)after[i]-before[i]!=(reply.Code==ResultCode.Committed?due[i]:0))

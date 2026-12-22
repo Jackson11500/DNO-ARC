@@ -164,7 +164,7 @@ namespace DnoCoop.Il2Cpp
             "UnitCommands.UnitOutTowerCommand","UnitCommands.UnitAttackPointCommand",
             "UnitCommands.UnitMoveCommand","UnitCommands.UnitMoveAttackCommand",
             "UnitCommands.UnitPatrolCommand","UnitCommands.UnitAttackCommand","UnitCommands.UnitToggleHoldCommand",
-            "UnitCommands.UnitSwitchStateCommand"
+            "UnitCommands.UnitSwitchStateCommand","UnitCommands.UnitDisbandCommand"
         };
 
         internal string Key()
@@ -357,6 +357,11 @@ namespace DnoCoop.Il2Cpp
                     c.Operation=Operation.AttackTarget;c.Target=input.Target;c.Mode=input.Mode();return c;
                 case "UnitCommands.UnitToggleHoldCommand":
                     c.Operation=Operation.QueueHold;c.Mode=input.Mode();return c;
+                case "UnitCommands.UnitDisbandCommand":
+                    if(c.Targets.Length==0)return null;
+                    foreach(ulong id in c.Targets)if(!units.Live(id,false))return null;
+                    c.Operation=Operation.Disband;
+                    return c;
                 case "UnitCommands.UnitSwitchStateCommand":
                     int state=input.Argument();
                     if(state==N.EnumInt(NativeInput.StateType,"Stop"))c.Operation=Operation.Stop;

@@ -29,6 +29,13 @@ namespace DnoCoop.Il2Cpp
         }
         static P TownClass(string type)
         {
+            if(type=="Components.UnitBase")return (P)102;
+            if(type=="Components.Structs.UnitBaseData")return (P)103;
+            if(type=="Components.Citizen")return (P)104;
+            if(type=="Components.RawComponents.Summoned")return (P)105;
+            if(type=="Components.RawComponents.Exploded")return (P)106;
+            if(type=="Components.RawComponents.UnitOnTower")return (P)107;
+            if(type=="Components.RawComponents.GhostCitizenReference")return (P)108;
             if(type=="Components.Commands.CommandViewUpdateTag")return (P)95;
             if(type=="Components.UnitSearchFilterState")return (P)96;
             if(type=="Utility.EnumsStorage.UnitSearchFilter")return (P)97;
@@ -79,7 +86,9 @@ static partial class TestCoopSession
 {
     internal sealed partial class Driver
     {
-        public bool TownTest,BadCharge;
+        public bool TownTest,BadCharge,ReportDismissal;
+        public int Dismissals;
+        public string DisbandFault;
         public ulong UiSerial,UiRevision;
         public NativeInput? NextInput;
         public int UiArgument;
@@ -113,7 +122,7 @@ static partial class TestCoopSession
             bool present=k==92?CommandFault!="missing-tag":k==91?CommandFault=="prefab":
                 k==95?CommandFault=="view-tag":k==94?CommandFault=="disabled":k==93?v.Target!=0:
                 k==60?v.Ground!=P.Zero:k==67?v.Direction!=P.Zero:k==61?v.Parameter!=P.Zero:
-                k==62?v.Modifiers!=P.Zero:k>=200 && k<224 && CommandFault!="unknown" &&
+                k==62?v.Modifiers!=P.Zero:k>=200 && k<200+NativeInput.Markers.Length && CommandFault!="unknown" &&
                 (v.MarkerClass==(P)k || (k==200 && CommandFault=="ambiguous"));
             if(receiver==(P)2)return (P)(present?6401:6400);
             if(receiver!=(P)81 || !present || k>=200 || k==92)
@@ -340,7 +349,13 @@ static partial class TestCoopSession
             ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
-            if(c.Operation==Operation.Build && IsSection(c.Build.ObjectId))
+            if(c.Operation==Operation.Disband)
+            {
+                if(!Recruit || c.Targets.Single()!=420)throw new Exception("wrong disband quote");
+                PeopleCost=DisbandFault=="crew-price"?2:1;
+                Quote[4]=1;
+            }
+            else if(c.Operation==Operation.Build && IsSection(c.Build.ObjectId))
             {
                 var cell=c.Build.Sections.Single();
                 if(cell.Z==0 || Buildings.Values.Any(b=>b.MinX==cell.X && b.MinZ==cell.Z))return ResultCode.InvalidPosition;
@@ -397,7 +412,20 @@ static partial class TestCoopSession
             if(!Host || !TownTest)throw new Exception("non-host execution");
             ++TownWrites;
             var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
-            if(c.Operation==Operation.Build)
+            if(c.Operation==Operation.Disband)
+            {
+                if(c.Targets.Single()!=420 || !Recruit)throw new Exception("wrong disband target");
+                ChangeStock(true);
+                People+=DisbandFault=="population"?2:1;
+                if(DisbandFault!="bound"){Recruit=false;ReportDismissal=true;}
+                ++Dismissals;
+                result.Created=new[]{525UL};
+                if(DisbandFault!="resident")
+                    changes.Add(new Packet{Kind=MessageKind.Resident,Spawn=new SpawnRecord{
+                        Kind=ReplicaEntityKind.Resident,Citizen=true,ViewId=11,ObjectId=21,
+                        State=new StateRecord{Id=525,RotationW=1,Health=5}}});
+            }
+            else if(c.Operation==Operation.Build)
             {
                 ChangeStock(false);
                 ulong id=++nextBuilding;
@@ -530,7 +558,11 @@ static partial class TestCoopSession
                     }
                 }
                 else if(p.ResourceSource!=null)SourceRemaining=p.ResourceSource.Amount;
-                else if(p.Spawn!=null)++Residents;
+                else if(p.Spawn!=null)
+                {
+                    ++Residents;
+                    if(p.Spawn.State.Id==525){++People;++Dismissals;}
+                }
                 else if(p.Management!=null){Workers=p.Management.Workers.Length;WorkPoint=p.Management.ResourceSource;}
                 else if(p.Training!=null)
                 {
@@ -906,6 +938,25 @@ static partial class TestCoopSession
             h.LastGarrison.X==22 && h.LastGarrison.Z==11 && h.LastGarrison.DirectionZ==-1 &&
             h.LastGarrison.Formation.Groups[0].ObjectId==17,"panel exit with destination and formation facing");
         Check(d.Skip(1).All(v=>v.TownWrites==0 && v.LocalSteps==0),"same tower, shared commands, no replica writes to gameplay");
+        int people=h.People,money=h.Stock[4],writes=h.TownWrites;
+        foreach(string fault in new[]{"crew","summoned","exploded","crew-price"})
+        {
+            h.DisbandFault=fault;
+            Click(d[1],d[1].Input("UnitCommands.UnitDisbandCommand",420),poll,
+                fault=="crew-price"?ResultCode.UnsupportedState:ResultCode.InvalidTarget);
+        }
+        h.DisbandFault=null;
+        Check(h.TownWrites==writes && h.People==people && h.Recruit,"protected disband targets never reach execution");
+        var dismiss=d[2].Input("UnitCommands.UnitDisbandCommand",420);
+        dismiss.Selection=new ulong[]{42,420};
+        var receipt=Click(d[2],dismiss,poll,ResultCode.Partial);
+        NoClick(d[2],dismiss,poll,"replayed disband cannot return population twice");
+        Wait(()=>d.All(v=>!v.Recruit && v.Dismissals==1 && v.Stock[4]==money+1),poll);
+        Check(receipt.Applied==1 && h.People==people+1 && h.TownWrites==writes+1 &&
+            d.Skip(1).All(v=>v.Removals==1 && v.Residents==2 && v.TownWrites==0 && v.LocalSteps==0),
+            "another guest releases one trained soldier into a fresh resident with one refund");
+        NoClick(h,h.Input("UnitCommands.UnitDisbandCommand",420),poll,"removed soldier cannot be dismissed by host again");
+        NoClick(d[1],d[1].Input("UnitCommands.UnitSwitchStateCommand",525,2),poll,"resident does not inherit army selection");
         h.Seat=0;h.OccupiedTower=id;
         h.TowerFrame(true);
         Invalid(poll,"inconsistent tower occupancy cannot publish");

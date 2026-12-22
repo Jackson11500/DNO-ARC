@@ -53,11 +53,14 @@ namespace DnoCoop.Il2Cpp
                 string issue=Active.CombatFault;
                 if(receiver==(P)2)
                 {
-                    bool present=type==96?!Active.NoFilter:type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
+                    bool present=type==102 || type==104?true:
+                        type==105?Active.DisbandFault=="summoned":type==106?Active.DisbandFault=="exploded":
+                        type==107?Active.Seat>=0 && Active.Subject==42:type==108?Active.DisbandFault=="crew":
+                        type==96?!Active.NoFilter:type==89?issue!="not-unit":type==91?issue=="prefab":type==85?issue=="parent":
                         type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp":type==13;
                     return (P)(present?6401:6400);
                 }
-                if(receiver==(P)81 && type==96 && Active.Host)return (P)96;
+                if(receiver==(P)81 && (type==96 || type==102) && Active.Host)return (P)type;
                 if(receiver!=(P)81 || (type!=13 && (type!=12 || !Active.Host)))
                     throw new Exception("unsafe combat copy");
                 if(type==12 && issue=="changed")++Active.Version;

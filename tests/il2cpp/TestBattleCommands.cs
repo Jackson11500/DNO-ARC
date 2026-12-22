@@ -272,6 +272,32 @@ static class TestBattleCommands
         }
     }
 
+    static void Disband()
+    {
+        using(var f=new Party(2))
+        {
+            foreach(var input in f.Commands)
+            {
+                var ids=Enumerable.Range(1,193).Select(i=>(ulong)i).ToArray();
+                ids[192]=1;
+                Check(!input.SubmitDisband(ids) && !input.SubmitDisband(new ulong[50000]) &&
+                    input.SubmittedSequence==0,"invalid disband cannot queue a prefix");
+                ids[192]=193;
+                Check(input.SubmitDisband(ids) && input.SubmittedSequence==3,"one confirmed selection admits three chunks");
+                ids[0]=999;
+            }
+            Wait(()=>f.Results.All(r=>r.Count==3),f.Pump);
+            foreach(var player in new byte[]{0,1})
+            {
+                var parts=f.Applied.Where(p=>p.Item1==player).Select(p=>p.Item2).ToArray();
+                Check(parts.All(p=>p.Operation==Operation.Disband) &&
+                    parts.Select(p=>p.Targets.Length).SequenceEqual(new[]{96,96,1}) &&
+                    parts.SelectMany(p=>p.Targets).SequenceEqual(Enumerable.Range(1,193).Select(i=>(ulong)i)),
+                    "disband preserves targets and order "+player);
+            }
+        }
+    }
+
     static void Limits()
     {
         using (var f = new Party(2))
@@ -292,6 +318,7 @@ static class TestBattleCommands
     {
         Console.WriteLine("Runtime " + Environment.Version);
         SixPlayer();
+        Disband();
         Validation();
         Limits();
         Console.WriteLine("Checks passed " + checks);

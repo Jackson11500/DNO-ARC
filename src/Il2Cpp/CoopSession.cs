@@ -502,7 +502,7 @@ namespace DnoCoop.Il2Cpp
                     var command=town.Translate(key,decoded);
                     if(command==null)return false;
                     op=(int)command.Operation;
-                    return orders.Submit(command);
+                    return command.Operation==Operation.Disband?orders.SubmitDisband(command.Targets):orders.Submit(command);
                 },out reason);
                 if(!accepted && reason==null)reason="refused";
                 return accepted;

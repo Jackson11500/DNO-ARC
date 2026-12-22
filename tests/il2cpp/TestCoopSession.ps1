@@ -113,6 +113,8 @@ if($Members){
         'DynamicFogComputeBuffer||UnityEngine.ComputeBuffer'
     )){$wanted.Add("DNO.Main|Systems.FogOfWarCalculationSystem|field|$line".Replace('|',"`t"),0)}
     foreach($line in @(
+        'DNO.Main|Components.UnitBase|method|GetData|0|Components.Structs.UnitBaseData',
+        'DNO.Main|Components.Structs.UnitBaseData|field|disbandDisabled||System.Boolean',
         'DNO.Main|Components.UnitSearchFilterState|field|currentFilter||Utility.EnumsStorage.UnitSearchFilter',
         'DNO.Main|Utility.EnumsStorage.UnitSearchFilter|field|value__||System.Byte',
         'DNO.Main|Utility.EnumsStorage.UnitStateCommandType|field|value__||System.Int32',
@@ -138,10 +140,13 @@ if($Members){
     }
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
-    if($tags.Count -ne 24){throw 'Check native command marker coverage'}
+    if($tags.Count -ne 25){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
+        'DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
+        'DNO.Main:Components.RawComponents.Summoned','DNO.Main:Components.RawComponents.Exploded',
+        'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
         'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
         'DNO.Main:Components.RawComponents.BuildingDestroyRequest',

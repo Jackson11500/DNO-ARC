@@ -17,6 +17,11 @@ namespace DnoCoop.Il2Cpp
     {
         internal static TestCoopSession.Driver Active;
         internal static int Pins,ComponentPins;
+        static bool ComponentBox(IntPtr p)
+        {
+            long id=(long)p-1000;
+            return (id>0 && id<=108) || (id>=200 && id<200+NativeInput.Markers.Length);
+        }
         internal sealed class Ref : IDisposable
         {
             internal IntPtr Value;
@@ -28,7 +33,7 @@ namespace DnoCoop.Il2Cpp
                 ++Pins;
                 // Synthetic read-only ComponentType boxes are the only
                 // descriptors cached by the live command and battle readers.
-                component=(long)p>=1000 && (long)p<=1223;
+                component=ComponentBox(p);
                 if(component)++ComponentPins;
             }
             public void Dispose()
@@ -73,7 +78,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
             if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=704))return value;
-            if(type==(IntPtr)82 && (int)value>=1000 && (int)value<=1223)return value;
+            if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
             return value;
@@ -94,6 +99,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)102 && name=="GetData")return (IntPtr)103;
             if(value==(IntPtr)700)return Loaded(value,name,args);
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
@@ -122,6 +128,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==103 && name=="disbandDisabled")return (IntPtr)(Active.Subject==42?6401:6400);
             if(v==96 && name=="currentFilter")return (IntPtr)97;
             if(v==97 && name=="value__")return (IntPtr)101;
             if(v==93 && name=="value")return (IntPtr)704;
@@ -481,6 +488,7 @@ static partial class TestCoopSession
         public void CollectChanges(Action<SpawnRecord> birth,Action<ulong,ulong> retire)
         {
             if(!Host)throw new Exception("guest collection");
+            if(ReportDismissal){ReportDismissal=false;retire(420,1700);}
             if(Trained)
             {
                 Trained=false; Recruit=true;
@@ -506,6 +514,7 @@ static partial class TestCoopSession
         }
         public void RemoveVisual(ulong id,ulong generation)
         {
+            if(!Host && id==420 && Recruit && generation==1900){Recruit=false;++Removals;return;}
             if(Host || !Enemy || id!=71 || generation!=EnemyToken)throw new Exception("wrong removal");
             Enemy=false;Removals++;
         }
@@ -787,8 +796,23 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
-                Native.ComponentPins<=players*11,
+                Native.ComponentPins<=players*17,
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault!=null && fault.StartsWith("disband-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];
+                var peer=drivers[1];
+                h.TownTest=peer.TownTest=true;
+                h.Trained=true;
+                Wait(()=>peer.Recruit && peer.Preferences==2,poll);
+                h.DisbandFault=fault.Substring("disband-".Length);
+                peer.NextInput=peer.Input("UnitCommands.UnitDisbandCommand",420);
+                Abort(()=>Wait(()=>h.Dismissals>0,poll),h,"abort on mismatched dismissal "+fault);
+                string reason=h.DisbandFault=="bound"?"disband-binding":fault;
+                Check(h.Dismissals==1 && peer.Dismissals==0 && peer.Results.Count==0 && peer.Recruit &&
+                    File.ReadAllText(sessions[0].TracePath).Contains(reason),"no duplicate or false resident after "+fault);
+                return;
+            }
             if(fault=="defense-drift")
             {
                 var h=drivers[0];
@@ -879,10 +903,10 @@ static partial class TestCoopSession
             if(fault==null)
             {
                 Check(sessions[1].Submit(new CommandEnvelope{Operation=Operation.Disband,Targets=new ulong[]{42}}),
-                    "valid legacy command reaches the authoritative queue");
-                Wait(()=>drivers[1].Unsupported==1,poll);
-                Check(drivers.All(d=>d.Applied==0) && drivers.Skip(2).All(d=>d.Unsupported==0),
-                    "unbound operation denied without native mutation or receipts to other players");
+                    "disband request reaches the authoritative queue");
+                Wait(()=>drivers[1].Rejected==1,poll);
+                Check(drivers.All(d=>d.Applied==0) && drivers.Skip(2).All(d=>d.Rejected==0),
+                    "ineligible unit denied without native mutation or receipts to other players");
             }
             for(int i=1;i<players;++i)
             {
@@ -971,8 +995,9 @@ static partial class TestCoopSession
             {
                 Action exceptLast=()=>{foreach(var s in sessions.Take(players-1))s.Boundary();};
                 Wait(()=>drivers.Skip(1).Take(players-2).All(d=>d.Enemy),exceptLast);
+                int priorRejections=drivers[1].Rejected;
                 Check(sessions[1].Submit(attack),"attack on partially confirmed birth requested");
-                Wait(()=>drivers[1].Rejected==1,exceptLast);
+                Wait(()=>drivers[1].Rejected==priorRejections+1,exceptLast);
                 Check(drivers.Skip(1).All(d=>d.EnemySamples==0) && !drivers.Last().Enemy && drivers[0].EnemyHp==100,
                     "no state stream or attacks before last sealed guest acknowledges spawn");
             }
@@ -1295,6 +1320,7 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            foreach(var fault in new[]{"population","bound","resident"})Run(2,"disband-"+fault);
             DefenseFailures();
             Run(2,"defense-drift");
             Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");

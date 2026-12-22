@@ -47,7 +47,7 @@ namespace DnoCoop.Il2Cpp
             internal float? LastHealth;
             internal byte Preference;
             internal ulong PreferenceVersion;
-            internal bool PreferencePending;
+            internal bool PreferencePending,Disbanded;
         }
 
         struct Outgoing
@@ -277,18 +277,48 @@ namespace DnoCoop.Il2Cpp
             outbound.Enqueue(new Outgoing { Bytes=bytes, Birth=Spawn(Protocol.Decode(bytes,6).Spawn) });
         }
 
+        internal bool CanRetire(int count) { return count>0 && count<=Backlog-outbound.Count; }
+
+        internal bool CanDisband(ulong id)
+        {
+            return host && Live(id,false) && battle.CanDisband(id,units[id].Token);
+        }
+
+        internal void ConfirmDisband(ulong id)
+        {
+            Binding item;
+            if(!host || !units.TryGetValue(id,out item) || item.Enemy || !item.Published ||
+                item.Retired || world.UnitGeneration(id)!=0)
+                throw new InvalidOperationException("Disbanded unit still bound");
+            item.Disbanded=true;
+            Retire(item);
+        }
+
         void Retired(ulong id, ulong token)
         {
             if (!collecting) throw new InvalidOperationException("Outside host unit collection");
             check();
             Binding item;
-            if (!units.TryGetValue(id,out item) || item.Token!=token || item.Retired)
+            if (!units.TryGetValue(id,out item) || item.Token!=token)
                 throw new InvalidDataException("Stale host retirement");
+            // The next native change sweep can observe the same removal.
+            // Consume it once and never send another terminal deletion.
+            if(item.Disbanded && item.Retired && world.UnitGeneration(id)==0)
+            {
+                item.Disbanded=false;
+                return;
+            }
+            if(item.Retired)throw new InvalidDataException("Stale host retirement");
+            Retire(item);
+        }
+
+        void Retire(Binding item)
+        {
             item.Retired=true;
             ++Retirements;
             Changed("retire",item);
             // Terminal even when one of the previous state datagrams is late.
-            Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.Delete,Id=id,Version=ulong.MaxValue });
+            Enqueue(new Packet { Epoch=epoch,Kind=MessageKind.Delete,Id=item.Id,Version=ulong.MaxValue });
         }
 
         internal bool Receive(Channel channel, Packet packet)

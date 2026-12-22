@@ -40,6 +40,10 @@ namespace DnoCoop.Il2Cpp
         const string Filter="Components.UnitSearchFilterState", Search="Utility.EnumsStorage.UnitSearchFilter",
             Dead="Components.RawComponents.Dead", Dying="Components.RawComponents.DelayedDestroy",
             Disabled="Unity.Entities.Disabled", Destroy="Components.RawComponents.BuildingDestroyRequest";
+        const string UnitBase="Components.UnitBase", UnitData="Components.Structs.UnitBaseData",
+            Citizen="Components.Citizen", Summoned="Components.RawComponents.Summoned",
+            Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
+            Crew="Components.RawComponents.GhostCitizenReference";
         NativeComponents components;
         bool disposed;
 
@@ -71,7 +75,8 @@ namespace DnoCoop.Il2Cpp
                 try
                 {
                     if(battle.components==null)
-                        battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy});
+                        battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy,
+                            UnitBase,Citizen,Summoned,Exploded,Tower,Crew});
                     owner=battle.currentWorld();
                     manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager)));
                     version=N.Int(N.ValueCall(manager.Value,"get_Version"));
@@ -128,6 +133,25 @@ namespace DnoCoop.Il2Cpp
             float v=N.Float(N.ExactObject(N.Field(box,name),N.Class("System.Single")));
             if(float.IsNaN(v) || float.IsInfinity(v)) throw new InvalidDataException("Non-finite combat value");
             return v;
+        }
+
+        // One regular human infantryman returns one resident. Crew and
+        // garrison transitions need their own native release contract.
+        internal bool CanDisband(ulong id,ulong token)
+        {
+            if(!host)throw new InvalidOperationException("Replica cannot disband");
+            using(var actor=new Actor(this,id,token))
+            {
+                if(!actor.Exists || !actor.Has(UnitBase) || !actor.Has(Citizen) || actor.Has(Enemy) ||
+                    actor.Has(Dead) || actor.Has(Dying) || actor.Has(Disabled) || actor.Has(Destroy) ||
+                    actor.Has(Summoned) || actor.Has(Exploded) || actor.Has(Tower) || actor.Has(Crew))return false;
+                N.ExactMethod(N.Class(UnitBase),"GetData",false,UnitData);
+                using(var hp=actor.Copy(Health))
+                using(var unit=actor.Copy(UnitBase))
+                using(var data=new N.Ref(N.ExactObject(N.ValueCall(unit.Value,"GetData"),N.Class(UnitData))))
+                    return actor.Current() && Read(hp.Value,"currentHealth")>0 &&
+                        !N.Bool(N.ExactObject(N.Field(data.Value,"disbandDisabled"),N.Class("System.Boolean")));
+            }
         }
 
         // Map the native filter enum by name. UnitStateCommandType and

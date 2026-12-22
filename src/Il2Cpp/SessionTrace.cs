@@ -129,6 +129,9 @@ namespace DnoCoop.Il2Cpp
                     case "ECS component invocation failed": reason=stage=="ui-input"?"input-read":
                         stage=="motion" || stage=="unit-lifecycle" || stage=="orders" || stage=="pause-frame"?
                             "combat-read":"opening-read";break;
+                    case "Disbanded unit still bound": reason="disband-binding";break;
+                    case "Missing disband resident": reason="disband-resident";break;
+                    case "Disband population mismatch": reason="disband-population";break;
                     case "Unknown native defense state": reason="defense-state";break;
                     case "Invalid defense revision": reason="defense-revision";break;
                     case "Defense readback mismatch": reason="defense-readback";break;

@@ -133,7 +133,7 @@ namespace DnoCoop.Il2Cpp
         VisibilitySession visibility;
         bool partyReleased;
         int inputBudget;
-        ulong inputSerial;
+        ulong inputSerial,displayedRevision;
         // An ECS confirmation may also be seen by the boundary pump. Both
         // paths use one monotonic serial. Retain full local generations as
         // a second guard against a mislabeled duplicate in the recent burst.
@@ -711,6 +711,17 @@ namespace DnoCoop.Il2Cpp
             finally {collectingGuestInput=false;}
         }
 
+        // The user saw the previous publication, even when the host polls
+        // another town revision before entering this frame's original step.
+        internal NativeCommand OriginalInput(IntPtr entity)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || !busy || confirming || !Running ||
+                !InsideNativeInput || displayedRevision==0 || inputSerial==ulong.MaxValue)
+                throw new InvalidOperationException("Missing original input window");
+            CheckInputSource(true);
+            return NativeCommand.AtDispatch(inputSerial+1,frame.Value.World,displayedRevision,entity,null,null,false);
+        }
+
         // The original command entity may disappear before the next ECS
         // boundary. Resolve it now and retain only the translated values.
         internal bool QueueConfirmed(NativeCommand input,bool ownsEvent=false)
@@ -839,7 +850,7 @@ namespace DnoCoop.Il2Cpp
             finally
             {
                 if(deferred && trace.Sample(accepted?19:26))trace.Event("ui-confirm",new { key,input.Serial,input.TownRevision,
-                    current=town.Revision,op,queued=accepted,reason,depth=controls.Count,
+                    original=InsideNativeInput,current=town.Revision,op,queued=accepted,reason,depth=controls.Count,
                     hostStep=host && InsideNativeInput && ((NativeLaunch)driver).InHostStep,
                     hostPaused=host && InsideNativeInput && TimeState.Paused,tick=driver.CompletedTick });
                 if((!deferred || !accepted) && trace.Sample(accepted?5:27))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
@@ -975,6 +986,7 @@ namespace DnoCoop.Il2Cpp
                 {
                     pings.Prepare();
                     trace.Stage="ui-input";
+                    displayedRevision=town.Revision;
                     polledPause=ReadLocalInput();
                     CheckOwnership();
                     DrainControls();
@@ -1062,7 +1074,7 @@ namespace DnoCoop.Il2Cpp
                 }
             }
             catch(Exception error) { Abort(error); throw; }
-            finally { busy=false; }
+            finally { displayedRevision=0;busy=false; }
         }
 
         // Menu callbacks may arrive between two Unity roots. Keep only value

@@ -69,9 +69,9 @@ namespace DnoCoop.Il2Cpp
                 return generation==hooks.generation && Mapped(world,method,loader,map,bytes)?1:0;
             }
 
-            int FromCommand(ulong generation,P world,P method,P producer,ulong serial,ulong revision,P entity,int bytes)
+            int FromCommand(ulong generation,P world,P method,P producer,P entity,int bytes)
             {
-                return generation==hooks.generation && Confirm(world,method,producer,serial,revision,entity,bytes)==
+                return generation==hooks.generation && Confirm(world,method,producer,entity,bytes)==
                     NativeLaunch.Confirmation.Queued?1:0;
             }
 
@@ -136,13 +136,13 @@ namespace DnoCoop.Il2Cpp
 
             // Both results suppress local execution. Queued is a receipt for
             // the intercepted event, never permission to run a game command.
-            internal NativeLaunch.Confirmation Confirm(P world,P method,P producer,ulong serial,ulong revision,P entity,int bytes)
+            internal NativeLaunch.Confirmation Confirm(P world,P method,P producer,P entity,int bytes)
             {
                 var call=handler as NativeCallbacks.Command;
                 if(call==null || !Enter(world,method))return NativeLaunch.Confirmation.Suppressed;
                 try
                 {
-                    return call(hooks.generation,world,method,producer,serial,revision,entity,bytes)==1?
+                    return call(hooks.generation,world,method,producer,entity,bytes)==1?
                         NativeLaunch.Confirmation.Queued:NativeLaunch.Confirmation.Suppressed;
                 }
                 finally {--hooks.inside;}

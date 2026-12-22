@@ -922,22 +922,22 @@ static partial class TestCoopSession
             return call(Generation,world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long))==1;
         }
 
-        internal unsafe bool ConfirmOriginal(NativeInput value,IntPtr producer)
+        internal unsafe bool ConfirmOriginal(IntPtr producer)
         {
             long entity=703;
             var site=callbacks.Sites.Input;
             var call=Connected?(NativeCallbacks.Command)TestNativeDelivery(NativeHookPoint.Confirm):
                 (NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
-            if(call(Generation+1,Pointer,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
-                call(Generation,(IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
-                call(Generation,Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0)
+            if(call(Generation+1,Pointer,site,producer,IntPtr.Zero,0)!=0 ||
+                call(Generation,(IntPtr)90,site,producer,IntPtr.Zero,0)!=0 ||
+                call(Generation,Pointer,IntPtr.Zero,producer,IntPtr.Zero,0)!=0)
                 throw new Exception("stale command callback");
-            if(call(Generation,Pointer,site,IntPtr.Zero,value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=0 ||
-                call(Generation,Pointer,site,(IntPtr)(Host?971:11),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=0 ||
-                call(Generation,Pointer,site,(IntPtr)(Host?973:13),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=0 ||
+            if(call(Generation,Pointer,site,IntPtr.Zero,(IntPtr)(&entity),0)!=0 ||
+                call(Generation,Pointer,site,(IntPtr)(Host?971:11),(IntPtr)(&entity),0)!=0 ||
+                call(Generation,Pointer,site,(IntPtr)(Host?973:13),(IntPtr)(&entity),0)!=0 ||
                 Launch.Faulted || CommandRetired)throw new Exception("wrong input producer reached command data");
             ++NativeConfirms;
-            return call(Generation,Pointer,site,producer,value.Serial,value.TownRevision,(IntPtr)(&entity),sizeof(long))==1;
+            return call(Generation,Pointer,site,producer,(IntPtr)(&entity),sizeof(long))==1;
         }
 
         unsafe void MapLoaded(IntPtr loader,IntPtr map)

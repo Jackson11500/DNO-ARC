@@ -71,7 +71,7 @@ namespace DnoCoop.Il2Cpp
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         internal delegate int Update(ulong generation,P world,P method,P handle,int size);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        internal delegate int Command(ulong generation,P world,P method,P producer,ulong serial,ulong revision,P entity,int size);
+        internal delegate int Command(ulong generation,P world,P method,P producer,P entity,int size);
 
         readonly NativeLaunch launch;
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
@@ -208,16 +208,16 @@ namespace DnoCoop.Il2Cpp
         // Only final, exclusively owned, job-free events whose data is on
         // the command, selection, formation or the current single preview.
         // Do not infer a farm layout or section route from one ground click.
-        int Confirm(ulong id,P world,P method,P producer,ulong serial,ulong revision,P entity,int size)
+        int Confirm(ulong id,P world,P method,P producer,P entity,int size)
         {
-            if(!Current(id,world) || method!=table.Sites.Input || entity==P.Zero || serial==0)return 0;
+            if(!Current(id,world) || method!=table.Sites.Input || entity==P.Zero)return 0;
             try
             {
                 // Reject the wrong producer before reading its borrowed Entity.
                 if(!launch.AcceptsOriginalInput(producer))return 0;
                 using(var box=Native.BoxLocalArgument(entityClass,entity,size))
                 {
-                    if(launch.ConsumeConfirmed(world,serial,revision,box.Value,null,null,false,true,producer)!=
+                    if(launch.ConsumeOriginal(world,producer,box.Value)!=
                         NativeLaunch.Confirmation.Queued)return 0;
                     if(!reportedConfirmation)
                     {

@@ -36,6 +36,7 @@ static partial class TestCoopSession
             Click(d,d.Input("UnitCommands.UnitMoveCommand",42,0,13,4),tick);
             d.CountOnDemolition=19;
             var undo=d.Input("BuildingDestroyCommand",151);
+            undo.TownRevision=ulong.MaxValue; // Not available to a real native producer.
             Click(d,undo,tick);
             NoClick(d,undo,tick,"replayed host demolition cannot refund twice");
             var input=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,9,3);
@@ -45,6 +46,7 @@ static partial class TestCoopSession
         else
         {
             var input=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,7,3);
+            input.TownRevision=ulong.MaxValue;
             d.PreviewFacing=2;
             Click(d,input,tick);
             NoClick(d,input,tick,"replayed guest construction cannot spend twice");
@@ -64,7 +66,8 @@ static partial class TestCoopSession
         }
         d.PreviewFacing=0;
         Wait(()=>d.UiRevision==5,tick);
-        Check(d.RetireCalls==4 && d.CommandRetired,"three confirmed actions and one refused replay consumed");
+        Check(d.NativeConfirms==4 && d.RetireCalls==4 && d.CommandRetired,
+            "three confirmed actions and one refused replay consumed");
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
             d.SiteReuses==1 &&
             (d.Host?d.SiteInstances==0 && d.SiteDrains==4 && d.SiteIndexReads==2:d.SiteInstances==2 && d.SiteBindings==2 && d.SiteHpWrites==2 &&
@@ -292,7 +295,7 @@ static partial class TestCoopSession
             {
                 Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null &&
                     d.ReadHook(NativeHookPoint.Confirm)==null &&
-                    confirm.Confirm(originalWorld,confirm.Method,(IntPtr)972,1,1,IntPtr.Zero,0)==NativeLaunch.Confirmation.Suppressed &&
+                    confirm.Confirm(originalWorld,confirm.Method,(IntPtr)972,IntPtr.Zero,0)==NativeLaunch.Confirmation.Suppressed &&
                     d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !File.Exists(d.Received),
                     "released private transfer and all world handles");
             }

@@ -741,6 +741,11 @@ if($ProcessPair) {
         if(($retired.data.Serial -join ',') -ne ($confirmed.data.Serial -join ',') -or
             @($rows|Where-Object action -eq 'ui-retire-failed').Count){throw "Missing $role command retirement"}
         for($i=0;$i -lt $confirmed.Count;$i++){
+            if(!$confirmed[$i].data.original -or $confirmed[$i].data.Serial -ne ($i+1) -or
+                $confirmed[$i].data.TownRevision -lt 1 -or $confirmed[$i].data.TownRevision -gt 5 -or
+                $confirmed[$i].data.TownRevision -gt $confirmed[$i].data.current){
+                throw "Invalid $role original event stamp at $i"
+            }
             if($confirmed[$i].line -ge $retired[$i].line -or
                 ($confirmed[$i].data.queued -and $retired[$i].line -ge $ui[$i].line) -or
                 $retired[$i].data.accepted -ne $confirmed[$i].data.queued){throw "Wrong $role retirement order"}
@@ -770,7 +775,7 @@ if($ProcessPair) {
         for($i=0;$i -lt $confirmed.Count;$i++){
             if($confirmed[$i].line -ge $ui[$i].line){throw "Late $role confirmation"}
         }
-        if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
+        if(@($ui|Where-Object {$_.data.reason -eq 'duplicate-entity'}).Count -ne 1 -or
             $accepted.Count -ne $(if($role -eq 'guest'){11}else{4}) -or
             @($ui|Where-Object {$_.data.reason -eq 'stale-target'}).Count -ne $(if($role -eq 'guest'){1}else{0}) -or
             ($role -eq 'guest' -and (@($accepted|Where-Object {$_.data.key -eq 'TimeControlCommand'}).Count -ne 4 -or

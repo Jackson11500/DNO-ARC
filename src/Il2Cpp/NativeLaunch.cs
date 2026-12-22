@@ -363,13 +363,28 @@ namespace DnoCoop.Il2Cpp
         // fall through to the original local command processors.
         internal enum Confirmation { Suppressed, Queued }
 
+        // The original handler knows only its own completed command entity.
+        // It cannot mint a sequence number or supply a different UI snapshot.
+        internal Confirmation ConsumeOriginal(IntPtr world,IntPtr producer,IntPtr command)
+        {
+            if(producer==IntPtr.Zero)return Confirmation.Suppressed;
+            return ConsumeInput(world,0,0,command,null,null,false,true,producer,true);
+        }
+
         internal Confirmation ConsumeConfirmed(IntPtr world,ulong serial,ulong displayed,IntPtr command,
             BuildRequest preview,FormationPlan formation,bool viewUpdate,bool ownsEvent=false,
             IntPtr producer=default(IntPtr))
         {
+            if(serial==0)return Confirmation.Suppressed;
+            return ConsumeInput(world,serial,displayed,command,preview,formation,viewUpdate,ownsEvent,producer,false);
+        }
+
+        Confirmation ConsumeInput(IntPtr world,ulong serial,ulong displayed,IntPtr command,
+            BuildRequest preview,FormationPlan formation,bool viewUpdate,bool ownsEvent,IntPtr producer,bool original)
+        {
             if(!Owner || busy || !installed || stopping || stopped || detached || failed ||
                 session==null || !session.Running ||
-                world==IntPtr.Zero || command==IntPtr.Zero || serial==0 || viewUpdate)
+                world==IntPtr.Zero || command==IntPtr.Zero || viewUpdate)
                 return Confirmation.Suppressed;
             busy=true;
             try
@@ -382,7 +397,8 @@ namespace DnoCoop.Il2Cpp
                     hostProducer=host;
                 }
                 else if(CurrentBoundary!=RootBoundary.None)return Confirmation.Suppressed;
-                var input=NativeCommand.AtDispatch(serial,binding.Generation,displayed,command,preview,formation,false);
+                var input=original?session.OriginalInput(command):
+                    NativeCommand.AtDispatch(serial,binding.Generation,displayed,command,preview,formation,false);
                 bool queued=session.QueueConfirmed(input,ownsEvent);
                 if(producer!=IntPtr.Zero)Require(ConfirmationProducer(producer) && Armed(host,selected));
                 return queued?Confirmation.Queued:Confirmation.Suppressed;

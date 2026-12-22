@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=126) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=128) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -81,6 +81,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.Vector3")return (IntPtr)603;
             if(type=="DNO.Input.PlayerDevices")return (IntPtr)604;
             if(type=="Components.Skills.Healer")return (IntPtr)109;
+            if(type=="Components.RawComponents.InUpgrade")return (IntPtr)127;
+            if(type=="Components.RawComponents.OverrideNextLevel")return (IntPtr)128;
             if(type=="Components.GateState")return (IntPtr)123;
             if(type=="Components.RawComponents.OpenCloseGateProcess")return (IntPtr)124;
             if(type=="Components.RawComponents.InRepair")return (IntPtr)125;
@@ -169,7 +171,7 @@ namespace DnoCoop.Il2Cpp
         {
             int v=(int)value;
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
-            if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124))return BuildingField(v,name);
+            if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124 || v==128))return BuildingField(v,name);
             if(Active.RayRead && (v==707 || v==87 || v==122 || v==14))return RayField(v,name);
             if(v==624 || v==626 || v==601 && name=="activeSpellType")return SpellField(v,name);
             if(v>=620 && v<=622)return MarketField(v,name);
@@ -904,6 +906,8 @@ static partial class TestCoopSession
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault!=null && fault.StartsWith("upgrade",StringComparison.Ordinal))
+            {UpgradePlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("maintenance",StringComparison.Ordinal))
             {MaintenancePlay(drivers,sessions,poll,fault);return;}
             if(fault=="summon"){SummonPlay(drivers,sessions,poll);return;}
@@ -1542,6 +1546,11 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="upgrade")
+        {
+            Run(3,"upgrade");
+            foreach(string name in new[]{"missing","state","stock","marker","recipe"})Run(2,"upgrade-"+name);
+        }
         if(focus==null || focus=="maintenance")
         {
             Run(3,"maintenance");

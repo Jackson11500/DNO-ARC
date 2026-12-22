@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -44,6 +44,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\NativeTown.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownProduction.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownMarket.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownMaintenance.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownUpgrade.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownSpells.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
@@ -65,6 +66,7 @@ $opts+=Join-Path $PSScriptRoot TestHealing.cs
 $opts+=Join-Path $PSScriptRoot TestSkills.cs
 $opts+=Join-Path $PSScriptRoot TestMarket.cs
 $opts+=Join-Path $PSScriptRoot TestMaintenance.cs
+$opts+=Join-Path $PSScriptRoot TestUpgrade.cs
 $opts+=Join-Path $PSScriptRoot TestSpells.cs
 $opts+=Join-Path $PSScriptRoot TestPickup.cs
 $opts+=Join-Path $PSScriptRoot TestSelection.cs
@@ -248,6 +250,8 @@ if($Members){
         'DNO.Main|Utility.EnumsStorage.UnitSearchFilter|field|value__||System.Byte',
         'DNO.Main|Utility.EnumsStorage.UnitStateCommandType|field|value__||System.Int32',
         'DNO.Main|Components.Commands.CommandTargetData|field|value||Unity.Entities.Entity',
+        'DNO.Main|Components.RawComponents.OverrideNextLevel|field|objectId||Door407.DOTS.Core.Runtime.Components.ObjectId',
+        'DNO.Main|Components.Structs.NextLevelBaseData|field|objectId||Door407.DOTS.Core.Runtime.Components.ObjectId',
         'DNO.Main|Components.GateState|field|opened||System.Boolean',
         'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|toOpen||System.Boolean',
         'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|time||System.Single',
@@ -272,7 +276,7 @@ if($Members){
     }
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
-    if($tags.Count -ne 44){throw 'Check native command marker coverage'}
+    if($tags.Count -ne 46){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
@@ -281,6 +285,7 @@ if($Members){
         'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
         'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
+        'DNO.Main:Components.RawComponents.InUpgrade','DNO.Main:Components.RawComponents.OverrideNextLevel',
         'DNO.Main:Components.RawComponents.InRepair','DNO.Main:Components.RawComponents.AutoRepair',
         'DNO.Main:Components.RawComponents.BuildingDestroyRequest',
         'DNO.Main:Components.Unit','DNO.Main:Components.BuildingBase'){

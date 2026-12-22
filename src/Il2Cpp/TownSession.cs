@@ -159,6 +159,8 @@ namespace DnoCoop.Il2Cpp
             if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
             check();
             if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            if(order.Operation==Operation.ManageBuilding && UpgradeAction(order.Management.Action))
+                return UpgradeOrder(order,slot);
             if(order.Operation==Operation.ManageBuilding && MaintenanceAction(order.Management.Action))
                 return MaintenanceOrder(order,slot);
             if(order.Operation==Operation.GlobalSpell)return SpellOrder(order,slot);
@@ -350,6 +352,7 @@ namespace DnoCoop.Il2Cpp
         {
             var seen=new HashSet<ulong>();
             created.Clear();
+            stageChanges.Clear();
             foreach(var p in changes)
             {
                 Require(p.Epoch==epoch && IsTown(p) && Version(p)==next && p.Kind!=MessageKind.Resources);
@@ -364,6 +367,7 @@ namespace DnoCoop.Il2Cpp
                     tokens.Remove(id);
                     cells.Remove(id);
                     buildingFlags.Remove(id);
+                    upgradeChanges.Remove(id);
                     gates.Remove(id);
                     facing.Remove(id);
                     trainers.Remove(id);
@@ -383,6 +387,7 @@ namespace DnoCoop.Il2Cpp
                 }
                 else Require(buildings.ContainsKey(id) && buildings[id]==prefab && Live(id) &&
                     facing[id]==p.Building.Orientation);
+                UpgradeStage(id,p.Building.Flags,next);
                 buildingFlags[id]=p.Building.Flags;
                 if((p.Building.Gate.Flags&GatePresent)!=0)gates[id]=p.Building.Gate;
                 else gates.Remove(id);
@@ -441,6 +446,7 @@ namespace DnoCoop.Il2Cpp
                     }
                 }
             VerifyControls(changes,stock.Version);
+            VerifyUpgradeChanges(stock.Version);
             if(spells!=null && spells.Ray!=0 && (spells.Version==stock.Version || effects[spells.Ray].Version==stock.Version))
             {
                 try {units.VerifyRay(world,effects[spells.Ray],spells,tokens[spells.Ray]);}
@@ -454,6 +460,7 @@ namespace DnoCoop.Il2Cpp
             revision=stock.Version;
             SpellTrace(changes);
             ControlTrace(changes);
+            TraceUpgrades();
             if(revision==1){initial=null;opening=null;}
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
@@ -489,6 +496,8 @@ namespace DnoCoop.Il2Cpp
             var updates=changes.ToArray();
             if(controlChanges!=null)MaintenanceSettlement(settlement,updates,controlChanges);
             else if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
+            else if(settlement!=null && settlement.Operation==Operation.ManageBuilding &&
+                UpgradeAction(settlement.Management.Action))UpgradeSettlement(settlement,updates);
             else if(settlement!=null)CheckSettlement(settlement,updates);
             Accept(updates,stock);
             outbound.Enqueue(end);

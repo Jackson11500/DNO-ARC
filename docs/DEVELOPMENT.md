@@ -8,9 +8,9 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、建筑维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -127,6 +127,14 @@ GateToggleCommand、GateAllOpenCloseCommand、BuildingRepairCommand、BuildingAu
 ReadBuildingEntity 按本地登记表提供完整实体。已接双方 EntityManager 与原版 GateState.opened、OpenCloseGateProcess.toOpen 和 time 的回读。暂按 time 等于同批 ProcessTime 处理。房主还读 Enemy、InRepair 和 AutoRepair 标记，先核对可操作阵营，回执再核对实际维修状态。客机不需要维修模拟标记。对照 building-readback-failed 和 building-entity 定位版本及建筑编号。真实游戏仍缺实体登记和 UI 绑定，原版标记生效时点及门动画时间单位待核实。
 
 -Scenario maintenance 覆盖同时开门、旧选择、跨玩家撤销、余额不足、暂停、多选及异常回执。合成报价与动画标志只验证联机契约，游戏的操作参数、原版执行器、价格、动画时序和显示仍待实测。
+
+## 建筑升级与取消
+
+BuildingUpgradeCommand 和 BuildingCancelUpgradeCommand 支持双方操作相同建筑和多选。确认时冻结选择和玩家看到的城镇版本。ManageBuilding.Value 使用这个正整数版本，既不传价格也不指定升级配方。房主按建筑记录最近的施工、升级和 OverrideNextLevel 变化，阻止旧消息取消新一轮升级。普通进度更新不影响在途取消。超过 Int32 版本上限时停止创建该类请求。
+
+升级和取消分别由原版报价与实际退款结算。整批确认必须同时包含每栋的 Building 和 BuildingManagement，核对一次共享库存。暂按 BuildingRecord.Flags 位值 2 表示升级中，进度存在位值 32。房主从原生 InUpgrade 和 OverrideNextLevel.objectId 回读。实际 NextLevelBase 的默认配方、解锁和可升级条件仍由游戏侧 QuoteTown 提供。回执异常查 upgrade-settlement、building-entity 或 stock-mismatch，正常两端查看 upgrade-commit、upgrade-publish、upgrade-apply。
+
+-Scenario upgrade 验证三人同时请求、跨玩家取消、进度刷新、旧轮次和更换配方、资源不足、错误扣费及组件不符。完成时只测了原建筑退场、使用全新编号生成高一级建筑。原版升级完成时的实体替换、选择和编队承接、驻军、队列及关联对象仍待接入。实机未开放。
 
 ## 仍缺的原生适配
 

@@ -124,6 +124,7 @@ namespace DnoCoop.Il2Cpp
                     {
                         var state=p.Management;
                         Require(workerUpdates.Add(state.Building) && (state.Building==0 || buildings.ContainsKey(state.Building)));
+                        UpgradeRecipe(state,next);
                         management[state.Building]=state;
                         break;
                     }

@@ -360,6 +360,14 @@ static partial class TestCoopSession
             ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
+            if(UpgradeCommand(c))
+            {
+                bool start=c.Management.Action==BuildingAction.Upgrade;
+                if(start && UpgradeLocked)return ResultCode.ResearchLocked;
+                Quote[1]=(start?UpgradeCost:6)*c.Targets.Length;
+                price=new Native.Ref((P)50);
+                return ResultCode.Committed;
+            }
             if(ControlOrder(c))
             {
                 if(c.Management.Action==BuildingAction.Repair)
@@ -449,6 +457,7 @@ static partial class TestCoopSession
             if(!Host || !TownTest)throw new Exception("non-host execution");
             ++TownWrites;
             var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
+            if(UpgradeCommand(c))return ExecuteUpgrade(c);
             if(ControlOrder(c))return ExecuteControl(c);
             if(c.Operation==Operation.GlobalSpell)return ApplySpell(c,player);
             if(c.Operation==Operation.Pickup)
@@ -621,7 +630,13 @@ static partial class TestCoopSession
                     ++Residents;
                     if(p.Spawn.State.Id==525){++People;++Dismissals;}
                 }
-                else if(p.Management!=null){Workers=p.Management.Workers.Length;WorkPoint=p.Management.ResourceSource;ControlFlags[p.Management.Building]=p.Management.Flags;}
+                else if(p.Management!=null)
+                {
+                    Workers=p.Management.Workers.Length;
+                    WorkPoint=p.Management.ResourceSource;
+                    ControlFlags[p.Management.Building]=p.Management.Flags;
+                    Overrides[p.Management.Building]=p.Management.OverrideNextLevel;
+                }
                 else if(p.Training!=null)
                 {
                     if(p.Training.Building==999)SecondQueue=p.Training;

@@ -9,9 +9,9 @@ namespace DnoCoop.Il2Cpp
     internal sealed partial class BattleUnits
     {
         internal bool VerifyBuilding(ITownWorld map,ulong id,int prefab,ulong token,
-            GateVisualState? gate,BuildingManagementRecord flags)
+            GateVisualState? gate,BuildingManagementRecord flags,bool upgrading)
         {
-            return battle.VerifyBuilding(map,id,prefab,token,gate,flags);
+            return battle.VerifyBuilding(map,id,prefab,token,gate,flags,upgrading);
         }
     }
 
@@ -49,7 +49,7 @@ namespace DnoCoop.Il2Cpp
         // A peer can display an animation process while the gate system
         // remains disabled. Repair work tags are only read on the authority.
         internal bool VerifyBuilding(ITownWorld map,ulong id,int prefab,ulong token,
-            GateVisualState? gate,BuildingManagementRecord flags)
+            GateVisualState? gate,BuildingManagementRecord flags,bool upgrading)
         {
             check();
             CheckBuilding(!disposed && token!=0 && id!=0);
@@ -58,7 +58,7 @@ namespace DnoCoop.Il2Cpp
                 CheckBuilding(N.FieldShape(GateState,"opened")=="System.Boolean" &&
                     N.FieldShape(Motion,"toOpen")=="System.Boolean" && N.FieldShape(Motion,"time")=="System.Single");
                 var names=new List<string>{BuildingBase,BuildingId,Prefab,Parent,GateState,Motion};
-                if(host)names.AddRange(new[]{Enemy,Repair,Automatic});
+                if(host)names.AddRange(new[]{Enemy,Repair,Automatic,InUpgrade,UpgradeOverride});
                 buildingComponents=new NativeComponents(names);
             }
             P owner=currentWorld();
@@ -91,6 +91,7 @@ namespace DnoCoop.Il2Cpp
                         CheckBuilding(flags.Building==id &&
                             buildingComponents.Has(m,e,Repair)==((flags.Flags&TownSession.RepairOn)!=0) &&
                             buildingComponents.Has(m,e,Automatic)==((flags.Flags&TownSession.AutoRepairOn)!=0));
+                    if(host && flags!=null)VerifyUpgrade(m,e,upgrading,flags.OverrideNextLevel);
                     bool team=host && !buildingComponents.Has(m,e,Enemy);
                     current();
                     return team;
@@ -140,7 +141,7 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 return units.VerifyBuilding(world,id,buildings[id],tokens[id],
-                    gate?(GateVisualState?)gates[id]:null,gate?null:management[id]);
+                    gate?(GateVisualState?)gates[id]:null,gate?null:management[id],(buildingFlags[id]&Upgrading)!=0);
             }
             catch
             {

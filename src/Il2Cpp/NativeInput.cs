@@ -188,6 +188,7 @@ namespace DnoCoop.Il2Cpp
             "WorkersDistributionLimitChangeCommand","WorkersRadiusChangeCommand","WorkLinkSetCommand",
             "BuildingConstructionPauseCommand","BuildingQueueUpCommand","ResourceRestrictionCommand",
             "MarketDealCommand","ToggleMarketDealRepeatStateCommand",
+            "BuildingUpgradeCommand","BuildingCancelUpgradeCommand",
             "BuildingRepairCommand","BuildingAutoRepairCommand","AutoRepairGlobalCommand",
             "GateToggleCommand","GateAllOpenCloseCommand",
             "UnitTrainerFlagSetCommand","UnitTrainCommand","UnitTrainCancelCommand",
@@ -341,6 +342,8 @@ namespace DnoCoop.Il2Cpp
                 case "SpellCommands.SpellCastCommand":
                 case "SpellCommands.SpellTargetMoveCommand":
                 case "SpellCommands.SpellCancelCommand":return SpellInput(key,input);
+                case "BuildingUpgradeCommand":return UpgradeInput(input,c,false);
+                case "BuildingCancelUpgradeCommand":return UpgradeInput(input,c,true);
                 case "GateToggleCommand":return MaintenanceInput(input,c,BuildingAction.Gate);
                 case "GateAllOpenCloseCommand":return MaintenanceInput(input,c,BuildingAction.AllGates);
                 case "BuildingRepairCommand":return MaintenanceInput(input,c,BuildingAction.Repair);

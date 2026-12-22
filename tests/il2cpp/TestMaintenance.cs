@@ -17,7 +17,13 @@ namespace DnoCoop.Il2Cpp
             var fault=Active.ControlFault;
             if(v==708 && field=="m_RawData")
                 return (P)(long)(Active.BuildingToken(id,b.ObjectId)^(fault=="maintenance-generation"?1UL<<32:0));
-            if(v==87 && field=="value")return Number(b.ObjectId);
+            if(v==128 && field=="objectId"){Active.ReadingOverride=true;return (P)87;}
+            if(v==87 && field=="value")
+            {
+                if(!Active.ReadingOverride)return Number(b.ObjectId);
+                Active.ReadingOverride=false;
+                return Number(Active.NextLevel(id)+(Active.UpgradeFault=="upgrade-recipe"?1:0));
+            }
             if(v==123 && field=="opened")return (P)((b.Gate.Flags&2)!=0?6401:6400);
             if(v==124 && field=="toOpen")
                 return (P)(((b.Gate.Flags&8)!=0 ^ fault=="maintenance-direction")?6401:6400);
@@ -34,13 +40,15 @@ namespace DnoCoop.Il2Cpp
             ulong id=Active.ReadingBuilding;
             byte flags;
             Active.ControlFlags.TryGetValue(id,out flags);
-            if(id==0 || !Active.Host && (kind==86 || kind==125 || kind==126))
+            if(id==0 || !Active.Host && (kind==86 || (kind>=125 && kind<=128)))
                 throw new Exception("guest reading building simulation");
             bool present=kind==90 || kind==87 || (kind==86 && id==153) ||
                 (kind==123 && (Active.Buildings[id].Gate.Flags&1)!=0) ||
                 (kind==124 && (Active.Buildings[id].Gate.Flags&4)!=0) ||
                 (kind==125 && (flags&32)!=0 && Active.ControlFault!="maintenance-marker") ||
-                (kind==126 && (flags&64)!=0);
+                (kind==126 && (flags&64)!=0) ||
+                (kind==127 && Active.IsUpgrading(id) && Active.UpgradeFault!="upgrade-marker") ||
+                (kind==128 && Active.NextLevel(id)!=0);
             if(receiver==(P)2)return (P)(present?6401:6400);
             if(receiver!=(P)81 || !present)throw new Exception("invalid building component");
             return (P)kind;

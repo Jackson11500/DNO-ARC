@@ -23,15 +23,15 @@ namespace DnoCoop.Il2Cpp
         void DisplaySkills(SkillRecord state,ulong generation);
         bool Targetable(ulong id,ulong generation);
         bool CanAttackPoint(ulong id,ulong generation,float x,float z);
-        // Resolve the native formation group and validate queue capacity,
-        // navigation and mode without modifying any selected unit.
-        ResultCode PrepareMovement(CommandEnvelope order,byte slot,out int group);
-        ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group);
+        // Check capacity, navigation and mode without changing any unit
+        // or advancing the native order counter.
+        ResultCode PrepareMovement(CommandEnvelope order,byte slot);
+        ResultCode PrepareAttack(CommandEnvelope order,byte slot);
         // Check target, skill rules, cooldown, garrison range and queue space
         // without casting. Only Commit may enqueue the validated copy.
         ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
         // Selected is already scoped to this order. Establish the original
-        // navigation, ray and group scope, call schedule()
+        // navigation and ray scope, preserve the reserved group, call schedule()
         // once inside it and verify the result.
         CommandResult CommitQueued(CommandEnvelope order,byte slot,IntPtr unitCommand,Action schedule);
         // Borrow UnitQueueCommand for heal and InAttackPoint for AttackPoint.

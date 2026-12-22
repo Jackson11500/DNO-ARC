@@ -59,6 +59,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.FightSystems.UnitCommandSystem")return (IntPtr)991;
             if(type=="Systems.FightSystems.UnitCommandSystem/Context")return (IntPtr)992;
             if(type=="Systems.FightSystems.UnitCommandSystem/EnqueueCommand")return (IntPtr)990;
+            if(type==LayoutData+"/GetGroupIdJob")return (IntPtr)189;
             if(type==LayoutComponent)return (IntPtr)176;
             if(type==LayoutData)return (IntPtr)177;
             if(type=="Unity.Mathematics.int2")return (IntPtr)178;
@@ -327,7 +328,14 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
-            if((int)value>=179 && (int)value<=184 || value==(IntPtr)186)return LayoutCall(value,name,args);
+            if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.SelectedForJob==null)
+            {
+                if(!Active.Host || Active.JobOpen)throw new Exception("invalid group allocation boundary");
+                ++Active.OrderDrains;
+                return IntPtr.Zero;
+            }
+            if((int)value>=179 && (int)value<=184 || value==(IntPtr)186 ||
+                value==(IntPtr)189 || value==(IntPtr)190)return LayoutCall(value,name,args);
             if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)180)return (IntPtr)1;
             if(value==(IntPtr)170 && name=="ToUlong")return (IntPtr)15;
             if(value==(IntPtr)168 && Active.SceneQuery)
@@ -489,6 +497,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(v>=2100 && v<2200 && name=="m_RawData")return (IntPtr)(long)Active.SelectionBoxes[v-2100];
             if(v==176 && name=="Container")return (IntPtr)177;
+            if((v==177 || v==189 && Active.GroupAttached) && name=="GroupId")return (IntPtr)190;
             if(v==177 && name=="SubGroupMap")return (IntPtr)186;
             if(v==187 && name=="value")return Number(Active.SubgroupResult);
             if(v==177)return (IntPtr)(181+Array.IndexOf(LayoutFields,name));
@@ -576,7 +585,7 @@ namespace DnoCoop.Il2Cpp
             {
                 string fault=Active.CombatFault;
                 if(v==19 && name=="entity")return (IntPtr)802;
-                if(v==19 && name=="groupId")return Number(fault=="attack-group"?53:52);
+                if(v==19 && name=="groupId")return Number(fault=="attack-group"?Active.OrderGroup+1:Active.OrderGroup);
                 if(v==19 && name=="commandType")return (IntPtr)800;
                 if(v==19 && name=="sourceSkill")return (IntPtr)801;
                 if(v==19 && name=="point")return (IntPtr)803;
@@ -677,6 +686,10 @@ namespace DnoCoop.Il2Cpp
         }
         internal static void PutValue(IntPtr obj,string name,IntPtr value)
         {
+            if(obj==(IntPtr)189 && value==(IntPtr)190 && name=="GroupId" && Active.Host)
+            {
+                Active.GroupAttached=true;return;
+            }
             if(obj==(IntPtr)140 && name=="timeSpeed"){Active.NextSpeed=(int)value;return;}
             if(obj==(IntPtr)140 && name=="lastTimeSpeed"){Active.NextLast=(int)value;return;}
             if(!Active.Host && (int)obj>=870 && (int)obj<=875 && value==(IntPtr)876 && name=="valueContainer")return;
@@ -694,7 +707,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static Ref CreateMovement(int group,string operation,float x,float z,float dx,float dz)
         {
-            if(!Active.Host || group!=74 || operation!=Active.MoveAction)
+            if(!Active.Host || group!=Active.OrderGroup || group<=0 || operation!=Active.MoveAction)
                 throw new Exception("wrong movement invocation");
             ++Active.MoveCopies;
             Active.MovePoint=new[]{x,z,dx,dz};
@@ -706,7 +719,7 @@ namespace DnoCoop.Il2Cpp
         {
             string fault=Active.MoveFault;
             if(v==810 && name=="entity")return (IntPtr)811;
-            if(v==810 && name=="groupId")return Number(fault=="group"?75:74);
+            if(v==810 && name=="groupId")return Number(fault=="group"?Active.OrderGroup+1:Active.OrderGroup);
             if(v==810 && name=="point")return (IntPtr)812;
             if(v==810 && name=="direction")return (IntPtr)813;
             if(v==810 && name=="commandType")return (IntPtr)814;
@@ -734,7 +747,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr CreateAttack(int group,IntPtr entity,IntPtr point)
         {
-            if(!Active.Host || Active.Subject!=71 || entity!=(IntPtr)11 || point!=(IntPtr)18 || group!=52)
+            if(!Active.Host || Active.Subject!=71 || entity!=(IntPtr)11 || point!=(IntPtr)18 || group!=Active.OrderGroup || group<=0)
                 throw new Exception("wrong attack factory arguments");
             ++Active.Built;
             if(Active.CombatFault=="despawn")Active.Missing=true;
@@ -1208,20 +1221,18 @@ static partial class TestCoopSession
         public string MoveAction,MoveFault;
         public float[] MovePoint;
         public bool MovedGroup;
-        public ResultCode PrepareMovement(CommandEnvelope command,byte slot,out int group)
+        public ResultCode PrepareMovement(CommandEnvelope command,byte slot)
         {
             if(!Host || !TownTest || command.Formation==null)throw new Exception("wrong movement owner");
             MoveAction=command.Operation==Operation.Move?"ForceMove":
                 command.Operation==Operation.AttackMove?"AttackInMove":command.Operation==Operation.Patrol?"Patrol":null;
             if(MoveAction==null)throw new Exception("wrong movement");
             if(MoveFault=="prepare")MovedGroup=true;
-            group=74;
             return MoveFault=="full"?ResultCode.QueueFull:MoveFault=="blocked"?ResultCode.InvalidPosition:ResultCode.Committed;
         }
 
-        public ResultCode PrepareAttack(CommandEnvelope order,byte slot,out int group)
+        public ResultCode PrepareAttack(CommandEnvelope order,byte slot)
         {
-            group=52;
             if(HideAfterPrepare)Hidden=true;
             return Full ? ResultCode.QueueFull : ResultCode.Committed;
         }
@@ -1250,6 +1261,7 @@ static partial class TestCoopSession
             {
                 if(JobFault=="missing")return new CommandResult{Code=ResultCode.Committed,Applied=1};
                 int before=QueueJobs;
+                if(JobFault=="order-drift")++OrderGroup;
                 schedule();
                 if(JobFault=="duplicate")schedule();
                 if(QueueJobs!=before+1 || !AfterJob || InArray || InQuery)
@@ -2693,6 +2705,18 @@ static partial class TestCoopSession
                 !d.Strike && d.Applied==0 && d.QueueJobs==(fault=="duplicate" || fault=="unfinished"?1:0),
                 "host selection restored and no replay "+fault);
         }
+        foreach(string issue in new[]{"no-increment","double-increment","order-drift"})
+        {
+            var d=Native.Active=new Driver(true){Enemy=true,JobFault=issue};
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            {
+                try {roster.Commit(attack,1);throw new Exception("accepted invalid group");}
+                catch(InvalidOperationException e)
+                {Check(e.Message=="Native order group mismatch","reject invalid original group "+issue);}
+            }
+            Check(d.OrderDrains==1 && d.OrderJobs==1 && d.QueueJobs==0 && d.SelectedForJob==null &&
+                !d.Strike && Native.Pins==0,"one group allocation and no native order "+issue);
+        }
         foreach(string issue in new[]{"full","blocked","prepare","changed","target","skill","kind","group",
             "vector0","vector1","vector2","vector3","queue-empty","queue-mode","queue-target"})
         {
@@ -2717,7 +2741,7 @@ static partial class TestCoopSession
                         "Native enqueue readback mismatch":"Native movement readback mismatch"),"movement factory rejects "+issue);}
                 }
             }
-            Check(Native.Pins==0 && d.FormationOrders==0 && d.MoveCopies==(early?0:1),
+            Check(Native.Pins==0 && d.FormationOrders==0 && d.MoveCopies==(early?0:1) && d.OrderJobs==(early?0:1),
                 "no movement on invalid native state "+issue);
         }
         foreach(string fault in new[]{"point","range","append","ok"})

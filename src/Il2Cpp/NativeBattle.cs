@@ -385,7 +385,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         // PrepareAttack must check local command state, append capacity and
-        // formation membership, and allocate the game's group ID. No queue
+        // formation membership. The original job allocates the group. No queue
         // writes until Commit. Never derive the point or entity from the wire.
         internal CommandResult Commit(CommandEnvelope order,byte slot,BattleUnits roster)
         {
@@ -414,14 +414,13 @@ namespace DnoCoop.Il2Cpp
             if(order.Operation!=Operation.AttackTarget) return world.Commit(order,slot,P.Zero);
             ulong id=order.Target, token=roster.UnitGeneration(id);
             if(token==0 || !world.Targetable(id,token)) return Reject(ResultCode.InvalidTarget);
-            int group;
-            var status=world.PrepareAttack(order.Freeze(),slot,out group);
+            var status=world.PrepareAttack(order.Freeze(),slot);
             if(status!=ResultCode.Committed) return Reject(status);
             check();
             using(var actor=new Actor(this,id,token))
             {
                 if(!actor.Exists || !actor.Has(Enemy))return Reject(ResultCode.InvalidTarget);
-                return Attack(order,slot,roster,group,actor,token);
+                return Attack(order,slot,roster,actor,token);
             }
         }
 
@@ -430,10 +429,11 @@ namespace DnoCoop.Il2Cpp
             string kind=order.Operation==Operation.Move?"ForceMove":
                 order.Operation==Operation.AttackMove?"AttackInMove":"Patrol";
             P owner=currentWorld();
-            int group;
-            var status=world.PrepareMovement(order.Freeze(),slot,out group);
+            var status=world.PrepareMovement(order.Freeze(),slot);
             if(status!=ResultCode.Committed)return Reject(status);
             check();
+            if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
+            int group=NativeFormation.Reserve(currentWorld,check);
             if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
             using(var move=N.CreateMovement(group,kind,order.X,order.Z,order.DirectionX,order.DirectionZ))
             {
@@ -446,7 +446,7 @@ namespace DnoCoop.Il2Cpp
                     VerifyEnqueue(enqueue.Value,order.Append,kind,0);
                     check();
                     if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
-                    return SubmitQueue(order,slot,roster,move.Value,enqueue.Value);
+                    return SubmitQueue(order,slot,roster,move.Value,enqueue.Value,group);
                 }
             }
         }
@@ -469,7 +469,7 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue)
+        CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,int group)
         {
             var owner=currentWorld();
             QueueGuard(host && !disposed && !insideQueue);
@@ -480,7 +480,7 @@ namespace DnoCoop.Il2Cpp
                 return jobSelection.WithUnits(owner,order.Targets,roster.UnitGeneration,UnitBox,()=>{
                     check();
                     QueueGuard(currentWorld()==owner && roster.ValidTargets(order));
-                },()=>RunQueue(order,slot,roster,unit,enqueue,owner));
+                },()=>RunQueue(order,slot,roster,unit,enqueue,owner,group));
             }
             catch(Exception ex)
             {
@@ -491,7 +491,7 @@ namespace DnoCoop.Il2Cpp
             finally {insideQueue=false;}
         }
 
-        CommandResult RunQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,P owner)
+        CommandResult RunQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,P owner,int group)
         {
             bool open=true,invoked=false,completed=false,duplicate=false;
             int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
@@ -503,7 +503,7 @@ namespace DnoCoop.Il2Cpp
                         throw new InvalidOperationException("Expired native queue submission");
                     if(invoked){duplicate=true;throw new InvalidOperationException("Duplicate native queue submission");}
                     invoked=true;
-                    ScheduleQueue(order,roster,owner,enqueue);
+                    ScheduleQueue(order,roster,owner,enqueue,group);
                     completed=true;
                 });
             }
@@ -513,7 +513,7 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidOperationException("Native queue result mismatch");
             if(roster.Trace!=null && roster.Trace.Sample(31))
                 roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
-                    mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
+                    group,mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
             return result;
         }
 
@@ -593,7 +593,7 @@ namespace DnoCoop.Il2Cpp
         // The context and command buffers come from the original live
         // system after the authoritative selection has been established.
         // Never retain them across requests, even within a paused frame.
-        unsafe void ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P enqueue)
+        unsafe void ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P enqueue,int group)
         {
             string phase="system";
             try
@@ -646,6 +646,8 @@ namespace DnoCoop.Il2Cpp
                         phase="context-selection";
                         QueueGuard(N.Int(N.ValueCall(manager.Value,"get_Version"))==revision &&
                             VerifyQueueSelection(instance,owner,order,roster)==revision);
+                        phase="order-group";
+                        NativeFormation.Confirm(currentWorld,group);
                         phase="schedule";
                         using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
                             ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&delta)),N.Class(Job))))
@@ -683,7 +685,7 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException(token==0?"Native movement readback mismatch":"Native attack readback mismatch");
         }
 
-        CommandResult Attack(CommandEnvelope order,byte slot,BattleUnits roster,int group,Actor actor,ulong token)
+        CommandResult Attack(CommandEnvelope order,byte slot,BattleUnits roster,Actor actor,ulong token)
         {
             using(var hp=actor.Copy(Health))
             using(var transform=actor.Copy(Transform))
@@ -693,6 +695,8 @@ namespace DnoCoop.Il2Cpp
                 float x=Read(position.Value,"x"),z=Read(position.Value,"z");
                 if(Math.Abs(x)>10000 || Math.Abs(z)>10000)
                     return Reject(ResultCode.InvalidPosition);
+                if(!actor.Current())return Reject(ResultCode.InvalidTarget);
+                int group=NativeFormation.Reserve(currentWorld,check);
                 if(!actor.Current())return Reject(ResultCode.InvalidTarget);
                 using(var point=new N.Ref(N.ValueCall(position.Value,"get_xz")))
                 using(var attack=new N.Ref(N.CreateAttack(group,actor.Value,point.Value)))
@@ -705,7 +709,7 @@ namespace DnoCoop.Il2Cpp
                         if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
                             !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))
                             return Reject(ResultCode.InvalidTarget);
-                        return SubmitQueue(order,slot,roster,attack.Value,enqueue.Value);
+                        return SubmitQueue(order,slot,roster,attack.Value,enqueue.Value,group);
                     }
                 }
             }

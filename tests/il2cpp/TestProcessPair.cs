@@ -80,7 +80,8 @@ static partial class TestCoopSession
         if(d.Host)Wait(()=>d.FormationOrders==2,tick);
         else Click(d,d.Input("UnitCommands.UnitMoveCommand",42,0,83,4),tick);
         if(!d.Paused || d.Position!=3 || d.LocalSteps!=0 ||
-            (d.Host?d.MoveCopies!=2 || d.MovePoint[0]!=83:d.MoveCopies!=0))
+            (d.Host?d.MoveCopies!=2 || d.MovePoint[0]!=83 || d.OrderJobs!=2 || d.OrderGroup!=53:
+                d.MoveCopies!=0 || d.OrderJobs!=0 || d.OrderGroup!=51))
             throw new Exception("move must replace the previous order without moving while paused");
         d.TownTest=false;
     }

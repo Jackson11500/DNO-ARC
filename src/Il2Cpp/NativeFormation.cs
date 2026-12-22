@@ -116,6 +116,62 @@ namespace DnoCoop.Il2Cpp
             return groups;
         }
 
+        const string Counter="Unity.Collections.NativeReference`1<System.Int32>";
+        const string Next=Container+"/GetGroupIdJob";
+
+        static int ReadCounter(P value)
+        {
+            N.ExactMethod(Created(value,Counter),"get_Value",false,"System.Int32");
+            return N.Int(N.ExactObject(N.ValueCall(value,"get_Value"),N.Class("System.Int32")));
+        }
+
+        // Host only. Never reset a live counter after an order is rejected.
+        internal static int Reserve(Func<P> current,Action guard)
+        {
+            guard();
+            P world=current();
+            Require(world!=P.Zero && N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==world &&
+                N.FieldShape(Container,"GroupId")==Counter && N.FieldShape(Next,"GroupId")==Counter);
+            P job=N.Class(Next);
+            N.ExactMethod(job,"Execute",false,"System.Void");
+            N.ExactMethod(N.Class(Manager),"CompleteAllTrackedJobs",false,"System.Void");
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                Verify(current,world,m,version);
+                N.ValueCall(m,"CompleteAllTrackedJobs");
+                guard();
+                Verify(current,world,m,version);
+                return Read(current,data=>{
+                    using(var counter=new N.Ref(N.Field(data,"GroupId")))
+                    using(var operation=new N.Ref(N.EmptyBox(job)))
+                    {
+                        int previous=ReadCounter(counter.Value);
+                        Require(previous>=0 && previous<int.MaxValue);
+                        N.PutValue(operation.Value,"GroupId",counter.Value);
+                        using(var assigned=new N.Ref(N.Field(operation.Value,"GroupId")))
+                            Require(ReadCounter(assigned.Value)==previous);
+                        guard();
+                        Verify(current,world,m,version);
+                        N.ValueCall(operation.Value,"Execute");
+                        Verify(current,world,m,version);
+                        int next=ReadCounter(counter.Value);
+                        if(next!=previous+1)throw new InvalidOperationException("Native order group mismatch");
+                        return next;
+                    }
+                });
+            }
+        }
+
+        internal static void Confirm(Func<P> current,int group)
+        {
+            int actual=Read(current,data=>{
+                using(var counter=new N.Ref(N.Field(data,"GroupId")))return ReadCounter(counter.Value);
+            });
+            if(group<=0 || actual!=group)throw new InvalidOperationException("Native order group mismatch");
+        }
+
         internal static HashSet<int> Groups(Func<P> current,HashSet<int> prefabs)
         {
             return Read(current,data=>Resolve(data,prefabs));

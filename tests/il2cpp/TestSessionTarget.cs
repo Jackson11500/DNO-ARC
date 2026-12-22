@@ -63,6 +63,7 @@ namespace DnoCoop.Il2Cpp
             if(!Active.Host && type==(P)40)return (P)876;
             if(type==(P)87)return (P)187;
             if(type==(P)188)return (P)188;
+            if(type==(P)189 && Active.Host){Active.GroupAttached=false;return (P)189;}
             if(type!=(P)96)throw new Exception("unexpected empty value");
             return NativeRecordTarget.Store(new byte[]{0xc4,0});
         }

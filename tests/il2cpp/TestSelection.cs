@@ -16,6 +16,7 @@ namespace DnoCoop.Il2Cpp
             if(method!=(P)650 || index!=0)throw new Exception();
             return (P)653;
         }
+        const string GroupReference="Unity.Collections.NativeReference`1<System.Int32>";
         const string SubgroupShape="Unity.Collections.NativeParallelMultiHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Door407.DOTS.Core.Runtime.Components.ObjectId>";
         const string SubgroupIterator="Unity.Collections.NativeParallelMultiHashMapIterator`1<Door407.DOTS.Core.Runtime.Components.ObjectId>";
 
@@ -31,6 +32,15 @@ namespace DnoCoop.Il2Cpp
         {
             var d=Active;
             if(!d.Dispatching || d.InQuery || d.InArray)throw new Exception("late formation read");
+            if(value==(P)189 && name=="Execute")
+            {
+                if(!d.Host || d.JobOpen || !d.GroupAttached || d.OrderDrains!=d.OrderJobs+1)
+                    throw new Exception("wrong order group owner");
+                ++d.OrderJobs;
+                d.OrderGroup+=d.JobFault=="no-increment"?0:d.JobFault=="double-increment"?2:1;
+                return P.Zero;
+            }
+            if(value==(P)190 && name=="get_Value")return Number(d.OrderGroup);
             if(value==(P)179 && d.LayoutQuery)
             {
                 if(name=="CalculateEntityCount")return (P)1;
@@ -251,6 +261,8 @@ static partial class TestCoopSession
         }
         public ulong[] Selected;
         public string SelectionIssue;
+        internal int OrderGroup=51,OrderJobs,OrderDrains;
+        internal bool GroupAttached;
         internal int LayoutWidth=2,PriorityKey,SubgroupResult;
         internal string LayoutFault;
         internal bool LayoutQuery;

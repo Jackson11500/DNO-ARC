@@ -198,6 +198,8 @@ Unity 的默认世界可能跨地图复用。客机通知启动完成前、双�
 
 ## 移动、攻击移动和巡逻
 
+决定部队如何排队的兵种分组和游戏每次分配的指令编号分开处理。房主通过本局检查后，在原版移动或攻击命令构造之前等待已跟踪作业，使用 FormationEnvironmentContainer.GroupId 构造本机 GetGroupIdJob 并调用一次 Execute。假设旧值非负且执行后恰好加一，排入原版队列前重读。不同步时记录 order-group-drift，停止提交。host-unit-queue 包含 group。后续失败不回拨编号。客机既不分配也不上传该编号。原版构造、作业时序和编号规律待测。
+
 两端的分组都取自本局 FormationEnvironmentContainer.SubGroupMap。按本地已注册的存活单位找兵种 ObjectId，按兵种去重再查。沿用原适配器的 TryGetFirstValue 语义，存在子分组取首个分组，不存在时用原兵种。新版键、结果均为 ObjectId，第三个参数使用原版泛型迭代器。房主准备前后核对收到的完整分组集合。日志 formation-world 和 formation-missing 用于定位本机容器失效。尚需核实 IL2CPP 泛型装箱和引用参数。
 
 在确认时框选多兵或拖拽朝向，移动、攻击移动和巡逻可直接读取本机 FormationEnvironmentSingleton。按 PriorityMap 顺序只保留所选兵种分组，读取 AlignUnitHashSet、FormationFactor 的宽度和人数基准、FormationDensity。仅复制数值，不保留原版容器。队形缺失或无效时拒绝这次命令，不能按房主当前选中对象重建。日志 formation-captured、formation-unavailable 分开限流。框选专项在同一批士兵上交替由客机与房主下令，确认后马上改变本机选择与宽度，核对主机接收的朝向和完整队形。原生泛型实例、作业完成时点和游戏中的操作仍待验证。

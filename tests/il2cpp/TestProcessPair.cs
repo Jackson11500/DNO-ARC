@@ -145,6 +145,7 @@ static partial class TestCoopSession
             Wait(()=>session.Running,tick);
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
+                (host || d.World.BoundActors==d.OpeningActors) &&
                 d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==(host?4:3) && d.BarReads==(host?3:2) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
                 d.ActorRegistrations==1 && d.UnitLookups>0 && d.BuildingLookups>0 &&
                 d.OpeningActors.UnitToken(42)==(host?9UL:(1UL<<42)+9) && d.OpeningActors.BuildingToken(57,330)==(host?1057UL:2057UL) &&

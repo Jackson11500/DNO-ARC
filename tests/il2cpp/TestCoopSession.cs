@@ -3029,6 +3029,8 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-submitted-fault");
             Run(2,"schedule-guest-inactive-scene");
             Run(2,"schedule-guest-inactive-ui");
+            Run(2,"schedule-guest-bind-drift");
+            Run(2,"schedule-guest-bind-lost");
             Run(2,"schedule-guest-marker-components");
             Run(2,"schedule-guest-marker-lost-unit");
             Run(2,"schedule-guest-duplicate-unload");

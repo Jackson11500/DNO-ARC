@@ -19,7 +19,8 @@ namespace DnoCoop.Il2Cpp
         bool NoPendingPlayerLoopWrites { get; }
         bool BoundToHost { get; }
         bool Unloaded(ulong generation);
-        void ApplyBaseline();
+        IOpeningActors BoundActors {get;}
+        void ApplyBaseline(IOpeningActors actors);
         // Publish the original local return-to-menu request once. The
         // adapter cannot dispatch systems or attest completion here.
         void RequestUnload();
@@ -38,6 +39,7 @@ namespace DnoCoop.Il2Cpp
         int presentationVersion;
         ulong lastLifecycle;
         bool applied;
+        IOpeningActors boundActors;
 
         NativeReplicaWorld(Room room,INativeMapWorld game,INativeReplicaHooks hooks,Action<string> log)
         {
@@ -79,7 +81,7 @@ namespace DnoCoop.Il2Cpp
         public bool LifecycleHooksReady {get{return Installed && hooks.LifecycleHooksReady && hooks.RunGameHookReady;}}
         public bool NoPendingPlayerLoopWrites {get{return Installed && hooks.NoPendingPlayerLoopWrites;}}
         public bool RecoveryInitialization {get{return Installed && hooks.RecoveryInitialization;}}
-        public bool BoundToHost {get{return applied && Installed && hooks.BoundToHost;}}
+        public bool BoundToHost {get{return applied && Installed && hooks.BoundToHost && hooks.BoundActors==boundActors;}}
         public ulong SequenceNumber {get{return binding.Generation;}}
         public int Version {get{return access.Version;}}
         public int ManagedCount {get{return access.ManagedCount;}}
@@ -90,7 +92,7 @@ namespace DnoCoop.Il2Cpp
             // system generation and the independent hooks on every entry.
             return IsMainThread && generation==SequenceNumber && Installed && LifecycleHooksReady &&
                 launch.Loader.Mapped && launch.Session!=null && launch.Session.WorldSubmitted &&
-                !launch.Faulted && !game.Unloaded && game.OwnsWorld && (!applied || hooks.BoundToHost);
+                !launch.Faulted && !game.Unloaded && game.OwnsWorld && (!applied || BoundToHost);
         }
 
         public bool Unloaded(ulong generation)
@@ -273,9 +275,13 @@ namespace DnoCoop.Il2Cpp
         {
             Require(!applied);
             Begin(RootBoundary.Simulation);
-            hooks.ApplyBaseline();
+            boundActors=launch.Session.ApplyReplicaActors(actors=>{
+                Require(actors!=null && actors.Generation==SequenceNumber && hooks.BoundActors==null);
+                hooks.ApplyBaseline(actors);
+                Require(hooks.BoundToHost && hooks.BoundActors==actors);
+            });
             End(false);
-            Require(hooks.BoundToHost);
+            Require(hooks.BoundToHost && hooks.BoundActors==boundActors);
             applied=true;
         }
 

@@ -225,6 +225,18 @@ namespace DnoCoop.Il2Cpp
         {
             Require(!closed && sealedMap && version==before && owner==Thread.CurrentThread.ManagedThreadId &&
                 after==unchecked(before+1));
+            CheckMappedActors(after);
+            version=after;
+        }
+
+        internal void CheckLoaded(int revision)
+        {
+            Require(!closed && sealedMap && version==revision && owner==Thread.CurrentThread.ManagedThreadId);
+            CheckMappedActors(revision);
+        }
+
+        void CheckMappedActors(int after)
+        {
             check();
             using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
             {
@@ -238,7 +250,6 @@ namespace DnoCoop.Il2Cpp
                 check();
                 Require(N.Int(N.ValueCall(m,"get_Version"))==after && N.ValueCall(m,"get_World")==world.Root.Value);
             }
-            version=after;
         }
 
         // Copy the actual local Entity values, never the borrowed native map.

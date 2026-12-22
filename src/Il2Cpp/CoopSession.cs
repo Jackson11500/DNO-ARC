@@ -554,6 +554,14 @@ namespace DnoCoop.Il2Cpp
             nextSummary=watch.ElapsedMilliseconds+15000;
         }
 
+        internal IOpeningActors ApplyReplicaActors(Action<IOpeningActors> apply)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || host || !busy || disposed || !began ||
+                confirmed || frame.HasValue || files.Baseline==null || driver.CurrentBoundary!=RootBoundary.Simulation)
+                throw new InvalidOperationException("Outside guest actor binding");
+            return native.ApplyLoaded(files.DirectoryFacts,files.FrozenTick,apply);
+        }
+
         void LoadBoundary()
         {
             CheckArmed();
@@ -614,7 +622,7 @@ namespace DnoCoop.Il2Cpp
             }
             files.VerifyForLoad(loading.Manifest);
             CheckFrozen();
-            if(!host)native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
+            if(!host)native.FinishReplicaOpening(files.DirectoryFacts,frame.Value.EntityVersion);
             native.BindActors();
             CheckFrozen();
             trace.Mark("bind-units");

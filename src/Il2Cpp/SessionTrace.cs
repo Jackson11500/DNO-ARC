@@ -119,6 +119,8 @@ namespace DnoCoop.Il2Cpp
                     case "Missing formation environment": reason="formation-missing";break;
                     case "Native enqueue construction failed": reason="order-mode-create";break;
                     case "Native enqueue readback mismatch": reason="order-mode-readback";break;
+                    case "Guest actor binding changed": reason="guest-actors-drift";break;
+                    case "Outside guest actor binding": reason="guest-actors-window";break;
                     case "Guest advanced before launch": reason="guest-early-step";break;
                     case "Guest launch schema mismatch": reason="guest-schema-mismatch";break;
                     case "Conflicting guest frame": reason="guest-frame-conflict";break;

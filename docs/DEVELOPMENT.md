@@ -74,6 +74,8 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 之后登记受控启动。原版 RunGame 的独立拦截必须在客机交接前安装，逐次调用 BeforeReplicaRunGame，返回 false 时跳过本地调用。早到的启动会被拦下并记录一次 run-game-held。只有全员确认后的受控模拟边界，才核实加载器、系统句柄和原版枚举 ReadyToRun，显式调用同一实例的 RunGame 一次。未见对应拦截、来源不符或重入时中止，不发送启动成功。之后仍须核对运行实体与冻结帧。
 
+客机只在隔离生效的 Simulation 边界完成作业并固定本地实体表，先记录 replica-bind-actors，再把同一张表交给 ApplyBaseline。回读 BoundActors、世界、结构版本与冻结帧一致才记录 replica-actors-applied。随后才可以将它交给对局操作。接收端不得自己预造另一张映射，也不能先声明绑定再补实体。frames 注入表丢失和帧号漂移，-ProcessPair 检查实际交给两个阶段的对象一致和日志顺序。回调生产端仍待实测。
+
 PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时为当前已启用、与强引用和完整 SystemHandle 一致的原版世界和场景加载器保留启用位。不主动启用，也不加入普通分发名单。完成最后一次场景请求后下一次隔离检查将两者停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。
 
 客机没有常规初始化组。若世界加载过程中原版另发场景请求，NativeGameScenes 在初始化边界分别核对 LoadSceneData 和 UnloadSceneData。只接受原版战场、战场在场时附加的人类游戏界面或移除加载场景。LoadSceneInProgress 和 UnloadSceneInProgress 只有异步操作，没有目标编号。允许已载入战场时并行附加界面与退出加载场景，分别跟踪两项原版请求、异步阶段和完成标志。两项使用不同的实体。未先观察到请求、重复目标、指向其他场景或其他并发请求时停止。在这段时间只调度同一实例的 SceneLoadingSystem。请求消失后用 Unity 场景查询复核实际结果。即使 WorldLoadingFinished 已返回，也要等待这些步骤完成才能应用初始状态，等待期间不再调用原版世界加载器。日志包含 scene-world、scene-leave-loader、scene-ui 和各自的 scene-transition-ready。

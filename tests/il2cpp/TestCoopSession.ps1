@@ -603,6 +603,17 @@ if($ProcessPair) {
         $released=@($rows|Where-Object action -eq 'opening-entities-released')
         $index=@($rows|Where-Object action -eq 'opening-index-bound')
         $registered=@($rows|Where-Object action -eq 'opening-actors-registered')
+        $stagedActors=@($rows|Where-Object action -eq 'replica-bind-actors')
+        $appliedActors=@($rows|Where-Object action -eq 'replica-actors-applied')
+        if($role -eq 'guest'){
+            if($stagedActors.Count -ne 1 -or $appliedActors.Count -ne 1 -or
+                $index[0].line -ge $stagedActors[0].line -or $stagedActors[0].line -ge $appliedActors[0].line -or
+                $appliedActors[0].line -ge $registered[0].line -or
+                $stagedActors[0].data.generation -ne $appliedActors[0].data.generation -or
+                $stagedActors[0].data.revision -ne $appliedActors[0].data.revision){
+                throw 'Guest actor mapping was unavailable during the isolated baseline'
+            }
+        }elseif($stagedActors.Count -ne 0 -or $appliedActors.Count -ne 0){throw 'Host entered the guest baseline'}
         if($registered.Count -ne 1 -or $registered[0].line -le $index[0].line -or
             $registered[0].line -ge $initialClock[0].line -or $registered[0].data.generation -ne $start[0].world -or
             $registered[0].data.revision -ne $start[0].revision){throw "Wrong $role opening registration"}

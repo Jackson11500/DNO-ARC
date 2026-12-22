@@ -100,6 +100,55 @@ namespace DnoCoop.Il2Cpp
 
         internal NativeOpening.Index Index {get;private set;}
 
+        bool applying;
+        int? loadedRevision;
+
+        // Mapping is copied at LoadNavigations. The isolated baseline binder
+        // needs local identities before it can report that it bound anything.
+        // Publication to ordinary input and gameplay stays behind ReadFrozen.
+        internal IOpeningActors ApplyLoaded(NativeSaveFacts facts,ulong tick,Action<IOpeningActors> apply)
+        {
+            var launch=hooks as NativeLaunch;
+            if(host || launch==null || !applying || !submitted || !launch.Loader.Mapped ||
+                !replica.NeedsBinding || replica.Sequence!=sequence || hooks.SimulatedSteps!=0 ||
+                hooks.CompletedTick!=tick || Index!=null || drained || apply==null)
+                throw new InvalidOperationException("Outside guest actor binding");
+            CheckWorld();
+            using(var manager=new N.Ref(N.ExactObject(N.Call(Handle,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                if(N.ValueCall(m,"get_World")!=Handle)throw new InvalidOperationException("Foreign entity manager");
+                trace.Mark("complete-jobs");
+                N.ValueCall(m,"CompleteAllJobs");
+                drained=true;
+                CheckWorld();
+                int revision=N.Int(N.ValueCall(m,"get_Version"));
+                SealOpening(facts,revision);
+                Opening.CheckLoaded(revision);
+                trace.Mark("replica-bind-actors",new {tick,revision,generation=sequence});
+                apply(Index);
+                CheckWorld();
+                if(!replica.NeedsBinding || hooks.CompletedTick!=tick || hooks.SimulatedSteps!=0 ||
+                    N.ValueCall(m,"get_World")!=Handle || N.Int(N.ValueCall(m,"get_Version"))!=revision)
+                    throw new InvalidOperationException("Guest actor binding changed");
+                loadedRevision=revision;
+                trace.Mark("replica-actors-applied",new {tick,revision,generation=sequence});
+                return Index;
+            }
+        }
+
+        internal void FinishReplicaOpening(NativeSaveFacts facts,int revision)
+        {
+            CheckReplica(RootBoundary.Simulation);
+            if(!replica.FrozenAndBound || applying)throw new InvalidOperationException("Outside guest actor binding");
+            if(hooks is NativeLaunch)
+            {
+                if(Index==null || loadedRevision!=revision || Index.Generation!=sequence)
+                    throw new InvalidOperationException("Guest actor binding changed");
+            }
+            else SealOpening(facts,revision);
+        }
+
         internal void SealOpening(NativeSaveFacts facts,int revision)
         {
             CheckWorld();
@@ -550,7 +599,9 @@ namespace DnoCoop.Il2Cpp
             {
                 if(replica.NeedsBinding) trace.Mark("apply-baseline");
                 if(replica.NeedsStart) trace.Mark("deferred-start");
-                replica.BeforeSimulation();
+                applying=replica.NeedsBinding;
+                try {replica.BeforeSimulation();}
+                finally {applying=false;}
             }
             CheckReplica(phase);
         }

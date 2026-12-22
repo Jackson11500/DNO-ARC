@@ -233,6 +233,20 @@ static partial class TestReplicaGuard
         internal NativeLaunch Launch;
         public NativeWorldBinding Binding {get;set;}
         public bool InstalledFor(ReplicaFrameGate gate){return Launch!=null && gate==Launch.GuestGate;}
+        public IOpeningActors BoundActors {get;private set;}
+        public void ApplyBaseline(IOpeningActors actors)
+        {
+            var d=Native.Active;
+            if(d.Host || d.Jobs!=1 || d.NativeMaps!=1 || d.LocalSteps!=0 || d.ActorRegistrations!=0 ||
+                d.OpeningActors!=null || BoundActors!=null || actors.Generation!=d.Generation ||
+                actors.UnitToken(42)!=d.Friendly || !actors.MatchesUnit(42,d.Friendly,17,false) ||
+                (actors.BuildingToken(57,330)!=0)!=d.OpeningBuilding || d.World.Starts!=0 ||
+                !d.Replica.NeedsBinding || d.Replica.FrozenAndBound)
+                throw new Exception("binding before the actor map or after public registration");
+            ApplyBaseline();
+            if(d.LoaderFault=="bind-drift")++d.Version;
+            if(d.LoaderFault!="bind-lost")BoundActors=actors;
+        }
         public void RequestUnload()
         {
             if(!Launch.ClosingSubmittedGuest || UnloadSteps!=0 || Native.Active.UnloadUpdates!=0 ||
@@ -484,8 +498,9 @@ static partial class TestCoopSession
         bool inactive=fault=="schedule-guest-inactive-scene";
         bool ui=fault=="schedule-guest-inactive-ui";
         bool marker=fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit";
-        guest.Released=ui || marker;
-        guest.LoaderFault=marker?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
+        bool binding=fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost";
+        guest.Released=ui || marker || binding;
+        guest.LoaderFault=marker || binding?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
         {
@@ -504,8 +519,17 @@ static partial class TestCoopSession
             });
             Check(guest.Validated>0 && guest.Replica.Sequence==guest.Generation &&
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
-                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker?2:0),
+                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker || binding?2:0),
                 "guest failure at native submission boundary "+submitted);
+            if(binding)
+            {
+                var log=File.ReadAllText(target.TracePath);
+                Check(guest.World.Baselines==1 && guest.StartAttempts==0 && !target.Running &&
+                    guest.ActorRegistrations==0 && guest.IndexItems==null && guest.OpeningActors==null &&
+                    log.Contains("replica-bind-actors") && !log.Contains("replica-actors-applied") &&
+                    !log.Contains("local-confirmed") && (guest.LoaderFault!="bind-drift" || log.Contains("guest-actors-drift")),
+                    "failed baseline cannot publish the guest's actor table "+fault);
+            }
             if(marker)
             {
                 var log=File.ReadAllText(target.TracePath);
@@ -563,6 +587,7 @@ static partial class TestCoopSession
         var room=rooms[host?0:1];
         if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
             fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui" ||
+            fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost" ||
             fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit")
         {
             GuestTransferFailure(fault,drivers,rooms,dir,identity);

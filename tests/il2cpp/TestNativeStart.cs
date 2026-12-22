@@ -501,6 +501,13 @@ namespace DnoCoop.Il2Cpp
             Reject(begin, "membership loss during preparation releases all assets");
             room.OnTick = null;
             room.Ready = true;
+            room.Polls=0;
+            bool framesMatch=true;
+            room.OnTick=r=>{if(r.Polls==2)framesMatch=false;};
+            Reject(()=>NativeStart.BeginHost(menu,room,selected,()=>framesMatch),
+                "last poll invalidates a previously accepted frame before native submission");
+            Check(!NativeStart.PendingStart && room.Ready && room.Polls==2,"no unload owed before StartNewGame");
+            room.OnTick=null;
             begin();
             P settings = Native.ActiveSettings;
             var changed=selected.Freeze();

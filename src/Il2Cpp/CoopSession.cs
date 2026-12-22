@@ -286,6 +286,8 @@ namespace DnoCoop.Il2Cpp
                 if(!room.Active || !room.Started || !selected.Same(room.Selection))
                     throw new IOException("Host changed during capture");
                 CheckFrozen();
+                if(room.ConfirmedFrames(saveVersion,fogCells)!=room.PartyRoster)
+                    throw new InvalidOperationException("Guest frame changed during capture");
                 room.HostWorldReady();
                 trace.Mark("host-ready");
             }

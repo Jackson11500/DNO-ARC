@@ -18,6 +18,8 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 大厅准备只确认选图。客机的 CoopSession 到达首个受控模拟边界，检查本地调度、拦截和零模拟步数后，在原可靠 Control 连接发送一次 DNE1 类型 5。25 字节消息带 revision、epoch、全员名单掩码、原版保存版本和迷雾格数。房主在开始前监听，按传输层 SourceSlot 记一次，迟到的其他版本或名单不计。相同重复包不增加人数，矛盾或格式不合中止，缺人超过 30 秒不提交。交接前解除订阅，沿用传输层对迟到大厅消息的隔离。这个回执描述本端状态，不能代替对远端世界数据的独立校验。
 
+创建设置前后都在 Room.Tick 后重新核对本局所有客机的回执，采集结束、调用 HostWorldReady 前再核对一次。如果原版尚未接管、设置也已销毁，记录 host-start-not-submitted 并允许按原菜单空闲条件收尾。已经进入 StartNewGame 后抛出的异常仍须等待实际卸载。-Scenario frames 包括全员确认以后、原生调用以前同一客机又提交冲突格数的场景。
+
 等待时不得探测新图或执行房主原版模拟。HostFrameGate 仅在 WorldSubmitted 后执行首次探测，仍能拦住同步生成后的第一步。按相同 epoch 和 revision 核对两端，客机 guest-frame-ready 在 transfer 前，房主 frames-ready 的 mask 须等于 roster 且早于 start-new-game。wait-frames 只在名单变化时记录。用 -Scenario frames 验证提前模拟、冲突、格式不合、重复和迟到，另用 TestHostFrameGate.ps1 核对等待期间零模拟。-ProcessPair 同时验证双端日志次序和实际回环传输。
 
 等待期间掉线时，双方先停输入和会话。停止动作失败记录 stop-pending，保留调度等待重试。只有从未提交世界、未执行模拟、客机未进入载入阶段，且原菜单、原始世界、管理器、任务状态和场景标志都证明仍在空闲菜单，才能记录 cancelled-in-menu 并撤回调度。调度仍须读回，已提交世界或已经启用隔离的客机仍走原卸载和恢复流程。-Scenario frames 还会在双方各自等待时关闭远端真实回环连接，并注入首次停止异常、场景忙和实体管理器变化。

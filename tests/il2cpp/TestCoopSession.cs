@@ -507,6 +507,7 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeStart
     {
         internal struct WorldSchema {internal int SaveVersion,FogCells;}
+        internal static bool PendingStart {get{return Native.Active.Started!=0;}}
         internal static IntPtr SubmittedSettings(LobbySelection selected)
         {
             return Native.Active.Started==1 && selected.Map==-119?(IntPtr)961:IntPtr.Zero;
@@ -519,7 +520,10 @@ namespace DnoCoop.Il2Cpp
         internal static void BeginHost(IntPtr menu,Room room,LobbySelection selected,Func<bool> guard)
         {
             if(!guard() || menu!=Native.Active.Menu)throw new Exception("unfenced start");
-            Native.Active.BeginHost(room,selected);
+            var d=Native.Active;
+            if(d.LastHostPoll!=null)d.LastHostPoll();
+            if(!guard())throw new InvalidOperationException("lost frame before StartNewGame");
+            d.BeginHost(room,selected);
         }
         internal static bool ReleaseAfterUnload(IntPtr menu){return menu==(IntPtr)200;}
     }
@@ -806,6 +810,7 @@ static partial class TestCoopSession
                 };
             }
         }
+        internal Action LastHostPoll;
         public int Started, Validated, Applied, Seen, TimeChanges, Stopped;
         public bool Released, Host, Bound=true, Enabled=true;
         public bool Armed(bool host,LobbySelection s) { Native.Active=this;return Host==host && Enabled; }
@@ -1198,6 +1203,22 @@ static partial class TestCoopSession
                 Abort(sessions[1].Boundary,drivers[1],"early guest step cannot acknowledge a frame");
                 Check(drivers[0].Started==0 && File.ReadAllText(sessions[1].TracePath).Contains("guest-early-step"),
                     "lost guest isolation fails before generation");
+                return;
+            }
+            if(fault=="frame-final")
+            {
+                drivers[0].LastHostPoll=()=>{
+                    rooms[1].ReportGuestFrame(14,9);
+                    Wait(()=>{
+                        try {rooms[0].ConfirmedFrames(14,4);return false;}
+                        catch(InvalidOperationException error){return error.Message=="Conflicting guest frame";}
+                    },()=>{rooms[1].Tick();rooms[0].Tick();});
+                };
+                Abort(()=>Wait(()=>false,poll),drivers[0],"late conflict cancels allocation");
+                string log=File.ReadAllText(sessions[0].TracePath);
+                Check(drivers[0].Started==0 && !sessions[0].WorldSubmitted && drivers[0].Captures==0 &&
+                    log.Contains("frames-ready") && log.Contains("guest-frame-conflict") &&
+                    log.Contains("host-start-not-submitted"),"conflict after all receipts cannot enter the game");
                 return;
             }
             if(fault=="frame-conflict" || fault=="frame-schema")
@@ -2585,6 +2606,7 @@ static partial class TestCoopSession
             Run(3,"frame-late");
             Run(3,"frame-schema");
             Run(3,"frame-conflict");
+            Run(2,"frame-final");
         }
         if(handoff || args.Length==0 || focus=="opening")
         {

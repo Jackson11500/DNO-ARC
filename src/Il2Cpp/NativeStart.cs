@@ -394,6 +394,9 @@ namespace DnoCoop.Il2Cpp
             LobbySelection current = room.Selection;
             Require(room.IsHost && room.Started && !room.HandedOff && room.Ready && current != null &&
                 expected.Same(current), "roster or selection changed");
+            // The poll can surface a conflicting receipt from a player
+            // who is still present. Check the full frame contract again.
+            Require(worldCaptureArmed(), "world capture changed during poll");
         }
 
         internal static void BeginHost(P menu, Room room, LobbySelection expected, Func<bool> worldCaptureArmed)

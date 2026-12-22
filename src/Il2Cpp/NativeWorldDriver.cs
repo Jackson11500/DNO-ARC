@@ -202,10 +202,26 @@ namespace DnoCoop.Il2Cpp
             P menu=Preflight();
             submitted=true;
             trace.Mark("start-new-game");
-            NativeStart.BeginHost(menu,room,selected.Freeze(),()=>{
-                Guard();
-                return menu==hooks.Menu && hooks.Game.CaptureContractVerified;
-            });
+            try
+            {
+                NativeStart.BeginHost(menu,room,selected.Freeze(),()=>{
+                    Guard();
+                    return menu==hooks.Menu && hooks.Game.CaptureContractVerified &&
+                        room.ConfirmedFrames(version,cells)==room.PartyRoster;
+                });
+            }
+            catch
+            {
+                // Before StartNewGame the native owner destroys every
+                // private settings object on failure. Once entered, even
+                // an exception can leave those settings with the loader.
+                if(!NativeStart.PendingStart)
+                {
+                    submitted=false;
+                    trace.Event("host-start-not-submitted",new {tick=hooks.CompletedTick});
+                }
+                throw;
+            }
         }
 
         internal P Handle { get { return binding==null ? P.Zero : binding.Root.Value; } }

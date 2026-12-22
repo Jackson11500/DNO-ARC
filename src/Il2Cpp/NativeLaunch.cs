@@ -16,7 +16,7 @@ namespace DnoCoop.Il2Cpp
         readonly bool host;
         readonly LobbySelection selected;
         readonly NativeWorldBinding binding;
-        readonly IntPtr menu;
+        readonly IntPtr menu,origin;
         readonly INativeMapWorld game;
         readonly IReplicaFrameWorld filters;
         readonly Action<string> log;
@@ -25,7 +25,7 @@ namespace DnoCoop.Il2Cpp
         CoopSession session;
         int version,cells;
         bool attempted,installed,attaching,stopping,stopped,detached,busy,failed;
-        bool reportedStop,reportedPollError;
+        bool reportedStop,reportedPollError,reportedIdle,stopInProgress,stopFailed;
 
         internal NativeLaunch(Room room,INativeMapWorld game,IReplicaFrameWorld filters,Action<string> log)
         {
@@ -43,6 +43,7 @@ namespace DnoCoop.Il2Cpp
             binding=game.WorldBinding;
             menu=game.Menu;
             Require(binding!=null && binding.Generation!=0 && binding.Matches());
+            origin=binding.Root.Value;
             if(!host)
             {
                 guest=new ReplicaFrameGate(binding,filters,log);
@@ -155,7 +156,9 @@ namespace DnoCoop.Il2Cpp
             {
                 if(stopping || stopped)return game.Menu;
                 Require(Owner && menu!=IntPtr.Zero && game.Menu==menu && binding.Matches() &&
-                    NativeLoad.CanSubmit(menu,binding.Root.Value,binding.RawSequence));
+                    (session!=null && session.WorldSubmitted?
+                        NativeLoad.CanSubmit(menu,binding.Root.Value,binding.RawSequence):
+                        NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence)));
                 return menu;
             }
         }
@@ -268,12 +271,30 @@ namespace DnoCoop.Il2Cpp
             guest.SetPresentationTick(tick);
         }
 
+        // After submission, even an exception can mean that the native
+        // loader owns our objects. Only a positive unload can release them.
+        internal bool CancelledInMenu
+        {
+            get
+            {
+                if(!Owner || !stopped || session==null || session.WorldSubmitted ||
+                    SimulatedSteps!=0 || (!host && Replica.Sequence!=0) ||
+                    game.WorldBinding!=binding || game.Menu!=menu ||
+                    !NativeLoad.IdleMenu(menu,origin,binding.RawSequence))return false;
+                if(!reportedIdle){reportedIdle=true;Report("cancelled-in-menu");}
+                return true;
+            }
+        }
+        public bool CanRelease { get {return stopped && (game.Unloaded || CancelledInMenu);} }
+
         public void Stop()
         {
-            Require(Owner);
+            Require(Owner && !stopInProgress);
             if(stopped)return;
-            stopping=stopped=true;
-            game.Stop();
+            stopping=stopInProgress=true;
+            try {game.Stop();stopped=true;stopFailed=false;}
+            catch(Exception e){if(!stopFailed)Report("stop-pending",e);stopFailed=true;throw;}
+            finally {stopInProgress=false;}
         }
 
         // Called outside the roots. Returning true retains all interception
@@ -304,18 +325,19 @@ namespace DnoCoop.Il2Cpp
                     reportedStop=true;
                     Report(Faulted?"stopping-fault":session==null?"cancel-registration":"stopping");
                 }
+                if(stopFailed)Stop();
                 if(!installed || host)
                 {
                     if(authority!=null)authority.HoldForUnload();
                     if(session!=null)session.Dispose();
                     else room.Dispose();
                     Stop();
-                    if(session!=null && (!game.Unloaded || !session.ReleaseAfterUnload(Menu)))return true;
+                    if(session!=null && !session.ReleaseAfterUnload(Menu))return true;
                     if(authority!=null && authority.Poll(now,true))return true;
                 }
                 else
                 {
-                    if(guest.AwaitingConfirmation && game.Unloaded)guest.ConfirmUnload();
+                    if(guest.AwaitingConfirmation && CanRelease)guest.ConfirmUnload();
                     if(guest.Poll(now,true,session==null))return true;
                     if(session==null)room.Dispose();
                     Stop();

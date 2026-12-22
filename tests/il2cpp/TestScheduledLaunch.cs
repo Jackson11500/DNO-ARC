@@ -344,6 +344,47 @@ static partial class TestCoopSession
         Check(launch.Poll(1,false) && launch.ReadyToAttach,"installed roots");
         var session=launch.Attach(dir,identity);
         DeniedSchedule(()=>launch.Attach(dir,identity),"duplicate attachment");
+        if(fault.EndsWith("-waiting",StringComparison.Ordinal))
+        {
+            loop.Frame();
+            Check(!session.WorldSubmitted && !launch.CanRelease && loop.Simulations==0,
+                "no world and no automatic release while waiting for the party "+fault);
+            d.MenuBusy=d.FailStop=true;
+            if(host)DeniedSchedule(()=>launch.Poll(2,true),"failed stop leaves the host schedule held");
+            else Check(launch.Poll(2,true),"guest waits for initialization to stop");
+            loop.Frame();
+            Check(launch.Poll(3,false) && d.Stopped==1 && !loop.Closing && !launch.CanRelease &&
+                !d.Unloaded && loop.Simulations==0,"retry stop without retiring a busy menu "+fault);
+            d.MenuBusy=false;
+            d.MenuChanged=true;
+            loop.Frame();
+            Check(launch.Poll(4,false) && !loop.Closing && !launch.CanRelease,
+                "foreign manager cannot stand in for an idle origin "+fault);
+            d.MenuChanged=false;
+            loop.Frame();
+            Check(launch.Poll(5,false) && launch.CanRelease && loop.Closing && !d.Unloaded,
+                "cancel verified in original vacant menu "+fault);
+            Check(!launch.Poll(6,false) && loop.Simulations==0 && d.Loads==0 && d.Started==0 &&
+                d.Stopped==1 && RootDispatch.Active==null && Native.Pins==0,
+                "waiting room released without a fake world unload "+fault);
+            return;
+        }
+        if(fault.EndsWith("-drop",StringComparison.Ordinal))
+        {
+            loop.Frame();
+            rooms[host?1:0].Dispose();
+            Wait(()=>launch.Faulted,()=>{
+                try {loop.Frame();}
+                catch(IOException){if(!launch.Faulted)throw;}
+            });
+            Check(!session.WorldSubmitted && d.Started==0 && d.Loads==0 && !d.Unloaded &&
+                loop.Simulations==0 && d.Stopped==1,"disconnect before world transfer "+fault);
+            bool held=launch.Poll(2,true);
+            for(int k=3;held && k<9;++k){loop.Frame();held=launch.Poll(k,false);}
+            Check(!held && !d.Unloaded && RootDispatch.Active==null && d.Stopped==1 && Native.Pins==0,
+                "disconnect releases verified menu for another room "+fault);
+            return;
+        }
         if(fault=="schedule-host-attach")
         {
             var other=room.Selection.Freeze();
@@ -367,6 +408,8 @@ static partial class TestCoopSession
             else {d.World.InputFiltered=false;loop.Frame();d.World.InputFiltered=true;}
             Check(launch.Faulted && d.Started==0 && d.Loads==0,"filter loss fails closed");
         }
+        // An unrelated scene transition is not proof of an idle menu.
+        d.MenuBusy=true;
         Check(launch.Poll(2,true) && loop.Simulations==0,"remain frozen during teardown");
         d.Unloaded=true;
         if(!host)d.World.Removed=d.World.SequenceNumber;

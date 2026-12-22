@@ -217,6 +217,7 @@ namespace DnoCoop.Il2Cpp
         // during StartNewGame. Never destroy game-supplied objects by inference.
         static readonly List<N.Ref> owned = new List<N.Ref>();
         static bool starting;
+        internal static bool PendingStart { get { return starting || owned.Count!=0; } }
 
         static P Own(P obj, string type)
         {

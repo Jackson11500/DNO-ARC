@@ -58,6 +58,7 @@ namespace DnoCoop.Il2Cpp
         NativeWorldBinding WorldBinding { get; }
         ulong WorldSequence { get; }
         bool OwnsWorld { get; }
+        bool CanRelease { get; }
         bool DecoderVerified { get; }
         ReplicaLifecycle Replica { get; }
         RootBoundary CurrentBoundary { get; }
@@ -238,6 +239,7 @@ namespace DnoCoop.Il2Cpp
                 if(driver.SimulatedSteps!=0)throw new InvalidOperationException("Guest advanced before launch");
                 if(!guestReported)
                 {
+                    if(driver.Menu==IntPtr.Zero)throw new InvalidOperationException("Guest menu lost before launch");
                     room.ReportGuestFrame(saveVersion,fogCells);
                     guestReported=true;
                     trace.Mark("guest-frame-ready",new { roster=room.PartyRoster,saveVersion,fogCells });

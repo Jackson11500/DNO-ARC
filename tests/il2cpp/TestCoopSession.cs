@@ -491,6 +491,10 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeLoad
     {
         internal static void VerifyContract(){++Native.Active.LoadChecks;}
+        internal static bool IdleMenu(IntPtr menu,IntPtr world,ulong sequence)
+        {
+            return !Native.Active.MenuBusy && CanSubmit(menu,world,sequence);
+        }
         internal static bool CanSubmit(IntPtr menu,IntPtr world,ulong sequence)
         {
             var d=Native.Active;
@@ -701,6 +705,8 @@ static partial class TestCoopSession
         }
         public bool DecoderVerified {get;set;}
         public bool Unloaded {get;set;}
+        public bool CanRelease {get{return Unloaded;}}
+        internal bool MenuBusy,FailStop;
         public int Jobs,Loads;
         public bool ForeignManager,ChangeAtDrain,WrongSchema,Partial,DropIsolation;
         public int Readbacks,FogFences,FogReads,GuestWaits,FogRefresh,FogUploads,NextFogValue;
@@ -1031,6 +1037,7 @@ static partial class TestCoopSession
         }
         public void Stop()
         {
+            if(FailStop){FailStop=false;throw new InvalidOperationException("stop failed");}
             Stopped++;
             if(WorldBinding!=null && (Host || Replica.Sequence==0))WorldBinding.Dispose();
         }
@@ -2471,6 +2478,11 @@ static partial class TestCoopSession
         string focus=scenario?args[1]:null;
         if(handoff || args.Length==0 || focus=="frames")
         {
+            foreach(string role in new[]{"host","guest"})
+            {
+                Run(2,"schedule-"+role+"-waiting");
+                Run(2,"schedule-"+role+"-drop");
+            }
             Run(2,"frame-step");
             Run(3,"frame-late");
             Run(3,"frame-schema");

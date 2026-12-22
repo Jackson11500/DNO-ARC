@@ -10,6 +10,7 @@ namespace DnoCoop.Il2Cpp
 {
     internal static class NativeStart
     {
+        internal static bool PendingStart;
         internal static void Preflight(P menu, LobbySelection selection)
         {
             if (Native.Fault == "catalog" || menu != Native.Menu || selection.Map != -59)
@@ -498,6 +499,21 @@ namespace DnoCoop.Il2Cpp
             Native.Reset("");
             Check(NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence) &&
                 !NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence+1),"menu bound to live world sequence");
+            Check(NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0,
+                "idle menu proof uses the original manager");
+            NativeStart.PendingStart=true;
+            Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence),"pending host settings retain the gate");
+            NativeStart.PendingStart=false;
+            Native.State=4;
+            Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence),"mission transition is not idle");
+            foreach(var marker in new[]{"Components.RawComponents.LoadData","Components.RawComponents.LoadSceneInProgress",
+                "Components.RawComponents.UnloadSceneData","Components.SingletonComponents.GameRunningSingleton"})
+            {
+                Native.Reset(marker);
+                Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0 &&
+                    Native.Mutations==0,"busy scene cannot be retired "+marker);
+            }
+            Native.Reset("");
             Native.MenuManager=Native.OtherManager;
             Check(!NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0,
                 "menu manager cannot transfer to a different world");

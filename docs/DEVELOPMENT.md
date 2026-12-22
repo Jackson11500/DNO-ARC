@@ -14,6 +14,8 @@
 
 等待时不得探测新图或执行房主原版模拟。HostFrameGate 仅在 WorldSubmitted 后执行首次探测，仍能拦住同步生成后的第一步。按相同 epoch 和 revision 核对两端，客机 guest-frame-ready 在 transfer 前，房主 frames-ready 的 mask 须等于 roster 且早于 start-new-game。wait-frames 只在名单变化时记录。用 -Scenario frames 验证提前模拟、冲突、格式不合、重复和迟到，另用 TestHostFrameGate.ps1 核对等待期间零模拟。-ProcessPair 同时验证双端日志次序和实际回环传输。
 
+等待期间掉线时，双方先停输入和会话。停止动作失败记录 stop-pending，保留调度等待重试。只有从未提交世界、未执行模拟、客机未进入载入阶段，且原菜单、原始世界、管理器、任务状态和场景标志都证明仍在空闲菜单，才能记录 cancelled-in-menu 并撤回调度。调度仍须读回，已提交世界或已经启用隔离的客机仍走原卸载和恢复流程。-Scenario frames 还会在双方各自等待时关闭远端真实回环连接，并注入首次停止异常、场景忙和实体管理器变化。
+
 ## 暂停后进入游戏
 
 开局先在冻结边界核对本地实体与地图时间，再写 CurrentSessionTimeSingleton，回读成功才能 ConfirmLoaded。暂停、恢复和调速沿用同一单例，只修改 timeSpeed、lastTimeSpeed 和 dirty。按字段名取本机枚举，不能将网络速度直接强转为原版枚举。客机仍禁止运行模拟。写入失败立即中止本局，冻结回调不得再次写入已失效的目标。关闭时先冻结时钟再释放单例和写入器，离开模拟边界后不再写原生组件。

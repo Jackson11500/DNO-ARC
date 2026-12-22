@@ -509,7 +509,7 @@ namespace DnoCoop.Il2Cpp
                 if(!replica.UnloadStep())return false;
                 ReleaseBinding();
             }
-            if(!hooks.Game.Unloaded)return false;
+            if(!hooks.CanRelease)return false;
             return !submitted || (host ? NativeStart.ReleaseAfterUnload(menu) : NativeLoad.ReleaseAfterUnload(menu));
         }
 

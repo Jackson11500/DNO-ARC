@@ -80,7 +80,7 @@ namespace DnoCoop.Il2Cpp
         public int UnmanagedCount {get{return access.UnmanagedCount;}}
         public bool Unloaded(ulong generation)
         {
-            return generation==SequenceNumber && Installed && hooks.Unloaded(generation);
+            return generation==SequenceNumber && Installed && (hooks.Unloaded(generation) || launch.CancelledInMenu);
         }
 
         public void CompleteAllTrackedJobs(){access.CompleteAllTrackedJobs();}

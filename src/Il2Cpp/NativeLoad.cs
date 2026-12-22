@@ -320,6 +320,19 @@ namespace DnoCoop.Il2Cpp
                 return SameWorld(menu,manager.Value,world,sequence);
         }
 
+        // A cancelled handshake has no scene to unload. An unchanged menu
+        // alone is insufficient while another scene or game is transitioning.
+        internal static bool IdleMenu(P menu,P world,ulong sequence)
+        {
+            if(starting || owned!=null || NativeStart.PendingStart || !CanSubmit(menu,world,sequence))return false;
+            using(var manager=new N.Ref(N.ExactObject(N.Field(menu,"entityManager"),N.Class(Manager))))
+            using(var options=new N.Ref(N.StaticField(Options,"Instance")))
+                return SameWorld(menu,manager.Value,world,sequence) &&
+                    N.Int(N.Field(options.Value,"currentMissionOpenState"))==N.Int(N.StaticField(Open,"Menu")) &&
+                    Vacant(new N.SingletonReader(),manager.Value) && SameWorld(menu,manager.Value,world,sequence) &&
+                    !starting && owned==null && !NativeStart.PendingStart;
+        }
+
         static bool InMenu(P menu)
         {
             return N.Bool(N.Static("UnityEngine.Object", "CurrentThreadIsMainThread")) &&

@@ -590,6 +590,85 @@ namespace DnoCoop.Il2Cpp
                     N.Bool(N.ValueCall(buffer.Value,"get_ShouldPlayback")));
         }
 
+        const string RayOwner="Systems.GameStateSystems.GameState",Ray="Systems.GameStateSystems.RayState";
+        const string RayReference="Unity.Collections.NativeReference`1<"+Ray+">";
+
+        static bool SameRay(P a,P b)
+        {
+            return N.Bool(N.Static("System.Object","Equals",a,b));
+        }
+
+        static N.Ref RayBox()
+        {
+            var value=new N.Ref(N.StaticField(RayOwner,"RayState"));
+            try
+            {
+                QueueGuard(N.BoxShape(value.Value)==RayReference && N.Bool(N.ValueCall(value.Value,"get_IsCreated")));
+                return value;
+            }
+            catch {value.Dispose();throw;}
+        }
+
+        static N.Ref RayValue(P reference)
+        {
+            return new N.Ref(N.ExactObject(N.ValueCall(reference,"get_Value"),N.Class(Ray)));
+        }
+
+        // QueueCommandJob also consults the local cursor. An order from
+        // either player already has an explicit target. Do not let a pickup
+        // under the host's mouse override it. Only the host, after the job
+        // fence and inside the synchronous selection scope, can enter here.
+        void WithNeutralRay(P owner,P manager,int revision,Action submit)
+        {
+            Action verify=()=>QueueGuard(host && insideQueue && currentWorld()==owner &&
+                N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
+                N.ValueCall(manager,"get_World")==owner && N.Int(N.ValueCall(manager,"get_Version"))==revision);
+            verify();
+            using(var reference=RayBox())
+            using(var saved=RayValue(reference.Value))
+            using(var empty=new N.Ref(N.EmptyBox(N.Class(Ray))))
+            {
+                P type=N.ObjectClass(reference.Value);
+                N.ExactMethod(type,"get_Value",false,Ray);
+                N.ExactMethod(type,"set_Value",false,"System.Void",Ray);
+                bool changed=!SameRay(saved.Value,empty.Value);
+                bool running=false;
+                verify();
+                try
+                {
+                    if(changed)N.ValueCall(reference.Value,"set_Value",N.Unbox(empty.Value));
+                    using(var live=RayBox())
+                    using(var neutral=RayValue(live.Value))
+                        QueueGuard(SameRay(neutral.Value,empty.Value));
+                    verify();
+                    running=true;
+                    submit();
+                    running=false;
+                }
+                finally
+                {
+                    verify();
+                    if(running)N.ValueCall(manager,"CompleteAllTrackedJobs");
+                    verify();
+                    using(var live=RayBox())
+                    using(var actual=RayValue(live.Value))
+                    {
+                        // Never overwrite a later input or a replacement world.
+                        if(!SameRay(actual.Value,saved.Value))
+                        {
+                            if(!changed || !SameRay(actual.Value,empty.Value))
+                                throw new InvalidOperationException("Native command ray changed");
+                            N.ValueCall(live.Value,"set_Value",N.Unbox(saved.Value));
+                            using(var restored=RayValue(live.Value))
+                                if(!SameRay(restored.Value,saved.Value))
+                                    throw new InvalidOperationException("Native command ray restoration failed");
+                        }
+                    }
+                    verify();
+                }
+            }
+        }
+
         // The context and command buffers come from the original live
         // system after the authoritative selection has been established.
         // Never retain them across requests, even within a paused frame.
@@ -602,6 +681,10 @@ namespace DnoCoop.Il2Cpp
                 QueueGuard(host && !disposed && currentWorld()==owner);
                 if(!queueVerified)
                 {
+                    QueueGuard(N.FieldShape(RayOwner,"RayState")==RayReference &&
+                        N.FieldShape(Commands+"/QueueCommandJob","RayState")==RayReference);
+                    N.ValueClass(N.Class(Ray));
+                    N.ExactMethod(N.Class("System.Object"),"Equals",true,"System.Boolean","System.Object","System.Object");
                     N.ExactMethod(N.Class(Commands),"CreateContext",false,Context,Commands);
                     N.ExactMethod(N.Class("Unity.Entities.SystemBase"),"get_Dependency",false,Job);
                     N.ExactMethod(N.Class(Commands),"ScheduleParallelQueueCommandJob",false,Job,
@@ -648,13 +731,18 @@ namespace DnoCoop.Il2Cpp
                             VerifyQueueSelection(instance,owner,order,roster)==revision);
                         phase="order-group";
                         NativeFormation.Confirm(currentWorld,group);
-                        phase="schedule";
-                        using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
-                            ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&delta)),N.Class(Job))))
-                        {
-                            phase="complete";
-                            CompleteQueue(fence.Value);
-                        }
+                        phase="command-ray";
+                        WithNeutralRay(owner,manager.Value,revision,()=>{
+                            float elapsed=delta;
+                            phase="schedule";
+                            using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
+                                ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&elapsed)),N.Class(Job))))
+                            {
+                                phase="complete";
+                                CompleteQueue(fence.Value);
+                            }
+                            phase="restore-ray";
+                        });
                     }
                     check();
                     QueueGuard(currentWorld()==owner && N.Call(instance,"get_World")==owner);

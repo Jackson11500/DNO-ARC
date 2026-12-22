@@ -392,6 +392,8 @@ if($Members){
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer|field|GroupId||Unity.Collections.NativeReference`1<System.Int32>',
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer/GetGroupIdJob|field|GroupId||Unity.Collections.NativeReference`1<System.Int32>',
         'DNO.Main|Utility.NativeContainers.FormationEnvironmentContainer/GetGroupIdJob|method|Execute|0|System.Void',
+        'DNO.Main|Systems.GameStateSystems.GameState|field|RayState||Unity.Collections.NativeReference`1<Systems.GameStateSystems.RayState>',
+        'DNO.Main|Systems.FightSystems.UnitCommandSystem/QueueCommandJob|field|RayState||Unity.Collections.NativeReference`1<Systems.GameStateSystems.RayState>',
         'DNO.Main|Components.Commands.CommandParameterData|field|parameter||System.Int32',
         'DNO.Main|Components.Commands.CommandModifyData|field|HasShift||System.Boolean',
         "$math|Unity.Mathematics.float2|field|x||System.Single",

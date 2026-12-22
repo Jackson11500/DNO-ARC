@@ -177,6 +177,8 @@ namespace DnoCoop.Il2Cpp
         internal static string FieldShape(string type,string name)
         {
             if(type==LayoutComponent && name=="Container")return LayoutData;
+            if((type=="Systems.GameStateSystems.GameState" || type=="Systems.FightSystems.UnitCommandSystem/QueueCommandJob")
+                && name=="RayState")return "Unity.Collections.NativeReference`1<Systems.GameStateSystems.RayState>";
             if((type==LayoutData || type==LayoutData+"/GetGroupIdJob") && name=="GroupId")return GroupReference;
             if(type==LayoutData && name=="SubGroupMap")return SubgroupShape;
             if(type==LayoutData)return LayoutShapes[Array.IndexOf(LayoutFields,name)];
@@ -269,6 +271,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static string BoxShape(P p)
         {
+            if(p==(P)195)return "Unity.Collections.NativeReference`1<Systems.GameStateSystems.RayState>";
             if(p==(P)190)return GroupReference;
             if(p==(P)186)return SubgroupShape;
             if(p==(P)188)return SubgroupIterator;

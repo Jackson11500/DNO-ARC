@@ -60,6 +60,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.FightSystems.UnitCommandSystem/Context")return (IntPtr)992;
             if(type=="Systems.FightSystems.UnitCommandSystem/EnqueueCommand")return (IntPtr)990;
             if(type==LayoutData+"/GetGroupIdJob")return (IntPtr)189;
+            if(type=="Systems.GameStateSystems.RayState")return (IntPtr)191;
             if(type==LayoutComponent)return (IntPtr)176;
             if(type==LayoutData)return (IntPtr)177;
             if(type=="Unity.Mathematics.int2")return (IntPtr)178;
@@ -195,6 +196,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)11 && (int)value>=2100 && (int)value<2200 && Active.SelectedForJob!=null)return value;
             if(type==(IntPtr)11 && value==(IntPtr)180 || type==(IntPtr)87 && value==(IntPtr)185)return value;
+            if(type==(IntPtr)191 && (int)value>=192 && (int)value<=194)return value;
             if(type==(IntPtr)11 && value==(IntPtr)169)return value;
             if(type==(IntPtr)171 && (int)value>=172 && (int)value<=174)return value;
             if(type==(IntPtr)160 && value==(IntPtr)165)return value;
@@ -226,6 +228,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="System.Object" && name=="Equals" && args.Length==2 && args[0]==(IntPtr)140 && args[1]==(IntPtr)140)
                 return (IntPtr)(Active.Dirty && Active.SavedSpeed==Active.NextSpeed &&
                     Active.SavedLast==Active.NextLast && Active.ClockFault!="ignored"?1:0);
+            if(type=="System.Object" && name=="Equals" && args.Length==2 &&
+                (int)args[0]>=192 && (int)args[0]<=194 && (int)args[1]>=192 && (int)args[1]<=194)
+                return (IntPtr)(args[0]==args[1]?1:0);
             if(type=="System.Object" && name=="Equals" && args.Length==2)
                 return (IntPtr)(Active.CountCopies[args[0]].SequenceEqual(Active.CountCopies[args[1]])?1:0);
             if(name=="CurrentThreadIsMainThread")return (IntPtr)1;
@@ -357,6 +362,27 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)987 || value==(IntPtr)983)return PrefabCall(value,name,args);
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)981 || args[0]==(IntPtr)982))
                 return (IntPtr)(args[0]==(IntPtr)982 && Active.CatalogFault=="gone"?0:1);
+            if(value==(IntPtr)195)
+            {
+                if(!Active.Host || !Active.JobOpen || !Active.BeforeJob)throw new Exception("foreign ray");
+                if(name=="get_IsCreated")return (IntPtr)(Active.JobFault=="ray-uncreated"?0:1);
+                if(name=="get_Value")return (IntPtr)Active.CursorRay;
+                if(name=="set_Value")
+                {
+                    if(Active.CursorRay==194 || (int)args[0]==194)throw new Exception("clobbered newer cursor");
+                    ++Active.RayWrites;
+                    if(Active.JobFault!="ray-ignore" && (Active.JobFault!="ray-stuck" || args[0]!=(IntPtr)192))
+                        Active.CursorRay=(int)args[0];
+                    return IntPtr.Zero;
+                }
+                throw new Exception("unexpected native ray operation");
+            }
+            if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
+                (Active.JobFault=="unfinished" || Active.JobFault=="ray-throw"))
+            {
+                ++Active.RayDrains;
+                return IntPtr.Zero;
+            }
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.SelectedForJob!=null)
             {
                 if(Active.JobOpen || Active.InArray || Active.InQuery)throw new Exception("unsafe host job drain");
@@ -379,7 +405,12 @@ namespace DnoCoop.Il2Cpp
                 if(name=="Complete")
                 {
                     if(value==(IntPtr)993)Active.BeforeJob=true;
-                    else Active.AfterJob=true;
+                    else
+                    {
+                        if(Active.CursorRay!=193)throw new Exception("ray restored before completion");
+                        Active.AfterJob=true;
+                        if(Active.JobFault=="ray-drift")Active.CursorRay=194;
+                    }
                     return IntPtr.Zero;
                 }
                 if(name=="get_IsCompleted")return (IntPtr)((value==(IntPtr)993?
@@ -1240,12 +1271,15 @@ static partial class TestCoopSession
         internal string JobFault;
         internal bool JobOpen,BeforeJob,AfterJob;
         internal int QueueJobs,Contexts,QueueSamples;
+        internal int CursorRay=192,RayWrites,RayDrains;
         internal unsafe IntPtr QueueJob(IntPtr[] args)
         {
             if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || Contexts!=QueueJobs+1 || QueueSamples!=Contexts || args.Length!=4 ||
                 args[0]!=(IntPtr)992 || args[1]!=(IntPtr)990 || args[2]!=(IntPtr)993 ||
                 *(float*)args[3]!=(Paused?0f:.016f))throw new Exception("wrong native scheduler scope");
+            if(CursorRay!=193)throw new Exception("host hover reached a cooperative order");
             ++QueueJobs;
+            if(JobFault=="ray-throw")throw new InvalidOperationException("scheduler threw");
             return (IntPtr)994;
         }
         public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action schedule)
@@ -2704,6 +2738,22 @@ static partial class TestCoopSession
                     fault=="buffer" || fault=="playback" || fault=="context" || fault=="changed-context" || fault=="duplicate" || fault=="unfinished"?1:0) &&
                 !d.Strike && d.Applied==0 && d.QueueJobs==(fault=="duplicate" || fault=="unfinished"?1:0),
                 "host selection restored and no replay "+fault);
+        }
+        foreach(string issue in new[]{"ray-uncreated","ray-ignore","ray-throw","ray-drift","ray-stuck","empty-ray"})
+        {
+            var d=Native.Active=new Driver(true){Enemy=true,JobFault=issue};
+            if(issue=="empty-ray")d.CursorRay=193;
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            {
+                if(issue=="empty-ray")
+                    Check(roster.Commit(attack,1).Code==ResultCode.Committed && d.RayWrites==0 && d.CursorRay==193,
+                        "do not write an already neutral host ray");
+                else DeniedSchedule(()=>roster.Commit(attack,1),"reject unsafe cursor "+issue);
+            }
+            int expected=issue=="ray-drift"?194:issue=="empty-ray" || issue=="ray-stuck"?193:192;
+            Check(d.CursorRay==expected && d.RayDrains==(issue=="ray-throw"?1:0) && d.SelectedForJob==null &&
+                (issue=="empty-ray" || !d.Strike) && d.QueueJobs==(issue=="ray-uncreated" || issue=="ray-ignore"?0:1) &&
+                Native.Pins==0,"restore host ray only if still owned "+issue);
         }
         foreach(string issue in new[]{"no-increment","double-increment","order-drift"})
         {

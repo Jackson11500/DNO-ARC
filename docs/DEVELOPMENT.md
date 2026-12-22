@@ -198,6 +198,8 @@ Unity 的默认世界可能跨地图复用。客机通知启动完成前、双�
 
 ## 移动、攻击移动和巡逻
 
+移动和攻击的目标已在命令中确定。为防止房主悬停的资源或敌军改变任一玩家的指令，房主原版队列作业在已完成前置作业并核对本机选择后，暂时将 GameState.RayState.Value 置为原版默认值。完成作业后恢复并回读，原值已空则不写。异常时等待已跟踪作业，不向替代世界或后来的新输入写回。日志 host-queue-failed 的 command-ray、restore-ray 和 order-ray-drift、order-ray-restore 用于定位。此处假设 Unity 主线程在一次同步调用中持有同一引用，其他作业不会并发读取。不同于旧版独立光标容器，真实接入前必须实测这一点。
+
 决定部队如何排队的兵种分组和游戏每次分配的指令编号分开处理。房主通过本局检查后，在原版移动或攻击命令构造之前等待已跟踪作业，使用 FormationEnvironmentContainer.GroupId 构造本机 GetGroupIdJob 并调用一次 Execute。假设旧值非负且执行后恰好加一，排入原版队列前重读。不同步时记录 order-group-drift，停止提交。host-unit-queue 包含 group。后续失败不回拨编号。客机既不分配也不上传该编号。原版构造、作业时序和编号规律待测。
 
 两端的分组都取自本局 FormationEnvironmentContainer.SubGroupMap。按本地已注册的存活单位找兵种 ObjectId，按兵种去重再查。沿用原适配器的 TryGetFirstValue 语义，存在子分组取首个分组，不存在时用原兵种。新版键、结果均为 ObjectId，第三个参数使用原版泛型迭代器。房主准备前后核对收到的完整分组集合。日志 formation-world 和 formation-missing 用于定位本机容器失效。尚需核实 IL2CPP 泛型装箱和引用参数。

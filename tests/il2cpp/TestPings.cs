@@ -21,6 +21,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.SceneManagement.LoadSceneMode")return (P)(member=="Single"?0:1);
             if(type=="Utility.EnumsStorage.WorldLoadState" && member=="ReadyToRun")return (P)27;
             if(type==SpeedType)return (P)(951+Array.IndexOf(SpeedValues,member));
+            if(type=="Systems.GameStateSystems.GameState" && member=="RayState")return (P)195;
             if(type=="Systems.GameStateSystems.GameState" && member=="ResourceState")return ReadHud();
             if(type=="Utility.ResourceUtility" && member=="EntityContainer")
             {

@@ -26,7 +26,7 @@ namespace Doorstop
         static readonly Callback callback = Poll;
         static readonly Stopwatch clock = new Stopwatch();
         static readonly string[] dependencies = { "DnoCoop.Core", "DnoCoop.Transport", "LiteNetLib" };
-        static string root, libs, logFile, fingerprint;
+        static string root, libs, logFile, fingerprint, data;
         static UIntPtr timer;
         static int started, busy;
         static long nextSearch;
@@ -35,6 +35,39 @@ namespace Doorstop
         static FrameProbe frameProbe;
         static RootDispatch rootProbe;
         static bool inspected;
+        static NativeMatch match;
+        // Only an installed native adapter may supply this factory. Without
+        // it, both the room handshake and the UI remain selection-only.
+        internal static Func<bool,P,string,NativeMatch> MatchFactory {get;set;}
+
+        internal static NativeMatch PrepareMatch(bool host,P owner)
+        {
+            if(match!=null)throw new InvalidOperationException("Previous world is still unloading");
+            var factory=MatchFactory;
+            return factory==null?null:factory(host,owner,data);
+        }
+
+        internal static void EnterMatch(NativeMatch prepared,ref Room room)
+        {
+            if(match!=null || prepared==null)throw new InvalidOperationException("No prepared world");
+            prepared.Claim(ref room,clock.ElapsedMilliseconds);
+            match=prepared;
+        }
+
+        internal static void CancelMatch(NativeMatch prepared)
+        {
+            if(prepared==null)return;
+            if(match!=null || prepared.Claimed)throw new InvalidOperationException("Conflicting world owner");
+            if(prepared.Poll(clock.ElapsedMilliseconds,false,true))match=prepared;
+        }
+
+        static void PollMatch(bool cancel)
+        {
+            TickProbe(true);
+            if(match.Poll(clock.ElapsedMilliseconds,frameProbe==null && rootProbe==null,cancel))return;
+            match=null;
+            nextSearch=clock.ElapsedMilliseconds+500;
+        }
 
         internal static void InspectLobby()
         {
@@ -98,7 +131,7 @@ namespace Doorstop
                     StringComparison.OrdinalIgnoreCase) || IntPtr.Size != 8) return;
                 if (Interlocked.Exchange(ref started,1) != 0) return;
                 root = Path.GetDirectoryName(exe);
-                string data = ReadDataRoot(root);
+                data = ReadDataRoot(root);
                 if (data == null) return;
                 string dir = Path.Combine(data, "artifacts", "il2cpp");
                 Directory.CreateDirectory(dir);
@@ -165,8 +198,13 @@ namespace Doorstop
                     verified = true;
                     Log("Unity main thread verified");
                 }
-                if (!N.Bool(N.Static("UnityEngine.Application","get_isPlaying")) ||
-                    N.Int(N.Static("UnityEngine.Time","get_frameCount")) < 10)
+                bool playing=N.Bool(N.Static("UnityEngine.Application","get_isPlaying"));
+                if(match!=null)
+                {
+                    PollMatch(!playing);
+                    return;
+                }
+                if (!playing || N.Int(N.Static("UnityEngine.Time","get_frameCount")) < 10)
                 {
                     TickProbe(true);
                     nextSearch = clock.ElapsedMilliseconds + 500;
@@ -180,6 +218,7 @@ namespace Doorstop
                     menu.Dispose();
                     menu = null;
                     Log("Menu detached");
+                    if(match!=null)return;
                 }
                 nextSearch = clock.ElapsedMilliseconds + 500;
                 menu = Menu.TryAttach(root);
@@ -194,12 +233,21 @@ namespace Doorstop
             }
             catch (Exception ex)
             {
-                TickProbe(true);
+                try { if (menu != null) menu.Dispose(); } catch { }
+                menu = null;
+                if(match!=null)
+                {
+                    // Even on observer failure, retain the cleanup timer until
+                    // the original roots and world release have been confirmed.
+                    if(!match.Closing)Log("Match interrupted error="+ex.GetType().Name);
+                    if(!match.Poll(clock.ElapsedMilliseconds,false,true))match=null;
+                    nextSearch=clock.ElapsedMilliseconds+500;
+                    return;
+                }
+                try { TickProbe(true); } catch { }
                 KillTimer(P.Zero,timer);
                 timer = UIntPtr.Zero;
                 Log("Menu disabled: " + ex);
-                try { if (menu != null) menu.Dispose(); } catch { }
-                menu = null;
             }
             finally { Interlocked.Exchange(ref busy,0); }
         }

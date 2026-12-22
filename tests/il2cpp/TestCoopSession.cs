@@ -967,8 +967,16 @@ static partial class TestCoopSession
                 rooms[i]=new Room(dir,"peer"+i,identity.GameHash);
                 drivers[i]=new Driver(i==0,true,players==6 ? ((1UL<<40)+(ulong)i) : 0);
                 drivers[i].HasSkills=i==0 && (fault=="skills" || fault=="skill-readback");
-                rooms[i].Configure((map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
-                    MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}},s=>true);
+                Func<int,int,LobbySelection> resolve=(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
+                    MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}};
+                if(fault!=null && fault.StartsWith("claim-",StringComparison.Ordinal) && i==(fault.Contains("host")?0:1))
+                {
+                    var adapter=drivers[i];
+                    if(i!=0)adapter.World.Binding=adapter.WorldBinding;
+                    adapter.Match=new NativeMatch(i==0,adapter,i==0?null:adapter.World,adapter.BindLaunch,dir,identity,Console.WriteLine);
+                    NativeMatch.ConfigureRoom(adapter.Match,rooms[i],resolve);
+                }
+                else rooms[i].Configure(resolve,s=>true);
                 if(i==0){rooms[0].HostOnAddress(port,"127.0.0.1");rooms[0].Select(-119,5,0);}
                 else rooms[i].Join("127.0.0.1",port,"");
             }
@@ -986,6 +994,11 @@ static partial class TestCoopSession
             }
             else rooms[0].Start(1);
             Wait(()=>rooms.All(r=>r.Started),lobby);
+            if(fault!=null && fault.StartsWith("claim-",StringComparison.Ordinal))
+            {
+                ClaimFailure(fault,drivers,rooms);
+                return;
+            }
             if(fault!=null && fault.StartsWith("schedule-",StringComparison.Ordinal))
             {
                 ScheduledFailure(fault,drivers,rooms,dir,identity);
@@ -2317,6 +2330,8 @@ static partial class TestCoopSession
             Console.WriteLine("Checks passed "+checks);
             return;
         }
+        foreach(string fault in new[]{"host-timeout","guest-filter","guest-abort","host-cancel"})
+            Run(2,"claim-"+fault);
         foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
             "host-drift","host-lost","guest-lost","guest-identity","host-attach"})
             Run(2,"schedule-"+fault);

@@ -104,10 +104,15 @@ static partial class TestCoopSession
         Wait(()=>room.Started,lobby);
         d.OpeningCrew=d.OpeningBuilding=d.OpeningOrders=d.LiveBars=true;
         if(!host){d.Friendly=(1UL<<42)+9;d.Primary=0;}
-        var launch=d.Schedule(room);
-        if(launch.ReadyToAttach || !launch.Poll(0,false) || !launch.ReadyToAttach)
+        var match=d.Match;
+        match.Claim(ref room,0);
+        if(room!=null || !match.Poll(0,false,false) || match.Launch!=null || RootDispatch.Active!=null)
+            throw new Exception("observation was not detached");
+        if(!match.Poll(0,true,false) || match.Launch==null || match.Launch.ReadyToAttach ||
+            match.Launch.Session!=null || !match.Poll(0,true,false) || match.Launch.Session==null)
             throw new Exception("missing controlled loop readback");
-        var session=launch.Attach(path,identity);
+        var launch=match.Launch;
+        var session=launch.Session;
         Action tick=d.Frame;
         try
         {
@@ -176,7 +181,7 @@ static partial class TestCoopSession
         }
         finally
         {
-            Check(d.ReleaseSchedule() && d.IndexItems==null && d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 &&
+            Check(d.ReleaseSchedule() && match.Closed && d.IndexItems==null && d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 &&
                 !File.Exists(d.Received),"released private transfer and all world handles");
         }
         // Identify just this run's generated trace. Do not scan previous
@@ -204,8 +209,12 @@ static partial class TestCoopSession
         using(var room=new Room(path,host?"host":"guest",id.GameHash))
         {
             var driver=new Driver(host,true,host?0UL:1UL<<40);
-            room.Configure((map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
-                MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}},s=>true);
+            driver.Tick=driver.LocalSteps=0;
+            Native.Active=driver;
+            if(!host)driver.World.Binding=driver.WorldBinding;
+            driver.Match=new NativeMatch(host,driver,host?null:driver.World,driver.BindLaunch,path,id,Console.WriteLine);
+            driver.Match.Configure(room,(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
+                MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}});
             if(host)
             {
                 room.HostOnAddress(port,"127.0.0.1");

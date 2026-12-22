@@ -24,6 +24,7 @@ namespace DnoCoop.Il2Cpp
         bool confirmed, canEdit, canLaunch;
         string lastRoster, lastMessage, selectionError;
         Room room;
+        NativeMatch prepared;
         bool visible, connected;
         string lastStatus;
         float pageScale = 1f;
@@ -251,7 +252,8 @@ namespace DnoCoop.Il2Cpp
                 Entrypoint.Log("Official map count " + maps.Length);
                 Entrypoint.Log("Perk maps=" + Array.FindAll(maps,m=>m.Bonuses.Items.Length>0).Length +
                     " icons=" + spriteHandles.Count);
-                room.ConfigureSelectionOnly((id,diff) => {
+                prepared=Entrypoint.PrepareMatch(hosting,owner.Value);
+                NativeMatch.ConfigureRoom(prepared,room,(id,diff) => {
                     var entry=Array.Find(maps,m=>m.Id==id);
                     if(entry!=null && entry.Mode==1 && entry.Group=="战争迷雾" && !MapCatalog.DlcInstalled())
                         throw new InvalidDataException("战争迷雾尚未安装或不可用。");
@@ -327,7 +329,8 @@ namespace DnoCoop.Il2Cpp
                 Put(mapLabel,map == null ? "等待关卡信息" : map.Title);
                 Put(difficultyLabel,level == null ? "尚未选择难度" : level.Name);
                 DrawTabs(map,level,edit);
-                Put(confirmLabel,launch ? "开始游戏" : room.IsHost ? (confirmed ? "全员已确认选图" : "等待队友确认选图") : confirmed ? "取消确认" : "确认选图");
+                Put(confirmLabel,launch ? "开始游戏" : prepared!=null && room.HasRules ?
+                    (room.IsHost ? "等待全员准备" : confirmed ? "取消准备" : "准备") : room.IsHost ? (confirmed ? "全员已确认选图" : "等待队友确认选图") : confirmed ? "取消确认" : "确认选图");
                 foreach (var c in new[] { prevLevel, nextLevel })
                     N.SetInt(c.Value,"set_interactable",edit && map != null && map.Difficulties.Length > 1 ? 1 : 0);
                 N.SetInt(confirm.Value,"set_interactable",edit && (launch || !room.IsHost) ? 1 : 0);
@@ -337,6 +340,7 @@ namespace DnoCoop.Il2Cpp
                 room.PendingEdit ? "正在同步房间请求" :
                 launch ? "全员已准备，任一队友均可开始游戏。" :
                 !string.IsNullOrEmpty(room.EditStatus) ? room.EditStatus :
+                prepared!=null && room.HasRules ? "全员准备后，任一队友均可开始游戏。" :
                 room.HasRules ? "确认设置后仍需等待原生开局适配。" : "当前可同步关卡设置，尚不能进入合作对局。");
             if (lastMessage != message) { Put(messageLabel,message); lastMessage = message; }
         }
@@ -412,6 +416,9 @@ namespace DnoCoop.Il2Cpp
             if (room == null) return;
             room.Dispose();
             room = null;
+            var pending=prepared;
+            prepared=null;
+            Entrypoint.CancelMatch(pending);
             maps=null;
             ClearBonuses();
             Entrypoint.Log("Lobby closed");
@@ -448,6 +455,22 @@ namespace DnoCoop.Il2Cpp
                 if (connected) EditSelection();
                 room.Tick();
                 if (!room.Active) { Status(room.Status()); Disconnect(); }
+                else if(room.Started)
+                {
+                    try
+                    {
+                        Entrypoint.EnterMatch(prepared,ref room);
+                        prepared=null;
+                        return false;
+                    }
+                    catch(Exception ex)
+                    {
+                        Entrypoint.Log("Room handoff refused role="+(room.IsHost?"host":"guest")+
+                            " error="+ex.GetType().Name);
+                        Disconnect();
+                        Status("联机开局条件已变化，请重新进入房间。");
+                    }
+                }
             }
             if (connected != (room != null)) SetRoomControls(room != null);
             if (connected) { DrawRoom(); UpdateList(); UpdateBonuses(); }
@@ -459,6 +482,7 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 Disconnect();
+                ClearBonuses();
                 foreach (var item in new[] { page, entry })
                     if (item != null && N.Alive(item.Value))
                     {

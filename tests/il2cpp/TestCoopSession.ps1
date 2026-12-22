@@ -33,7 +33,7 @@ $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
 $opts+=Join-Path $PSScriptRoot TestOpening.cs
-foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','ReplicaAccessContracts','NativeReplicaWorld'){
+foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','ReplicaAccessContracts','NativeReplicaWorld'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaCheck','WorldDirectory','WorldTransfer','WorldRecordReader'){
@@ -400,6 +400,21 @@ if($ProcessPair) {
     $summary=@()
     foreach($role in 'host','guest'){
         $stages=@($lines | Where-Object {$_ -cmatch ('^Coop launch stage=\S+ role='+$role+' ')})
+        $handoffs=@($lines | Where-Object {$_ -cmatch ('^Room handoff stage=\S+ role='+$role+' ')})
+        if($handoffs.Count -ne 3){throw "Unexpected $role handoff count"}
+        $last=0L
+        for($step=0;$step -lt 3;$step++){
+            $stage=@('claimed','attached','released')[$step]
+            if($handoffs[$step] -cnotmatch ('^Room handoff stage='+$stage+' role='+$role+
+                ' (epoch=\d+ revision=\d+) elapsedMs=(\d+)$')){
+                throw "Invalid $role handoff stage $stage"
+            }
+            if($step -eq 0){$selection=$Matches[1]}
+            if($selection -cne $Matches[1] -or [long]$Matches[2] -lt $last){throw "Inconsistent $role handoff"}
+            $last=[long]$Matches[2]
+        }
+        if($role -eq 'host'){$hostSelection=$selection}
+        elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
         $expected=@('registered','attached',$middle)
         if($role -eq 'guest'){$expected+=@('managed-display','managed-blocked','unmanaged-blocked')}
@@ -412,7 +427,7 @@ if($ProcessPair) {
                 throw "Missing or invalid $role launch stage $i"
             }
             if($i -eq 0){$binding=$Matches[1]}
-            if($binding -cne $Matches[1] -or ($i -le 2 -and [uint64]$Matches[2] -ne 0) -or
+            if(!$binding.StartsWith($selection+' ') -or $binding -cne $Matches[1] -or ($i -le 2 -and [uint64]$Matches[2] -ne 0) -or
                 [long]$Matches[3] -lt $elapsed){throw "Inconsistent $role launch timing or binding"}
             $elapsed=[long]$Matches[3]
         }

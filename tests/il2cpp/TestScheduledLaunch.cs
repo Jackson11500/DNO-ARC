@@ -188,6 +188,42 @@ static partial class TestCoopSession
         catch(InvalidOperationException){Check(true,message);}
     }
 
+    static void ClaimFailure(string fault,Driver[] drivers,Room[] rooms)
+    {
+        int slot=fault.Contains("host")?0:1;
+        var d=drivers[slot];
+        var match=d.Match;
+        drivers[1-slot].Stop();
+        Native.Active=d;
+        var source=rooms[slot];
+        var other=rooms[1-slot];
+        DeniedSchedule(()=>match.Claim(ref other,1),"cannot steal a different room");
+        Check(other!=null && source.Active && !match.Claimed,"failed claim preserves menu ownership");
+        match.Claim(ref source,1);
+        Check(source==null && match.Claimed && match.Poll(2,false,false) && RootDispatch.Active==null,
+            "no registration during observation");
+        var duplicate=rooms[slot];
+        DeniedSchedule(()=>match.Claim(ref duplicate,3),"no second claim");
+        bool pending;
+        if(fault=="claim-host-timeout")pending=match.Poll(15002,true,false);
+        else if(fault=="claim-guest-filter")
+        {
+            d.World.InputFiltered=false;
+            pending=match.Poll(4,true,false);
+        }
+        else if(fault=="claim-host-cancel")pending=match.Poll(4,false,true);
+        else
+        {
+            Check(match.Poll(4,true,false) && RootDispatch.Active!=null && d.Launch.Session==null,
+                "replica armed without attaching");
+            pending=match.Poll(5,false,false);
+        }
+        if(pending)pending=match.Poll(15003,true,false);
+        Check(!pending && match.Closed && !match.Poll(15004,true,true) && d.Stopped==1 &&
+            !duplicate.Active && d.Loads==0 && d.Started==0 && RootDispatch.Active==null && Native.Pins==0,
+            "claim failure cannot open a world or leak its transport "+fault);
+    }
+
     static void ScheduledFailure(string fault,Driver[] drivers,Room[] rooms,string dir,SessionManifest identity)
     {
         bool host=fault.StartsWith("schedule-host-",StringComparison.Ordinal);
@@ -258,6 +294,7 @@ static partial class TestCoopSession
     internal sealed partial class Driver
     {
         internal NativeLaunch Launch;
+        internal NativeMatch Match;
         internal int Frames;
         internal NativeLaunch Schedule(Room room)
         {
@@ -266,6 +303,14 @@ static partial class TestCoopSession
             if(!Host)World.Binding=WorldBinding;
             Launch=Host?new NativeLaunch(room,this,null,s=>Console.WriteLine(s)):
                 NativeReplicaWorld.Create(room,this,World,s=>Console.WriteLine(s));
+            BindLaunch(Launch);
+            Launch.Arm();
+            return Launch;
+        }
+
+        internal void BindLaunch(NativeLaunch value)
+        {
+            Launch=value;
             if(!Host)
             {
                 Replica=Launch.Replica;
@@ -274,14 +319,17 @@ static partial class TestCoopSession
                 World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
                 World.Fenced=()=>Launch.CurrentBoundary!=RootBoundary.None;
             }
-            Launch.Arm();
-            return Launch;
+        }
+
+        bool Scheduled(bool cancel)
+        {
+            return Match!=null?Match.Poll(++Frames,true,cancel):Launch.Poll(++Frames,cancel);
         }
 
         internal void Frame()
         {
             Native.Active=this;
-            if(!Launch.Poll(++Frames,false) || Launch.Faulted)throw new Exception("lost schedule");
+            if(!Scheduled(false) || Launch.Faulted)throw new Exception("lost schedule");
             RootDispatch.Active.Frame();
             if(Launch.Faulted)throw new Exception("launch failure: "+File.ReadAllText(Launch.Session.TracePath)
                 .Split('\n').LastOrDefault(row=>row.Contains("\"action\":\"failure\"")));
@@ -299,17 +347,17 @@ static partial class TestCoopSession
         {
             Native.Active=this;
             var loop=RootDispatch.Active;
-            if(!Launch.Poll(++Frames,true))return false;
+            if(!Scheduled(true))return false;
             int before=loop.Simulations;
             loop.Frame();
-            if(!Launch.Poll(++Frames,false) || before!=loop.Simulations)return false;
+            if(!Scheduled(false) || before!=loop.Simulations)return false;
             Unloaded=true;
             if(!Host)World.Removed=World.SequenceNumber;
             loop.Frame();
-            if(!Launch.Poll(++Frames,false) || Native.Pins==0)return false;
+            if(!Scheduled(false) || Native.Pins==0)return false;
             loop.Frame();
-            return !Launch.Poll(++Frames,false) && before==loop.Simulations && RootDispatch.Active==null &&
-                Stopped==1 && Native.Pins==0 && !Launch.Poll(++Frames,true) &&
+            return !Scheduled(false) && before==loop.Simulations && RootDispatch.Active==null &&
+                Stopped==1 && Native.Pins==0 && !Scheduled(true) &&
                 (Host || (World.UnmanagedWrites==4 && World.State[8] && World.State[4] && World.State[2] &&
                     !World.State[5] && World.Writes.Count(h=>h==4)==2 && World.Writes.Count(h=>h==8)==2));
         }

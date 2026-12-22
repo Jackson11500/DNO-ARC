@@ -12,6 +12,24 @@ namespace Doorstop
         internal static readonly List<string> Events = new List<string>();
         internal static string Fingerprint() { return new string('C', 64); }
         internal static void CancelObservation() { Events.Add("cancel-observation"); }
+        internal static bool Supported,Refuse;
+        internal static int Cancellations;
+        internal static Room Transferred;
+        internal static NativeMatch PrepareMatch(bool host,IntPtr menu)
+        {
+            return Supported?new NativeMatch{Host=host}:null;
+        }
+        internal static void EnterMatch(NativeMatch match,ref Room room)
+        {
+            if(Refuse || match==null || match.Host!=room.IsHost || !room.Started || Transferred!=null)
+                throw new InvalidOperationException("Handoff denied");
+            Transferred=room;
+            room=null;
+        }
+        internal static void CancelMatch(NativeMatch match)
+        {
+            if(match!=null)++Cancellations;
+        }
         internal static void InspectLobby() { Events.Add("inspect-lobby"); }
         internal static void Log(string text) { Events.Add(text); }
     }
@@ -22,6 +40,14 @@ namespace DnoCoop.Il2Cpp
     internal static class SaveList
     {
         internal static string[] Read(string directory) { return Enumerable.Range(1,9).Select(i=>"Save"+i).ToArray(); }
+    }
+    internal sealed class NativeMatch
+    {
+        internal bool Host;
+        internal static void ConfigureRoom(NativeMatch match,Room room,Func<int,int,MapCatalog.Selection> source)
+        {
+            room.ConfigureSelectionOnly(source);
+        }
     }
     internal static class NativeLobby
     {
@@ -113,7 +139,7 @@ namespace DnoCoop.Il2Cpp
         internal bool IsHost { get { return Hosting; } }
         internal bool Joined { get { return Hosting || Ticks > 1; } }
         internal bool Ready {get;private set;}
-        internal bool Started {get {return false;} }
+        internal bool Started;
         internal bool CanStart;
         internal int Starts;
         internal void Start(uint revision)
@@ -463,6 +489,43 @@ static class TestMenu
         }
         MapCatalog.Large=false;
         Check(N.Handles==0 && Room.Opened==Room.Closed,"large lists reuse and release controls");
+        Doorstop.Entrypoint.Supported=true;
+        foreach(bool host in new[]{true,false})
+        {
+            N.Reset();
+            using(var menu=Menu.TryAttach(root))
+            {
+                Press(menu,Entry);
+                if(host)Press(menu,"Host");
+                else
+                {
+                    Press(menu,"Join tab");Press(menu,"Join");menu.Tick();
+                    Check(N.Label("准备"),"guest can ready in a playable room");
+                    Press(menu,"Confirm selection");
+                }
+                Room.Last.CanStart=true;menu.Tick();
+                Press(menu,"Confirm selection");
+                Check(Room.Last.Starts==1 && Doorstop.Entrypoint.Transferred==null,
+                    "local request waits for network commit host="+host);
+                Room.Last.Started=true;
+                Check(!menu.Tick() && Doorstop.Entrypoint.Transferred==Room.Last,"committed room detaches host="+host);
+            }
+            Check(Room.Last.Active && N.Handles==0 && Doorstop.Entrypoint.Cancellations==0,
+                "disposed menu releases sprites and keeps transport alive host="+host);
+            Doorstop.Entrypoint.Transferred.Dispose();
+            Doorstop.Entrypoint.Transferred=null;
+        }
+        N.Reset();
+        using(var menu=Menu.TryAttach(root))
+        {
+            Press(menu,Entry);Press(menu,"Host");
+            Doorstop.Entrypoint.Refuse=Room.Last.Started=true;
+            Check(menu.Tick() && !Room.Last.Active && Doorstop.Entrypoint.Transferred==null &&
+                Doorstop.Entrypoint.Cancellations==1 && Controls(false),"lost backend releases room and keeps menu");
+            Press(menu,"Host");Press(menu,"Leave");
+            Check(Doorstop.Entrypoint.Cancellations==2,"ordinary leave releases unused adapter");
+        }
+        Check(Room.Opened==Room.Closed && N.Handles==0,"no leaks across handoff and refusal");
         Console.WriteLine("Checks passed " + checks);
     }
 }

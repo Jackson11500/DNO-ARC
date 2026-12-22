@@ -97,11 +97,10 @@ namespace DnoCoop.Il2Cpp
         bool BeforeReplicaUpdate(IntPtr world,IntPtr system,bool managed)
         {
             if(!Owner || host || stopping || stopped || detached || failed)return false;
-            if(!guest.Presenting && !managed && installed && session!=null &&
-                CurrentBoundary==RootBoundary.Simulation)
+            if(!guest.Presenting && installed && session!=null && CurrentBoundary==RootBoundary.Simulation)
             {
-                var display=filters as NativeReplicaWorld;
-                return display!=null && display.AdmitTransform(world,system);
+                var native=filters as NativeReplicaWorld;
+                return native!=null && (managed?native.AdmitInput(world,system):native.AdmitTransform(world,system));
             }
             if(!guest.Presenting)
                 return managed && installed && session!=null && CurrentBoundary==RootBoundary.Initialization &&
@@ -127,6 +126,27 @@ namespace DnoCoop.Il2Cpp
                 return false;
             }
         }
+        internal bool InsideGuestInput
+        {
+            get
+            {
+                var native=filters as NativeReplicaWorld;
+                return Owner && !host && installed && !stopping && !failed && session!=null &&
+                    CurrentBoundary==RootBoundary.Simulation && native!=null && native.InsideInput;
+            }
+        }
+
+        internal int ReadGuestInput()
+        {
+            Require(Owner && !host && !busy && session!=null && Armed(false,selected) &&
+                CurrentBoundary==RootBoundary.Simulation && guest.Replica.FrozenAndBound);
+            var native=filters as NativeReplicaWorld;
+            Require(native!=null);
+            int mask=native.ReadPlayerInput();
+            Require(Armed(false,selected) && guest.Replica.FrozenAndBound && !native.InsideInput);
+            return mask;
+        }
+
         // Called synchronously by the original confirmation interceptor,
         // after it has claimed this simulation event. Neither outcome may
         // fall through to the original local command processors.
@@ -136,7 +156,7 @@ namespace DnoCoop.Il2Cpp
             BuildRequest preview,FormationPlan formation,bool viewUpdate,bool ownsEvent=false)
         {
             if(!Owner || busy || !installed || stopping || stopped || detached || failed ||
-                session==null || !session.Running || CurrentBoundary!=RootBoundary.None ||
+                session==null || !session.Running || (CurrentBoundary!=RootBoundary.None && !InsideGuestInput) ||
                 world==IntPtr.Zero || command==IntPtr.Zero || serial==0 || viewUpdate)
                 return Confirmation.Suppressed;
             busy=true;

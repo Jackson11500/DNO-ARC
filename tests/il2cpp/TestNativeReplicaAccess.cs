@@ -24,6 +24,7 @@ namespace DnoCoop.Il2Cpp
         internal static int Live, Jobs, Writes, Released, Reads, Version;
         internal static bool Game, Editor, Matrix;
         internal static Action MatrixUpdate;
+        internal static Action<int> InputUpdate;
         internal static string Fault;
         internal static bool[] Enabled;
         internal const ulong High = 1UL << 40;
@@ -35,7 +36,7 @@ namespace DnoCoop.Il2Cpp
             NativeWrites=Resolves=0;
             Jobs = Writes = Released = Reads = 0;
             Version = 23;
-            Matrix=false;MatrixUpdate=null;
+            Matrix=false;MatrixUpdate=null;InputUpdate=null;
             Game = true;
             Editor = false;
             Enabled = new[] { false, true, true, false, true };
@@ -144,6 +145,10 @@ namespace DnoCoop.Il2Cpp
             int i = (int)obj;
             switch (name)
             {
+                case "Update":
+                    if(i<11 || i>13 || InputUpdate==null)throw new Exception("unexpected managed dispatch");
+                    InputUpdate(i);
+                    return P.Zero;
                 case "get_IsPointer":return Flag(i==51 && Fault!="state-value");
                 case "GetElementType":return Class(Fault=="state-other"?"System.Byte":S);
                 case "get_IsCreated": return Flag(Fault != "disposed");
@@ -466,6 +471,61 @@ namespace DnoCoop.Il2Cpp
                 Reject(update,"revision changed before callback");
             }
         }
+        static void LocalInput()
+        {
+            var saved=(string[])N.Types.Clone();
+            try
+            {
+                N.Types[1]="Systems.InputSystems.PlayerInputSystem";
+                N.Types[2]="Systems.GameStateSystems.UIInputHandler";
+                N.Types[3]="Systems.ObjectSelectionSystem";
+                foreach(string fault in new[]{"ok","disabled","foreign","nested","swap","missing","drift","lost"})
+                using(var f=new Fixture())
+                {
+                    N.Enabled[3]=fault!="disabled";
+                    f.Guard.Arm();
+                    var access=(NativeReplicaAccess)f.Access;
+                    int calls=0;
+                    N.InputUpdate=i=>{
+                        ++calls;
+                        if(access.InsideInput || i!=10+calls)throw new Exception("early or unordered guest input");
+                        if(fault=="missing")return;
+                        bool granted=access.AdmitInput((P)(fault=="foreign"?9:1),(P)(fault=="swap"?12:i));
+                        if(granted!=access.InsideInput || granted!=(fault!="foreign" && fault!="swap"))
+                            throw new Exception("bad player input dispatch");
+                        if(fault=="nested" && access.AdmitInput((P)1,(P)i))throw new Exception("nested input");
+                        if(fault=="drift")++N.Version;
+                        if(fault=="lost")N.Fault="owner";
+                    };
+                    var raw=RowForInput(access,0);
+                    var ui=RowForInput(access,1);
+                    var select=RowForInput(access,2);
+                    Check(!access.AdmitInput((P)1,(P)11),"no early input "+fault);
+                    Reject(()=>access.UpdateInput(ui),"no conversion before local input");
+                    if(fault=="ok" || fault=="disabled")
+                    {
+                        Check(access.UpdateInput(raw) && access.UpdateInput(ui) &&
+                            access.UpdateInput(select)==(fault=="ok") && calls==(fault=="ok"?3:2),
+                            "guest local input respects enabled state "+fault);
+                        Reject(()=>access.UpdateInput(raw),"no duplicate input");
+                        calls=0;
+                        ++f.BoundaryId;
+                        f.Guard.Enforce();
+                        Check(access.UpdateInput(raw) && calls==1,"new input boundary");
+                    }
+                    else Reject(()=>access.UpdateInput(raw),"reject invalid input dispatch "+fault);
+                    Check(!access.InsideInput && !access.AdmitInput((P)1,(P)11) && N.Live==1,
+                        "guest input scope closed "+fault);
+                }
+            }
+            finally {Array.Copy(saved,N.Types,saved.Length);}
+        }
+
+        static ReplicaSystem RowForInput(NativeReplicaAccess access,int stage)
+        {
+            return Array.Find(access.Snapshot(),s=>ReplicaGuard.InputStage(s)==stage);
+        }
+
         static void TransformBatches()
         {
             foreach(string fault in new[]{"ok","origin","swapped","nested","missing","drift","disabled","damage"})
@@ -580,6 +640,7 @@ namespace DnoCoop.Il2Cpp
             {
                 Timeline();
                 DispatchIdentity();
+                LocalInput();
                 TransformBatches();
                 Isolation();
                 Failures();

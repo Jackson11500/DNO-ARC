@@ -141,6 +141,20 @@ namespace DnoCoop.Il2Cpp
             "Unity.Transforms:Unity.Transforms.LocalToWorldSystem"
         };
 
+        // Only these existing producers may run outside presentation.
+        // No command processor, command buffer playback or parent group.
+        internal static int InputStage(ReplicaSystem system)
+        {
+            if(!system.Managed || system.Assembly!="DNO.Main")return -1;
+            switch(system.FullName)
+            {
+                case "Systems.InputSystems.PlayerInputSystem":return 0;
+                case "Systems.GameStateSystems.UIInputHandler":return 1;
+                case "Systems.ObjectSelectionSystem":return 2;
+                default:return -1;
+            }
+        }
+
         internal static bool InPolicy(ReplicaSystem system)
         {
             if (string.IsNullOrEmpty(system.Assembly) || string.IsNullOrEmpty(system.FullName) ||

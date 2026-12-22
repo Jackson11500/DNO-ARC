@@ -87,8 +87,12 @@ static partial class TestCoopSession
 
     static bool Dispatch(Driver d,Action tick,NativeInput input)
     {
-        d.EnterInput(input);
+        if(d.Host || d.ProducerEvent.HasValue)throw new Exception("unexpected guest producer");
+        int before=d.InputCalls;
+        d.ProducerEvent=input;
         tick();
+        if(d.ProducerEvent.HasValue || d.InputCalls!=before+3 || d.Launch.InsideGuestInput)
+            throw new Exception("guest action not consumed inside original input update");
         return d.Accepted;
     }
 
@@ -140,6 +144,15 @@ static partial class TestCoopSession
             Check(host?d.FogFences>=3 && d.FogUploads==0:d.FogFences==0 && d.FogReads==2 &&
                 d.FogRefresh==1 && d.FogUploads==2 && d.RenderVisible[2]==1 && d.RenderExplored[0]==1,
                 "both frozen fog layers confirmed before first shared operation");
+            if(!host)
+            {
+                int calls=d.InputCalls;
+                d.World.State[11]=false;
+                tick();
+                Check(d.InputCalls==calls && !d.World.State[11] && !launch.InsideGuestInput &&
+                    d.Paused && d.LocalSteps==0,"disabled raw input stops the whole local input chain");
+                d.World.State[11]=true;
+            }
             SharedTown(d,tick);
             if(!host)
             {

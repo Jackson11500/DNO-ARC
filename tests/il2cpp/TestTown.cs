@@ -262,12 +262,14 @@ static partial class TestCoopSession
                 }
             }
         }
-        internal bool Dispatching {get{return Confirming ? CurrentBoundary==RootBoundary.None :
+        internal bool ConfirmationWindow {get{return CurrentBoundary==RootBoundary.None ||
+            (Launch!=null && Launch.InsideGuestInput);}}
+        internal bool Dispatching {get{return Confirming ? ConfirmationWindow :
             CurrentBoundary==RootBoundary.Simulation;}}
 
         internal bool Confirm(NativeInput value,CoopSession session=null)
         {
-            if(current.HasValue || InQuery || InArray || CurrentBoundary!=RootBoundary.None)
+            if(current.HasValue || InQuery || InArray || !ConfirmationWindow)
                 throw new Exception("unexpected confirmation boundary");
             Native.Active=this;
             current=value;

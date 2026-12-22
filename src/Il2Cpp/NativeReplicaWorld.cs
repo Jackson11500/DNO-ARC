@@ -30,6 +30,7 @@ namespace DnoCoop.Il2Cpp
         readonly NativeReplicaAccess access;
         readonly NativeLaunch launch;
         ReplicaSystem presentation,transforms;
+        readonly ReplicaSystem[] input=new ReplicaSystem[3];
         long displayed;
         int presentationVersion;
         ulong lastLifecycle;
@@ -104,8 +105,15 @@ namespace DnoCoop.Il2Cpp
             var result=access.Snapshot();
             var root=default(ReplicaSystem);
             var matrix=default(ReplicaSystem);
+            Array.Clear(input,0,input.Length);
             foreach(var system in result)
             {
+                int stage=ReplicaGuard.InputStage(system);
+                if(stage>=0)
+                {
+                    Require(input[stage].Handle==0 && system.Handle!=0 && system.World==SequenceNumber);
+                    input[stage]=system;
+                }
                 if(!system.Managed && system.Assembly=="Unity.Transforms" &&
                     system.FullName=="Unity.Transforms.LocalToWorldSystem")
                 {
@@ -122,6 +130,41 @@ namespace DnoCoop.Il2Cpp
             presentation=root;
             transforms=matrix;
             return result;
+        }
+
+        internal bool InsideInput {get{return access.InsideInput;}}
+        internal bool AdmitInput(IntPtr origin,IntPtr instance)
+        {
+            return access.AdmitInput(origin,instance);
+        }
+
+        void CheckInput(ReplicaSystem system)
+        {
+            Require(AtBoundary && BoundToHost && InputFiltered && LifecycleHooksReady &&
+                launch.CurrentBoundary==RootBoundary.Simulation && Version==presentationVersion &&
+                launch.Session.Running && !launch.Session.AligningPause && launch.SimulatedSteps==0 &&
+                system.Handle!=0 && launch.Replica.AllowUpdate(system));
+        }
+
+        internal int ReadPlayerInput()
+        {
+            int enabled=0;
+            // Check the entire chain before executing the first producer.
+            for(int i=0;i<input.Length;++i)
+            {
+                CheckInput(input[i]);
+                if(access.ReadEnabled(input[i]))enabled|=1<<i;
+            }
+            // A disabled producer may leave stale input for the next one.
+            // Leave the whole chain idle without changing any Enabled bit.
+            if(enabled!=7)return enabled;
+            for(int i=0;i<input.Length;++i)
+            {
+                CheckInput(input[i]);
+                Require(access.UpdateInput(input[i]));
+                CheckInput(input[i]);
+            }
+            return enabled;
         }
 
         public void RefreshTransforms()

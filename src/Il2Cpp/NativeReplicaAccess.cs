@@ -429,7 +429,58 @@ namespace DnoCoop.Il2Cpp
             Verify(system,uw,handle,P.Zero);
         }
 
-        bool Access(ReplicaSystem system, bool? target,bool transforms=false)
+        P inputInstance;
+        ulong inputBoundary;
+        int inputStage;
+        bool inputAdmitted,inputFault,inputChecked;
+        internal bool InsideInput
+        {
+            get {return Thread.CurrentThread.ManagedThreadId==owner && busy && inputInstance!=P.Zero &&
+                inputAdmitted && !inputFault && boundary==inputBoundary;}
+        }
+
+        internal bool AdmitInput(P origin,P instance)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || inputInstance==P.Zero || inputFault)return false;
+            try
+            {
+                Require(busy && !inputAdmitted && boundary==inputBoundary && instance==inputInstance &&
+                    origin==binding.Root.Value && component.World(instance)==origin);
+                Check();
+                inputAdmitted=true;
+                return true;
+            }
+            catch {inputFault=true;return false;}
+        }
+
+        internal bool UpdateInput(ReplicaSystem system)
+        {
+            int stage=ReplicaGuard.InputStage(system);
+            Require(IsMainThread && !busy && !inputFault && !restoring && stage>=0 &&
+                ReplicaGuard.InPolicy(system) && (boundary>inputBoundary?stage==0:
+                    boundary==inputBoundary && stage==inputStage+1));
+            inputBoundary=boundary;
+            inputStage=stage;
+            try {return Access(system,null,false,true);}
+            catch {inputFault=true;throw;}
+        }
+
+        void RunInput(ReplicaSystem system,P uw,P id,P instance)
+        {
+            if(!inputChecked)
+            {
+                N.ExactMethod(N.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                inputChecked=true;
+            }
+            inputAdmitted=false;
+            inputInstance=instance;
+            try {N.Call(instance,"Update");}
+            finally {inputInstance=P.Zero;}
+            Require(inputAdmitted && !inputFault);
+            Verify(system,uw,id,instance);
+        }
+
+        bool Access(ReplicaSystem system, bool? target,bool transforms=false,bool input=false)
         {
             Prepared();
             busy = true;
@@ -456,6 +507,12 @@ namespace DnoCoop.Il2Cpp
                             UnmanagedState(system,uw.Value,handle,null);
                         Verify(system,uw.Value,handle.Value,instance);
                         if (!restoring && !entry.Original.HasValue) entry.Original = enabled;
+                        if(input)
+                        {
+                            Require(!target.HasValue && !transforms && !restoring && !failedWrite && system.Managed);
+                            if(enabled)RunInput(system,uw.Value,handle.Value,instance);
+                            return enabled;
+                        }
                         if(transforms)
                         {
                             Require(!target.HasValue && !restoring && !failedWrite && enabled && !system.Managed);

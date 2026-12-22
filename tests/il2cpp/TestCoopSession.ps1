@@ -149,6 +149,9 @@ if($Members){
         'DNO.Main|Utility.EnumsStorage.WorldLoadState|field|value__||System.Int32',
         'DNO.Main|Utility.EnumsStorage.WorldLoadState|field|ReadyToRun||Utility.EnumsStorage.WorldLoadState',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|OnUpdate|0|System.Void',
+        'DNO.Main|Systems.InputSystems.PlayerInputSystem|method|OnUpdate|0|System.Void',
+        'DNO.Main|Systems.GameStateSystems.UIInputHandler|method|OnUpdateSimulation|0|System.Void',
+        'DNO.Main|Systems.ObjectSelectionSystem|method|OnUpdateSimulation|0|System.Void',
         'DNO.Main|Systems.SceneLoadingSystem|method|OnUpdate|0|System.Void',
         'Unity.Entities|Unity.Entities.SystemBase|method|Update|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadNavigations|1|System.Void|Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity> mapping',
@@ -359,9 +362,14 @@ if($Members){
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
     if($tags.Count -ne 46){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
-    foreach($loader in 'GameWorldLoaderSystem','SceneLoadingSystem'){
+    foreach($loader in 'GameWorldLoaderSystem','SceneLoadingSystem','InputSystems.PlayerInputSystem','SystemBaseSimulation'){
         if(($parents -ceq "DNO.Main:Systems.$loader`tUnity.Entities.SystemBase").Count -ne 1){
             throw "Unexpected $loader base type"
+        }
+    }
+    foreach($control in 'ObjectSelectionSystem','GameStateSystems.UIInputHandler'){
+        if(($parents -ceq "DNO.Main:Systems.$control`tSystems.SystemBaseSimulation").Count -ne 1){
+            throw "Unexpected $control base type"
         }
     }
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
@@ -411,7 +419,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 29$') -or !($lines -match '^Checks passed 21$')){
+    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 21$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -551,6 +559,12 @@ if($ProcessPair) {
             ($prefs.data.version -join ',') -ne '1,2' -or
             ($prefs.action -join ',') -ne $(if($role -eq 'host'){'defense-publish,defense-publish'}else{'defense-apply,defense-apply'})){
             throw "Wrong $role attack preferences"
+        }
+        $inputWindows=@($rows|Where-Object action -eq 'guest-input')
+        if(($role -eq 'host' -and $inputWindows.Count -ne 0) -or
+            ($role -eq 'guest' -and (($inputWindows.data.mask -join ',') -notmatch '^(7,)?6,7$' -or
+                @($inputWindows|Where-Object {$_.data.tick -ne 0}).Count))){
+            throw "Invalid $role guest input window"
         }
         $ui=@($rows|Where-Object action -eq 'ui-command')
         $confirmed=@($rows|Where-Object action -eq 'ui-confirm')

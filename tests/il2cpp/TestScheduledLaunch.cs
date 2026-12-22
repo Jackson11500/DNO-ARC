@@ -37,6 +37,40 @@ namespace DnoCoop.Il2Cpp
                 throw new Exception("loader proof unavailable after menu release");
             return world.Snapshot();
         }
+        IntPtr inputInstance;
+        internal bool InsideInput {get;private set;}
+        internal bool AdmitInput(IntPtr origin,IntPtr instance)
+        {
+            if(inputInstance==IntPtr.Zero || instance!=inputInstance || origin!=fence.Binding.Root.Value ||
+                InsideInput)return false;
+            InsideInput=true;
+            return true;
+        }
+        internal bool UpdateInput(ReplicaSystem system)
+        {
+            var d=Native.Active;
+            if(!AtBoundary || d.Host || d.LocalSteps!=0 || !world.State[system.Handle] ||
+                !world.Launch.Replica.AllowUpdate(system) || d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Launch.Session.Running || d.Launch.Session.AligningPause ||
+                system.Handle!=(ulong)(11+d.InputCalls%3) || ReplicaGuard.InputStage(system)!=d.InputCalls%3)
+                throw new Exception("guest input order or boundary");
+            inputInstance=(IntPtr)(long)system.Handle;
+            try
+            {
+                if(d.Launch.InsideGuestInput || !world.Launch.BeforeReplicaManaged(d.Pointer,inputInstance) ||
+                    !d.Launch.InsideGuestInput || world.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)8))
+                    throw new Exception("invalid local input callback");
+                ++d.InputCalls;
+                if(system.Handle==12 && d.ProducerEvent.HasValue)
+                {
+                    var value=d.ProducerEvent.Value;
+                    d.ProducerEvent=null;
+                    d.Accepted=d.Confirm(value);
+                }
+                return true;
+            }
+            finally {InsideInput=false;inputInstance=IntPtr.Zero;}
+        }
         bool pendingMatrix;
         internal void RefreshTransforms(ReplicaSystem system)
         {
@@ -610,6 +644,8 @@ static partial class TestCoopSession
             }
             ++World.Starts;
         }
+        internal int InputCalls;
+        internal NativeInput? ProducerEvent;
         internal int MatrixCount;
         internal ulong MatrixBoundary;
         internal int Frames;
@@ -636,6 +672,9 @@ static partial class TestCoopSession
                 World.Add(9,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
                 World.Add(10,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
                 World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
+                World.Add(13,true,"DNO.Main","Systems.ObjectSelectionSystem",true);
+                World.Add(11,true,"DNO.Main","Systems.InputSystems.PlayerInputSystem",true);
+                World.Add(12,true,"DNO.Main","Systems.GameStateSystems.UIInputHandler",true);
                 World.Fenced=()=>Launch.CurrentBoundary!=RootBoundary.None;
             }
         }

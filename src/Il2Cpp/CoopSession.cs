@@ -635,13 +635,45 @@ namespace DnoCoop.Il2Cpp
 
         bool CanControl() { return Running && driver.OwnsWorld && game.ControlsAllowed; }
 
+        bool collectingGuestInput,confirming;
+        int lastInputMask=-1;
+        bool InsideGuestInput
+        {
+            get
+            {
+                var launch=driver as NativeLaunch;
+                return collectingGuestInput && !host && launch!=null && launch.InsideGuestInput;
+            }
+        }
+
+        void ReadGuestInput()
+        {
+            var launch=driver as NativeLaunch;
+            if(host || launch==null || AligningPause || !CanControl())return;
+            collectingGuestInput=true;
+            try
+            {
+                int mask=launch.ReadGuestInput();
+                if(mask!=lastInputMask && trace.Sample(30))
+                    trace.Event("guest-input",new {mask,tick=driver.CompletedTick});
+                lastInputMask=mask;
+            }
+            catch(Exception error)
+            {
+                trace.Event("guest-input-failed",new {tick=driver.CompletedTick,error=error.GetType().Name});
+                throw;
+            }
+            finally {collectingGuestInput=false;}
+        }
+
         // The original command entity may disappear before the next ECS
         // boundary. Resolve it now and retain only the translated values.
         internal bool QueueConfirmed(NativeCommand input,bool ownsEvent=false)
         {
-            if(Thread.CurrentThread.ManagedThreadId!=owner || busy || !Running ||
-                !input.ReadSelected || driver.CurrentBoundary!=RootBoundary.None)return false;
-            busy=true;
+            if(Thread.CurrentThread.ManagedThreadId!=owner || confirming || !Running || !input.ReadSelected)return false;
+            bool nested=busy;
+            if(nested?!InsideGuestInput:driver.CurrentBoundary!=RootBoundary.None)return false;
+            confirming=busy=true;
             try
             {
                 if(!ownsEvent)return ReadInput(input,true);
@@ -671,14 +703,14 @@ namespace DnoCoop.Il2Cpp
                 trace.Failure(error);
                 throw;
             }
-            finally { busy=false; }
+            finally { confirming=false;busy=nested; }
         }
 
         void CheckInputSource(bool deferred)
         {
             if(!deferred){CheckOwnership();return;}
             var binding=driver.WorldBinding;
-            if(!Running || driver.CurrentBoundary!=RootBoundary.None || !game.InputIntercepted ||
+            if(!Running || (driver.CurrentBoundary!=RootBoundary.None && !InsideGuestInput) || !game.InputIntercepted ||
                 driver.Game!=game || !driver.OwnsWorld || binding==null || binding!=game.WorldBinding ||
                 binding.Generation!=frame.Value.World || !native.MatchesWorld || driver.SimulatedSteps!=simulated ||
                 (!host && (!replica.FrozenAndBound || driver.SimulatedSteps!=0)))
@@ -866,6 +898,8 @@ namespace DnoCoop.Il2Cpp
                 {
                     pings.Prepare();
                     trace.Stage="ui-input";
+                    ReadGuestInput();
+                    CheckOwnership();
                     DrainControls();
                     inputBudget=64;
                     try { game.CaptureInputs(CaptureInput); }

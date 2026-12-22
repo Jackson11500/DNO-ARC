@@ -139,7 +139,7 @@ namespace DnoCoop.Il2Cpp
         {
             var d=Active;
             if(manager!=(IntPtr)2 || entity!=(IntPtr)703 || d.CommandRetired || d.InArray || d.InQuery ||
-                !d.Confirming || d.CurrentBoundary!=RootBoundary.None)
+                !d.Confirming || !d.ConfirmationWindow)
                 throw new Exception("event outside exclusive dispatch");
             if(method==(IntPtr)971)return (IntPtr)d.EventCount();
             if(method!=(IntPtr)970)throw new Exception("wrong event operation");

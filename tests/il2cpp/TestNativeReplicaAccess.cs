@@ -488,7 +488,8 @@ namespace DnoCoop.Il2Cpp
                     N.InputUpdate=i=>{
                         if(++calls!=1 || i!=11 || access.InsideInput)throw new Exception("bad HUD window");
                         if(fault=="missing")return;
-                        if(access.AdmitInput((P)(fault=="foreign"?2:1),(P)i)!=(fault!="foreign") || access.InsideInput)
+                        if(access.AdmitInput((P)(fault=="foreign"?2:1),(P)i)!=(fault!="foreign") ||
+                            access.InsideInput || access.OwnsConfirmation((P)i))
                             throw new Exception("HUD accepted command");
                         if(fault=="nested" && access.AdmitInput((P)1,(P)i))throw new Exception("nested HUD");
                         if(fault=="drift")++N.Version;
@@ -530,6 +531,9 @@ namespace DnoCoop.Il2Cpp
                         bool granted=access.AdmitInput((P)(fault=="foreign"?9:1),(P)(fault=="swap"?12:i));
                         if(granted!=access.InsideInput || granted!=(fault!="foreign" && fault!="swap"))
                             throw new Exception("bad player input dispatch");
+                        if(access.OwnsConfirmation((P)i)!=(granted && i==12) ||
+                            access.OwnsConfirmation((P)(i+1)) || access.OwnsConfirmation(P.Zero))
+                            throw new Exception("only the active UI producer can confirm");
                         if(fault=="nested" && access.AdmitInput((P)1,(P)i))throw new Exception("nested input");
                         if(fault=="drift")++N.Version;
                         if(fault=="lost")N.Fault="owner";
@@ -551,7 +555,8 @@ namespace DnoCoop.Il2Cpp
                         Check(access.UpdateInput(raw) && calls==1,"new input boundary");
                     }
                     else Reject(()=>access.UpdateInput(raw),"reject invalid input dispatch "+fault);
-                    Check(!access.InsideInput && !access.AdmitInput((P)1,(P)11) && N.Live==1,
+                    Check(!access.InsideInput && !access.OwnsConfirmation((P)12) &&
+                        !access.AdmitInput((P)1,(P)11) && N.Live==1,
                         "guest input scope closed "+fault);
                 }
             }

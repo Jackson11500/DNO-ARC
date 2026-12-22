@@ -559,7 +559,7 @@ if($ProcessPair) {
             'scene-transition-ready','scene-transition-ready','scenes-bound','loader-held','guest-map-bound','loader-started',
             'guest-hud-refresh','managed-display','managed-blocked','unmanaged-blocked',
             'guest-hud-disabled','guest-hud-refresh')}
-        $expected+='stopping'
+        $expected+=@('original-input-queued','stopping')
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}
         $expected+='detached'
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}

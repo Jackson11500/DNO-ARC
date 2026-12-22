@@ -333,6 +333,20 @@ namespace DnoCoop.Il2Cpp
                 Native.Bool(Native.Call(sender,"get_Enabled")) && binding.Matches() && ProducerWindow(sender);
         }
 
+        bool ConfirmationProducer(IntPtr sender)
+        {
+            if(sender==IntPtr.Zero)return false;
+            if(host)return HostProducer(sender);
+            var native=filters as NativeReplicaWorld;
+            return InsideGuestInput && native!=null && native.OwnsConfirmation(sender);
+        }
+
+        internal bool AcceptsOriginalInput(IntPtr sender)
+        {
+            return Owner && !busy && installed && !stopping && !failed && !stopped && !detached &&
+                session!=null && session.Running && ConfirmationProducer(sender);
+        }
+
         internal int ReadGuestInput()
         {
             Require(Owner && !host && !busy && session!=null && Armed(false,selected) &&
@@ -364,13 +378,13 @@ namespace DnoCoop.Il2Cpp
                     (!host && !guest.Replica.FrozenAndBound))return Confirmation.Suppressed;
                 if(producer!=IntPtr.Zero)
                 {
-                    if(!HostProducer(producer))return Confirmation.Suppressed;
-                    hostProducer=true;
+                    if(!ConfirmationProducer(producer))return Confirmation.Suppressed;
+                    hostProducer=host;
                 }
-                else if(CurrentBoundary!=RootBoundary.None && !InsideGuestInput)return Confirmation.Suppressed;
+                else if(CurrentBoundary!=RootBoundary.None)return Confirmation.Suppressed;
                 var input=NativeCommand.AtDispatch(serial,binding.Generation,displayed,command,preview,formation,false);
                 bool queued=session.QueueConfirmed(input,ownsEvent);
-                if(hostProducer)Require(HostProducer(producer) && Armed(true,selected));
+                if(producer!=IntPtr.Zero)Require(ConfirmationProducer(producer) && Armed(host,selected));
                 return queued?Confirmation.Queued:Confirmation.Suppressed;
             }
             catch(Exception error)

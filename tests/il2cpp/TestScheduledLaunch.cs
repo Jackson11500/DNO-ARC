@@ -59,6 +59,10 @@ namespace DnoCoop.Il2Cpp
         }
         IntPtr inputInstance;
         bool hud,accepted;
+        internal bool OwnsConfirmation(IntPtr producer)
+        {
+            return InsideInput && producer==inputInstance && producer==(IntPtr)12;
+        }
         internal bool InsideInput {get{return accepted && !hud;}}
         internal bool AdmitInput(IntPtr origin,IntPtr instance)
         {
@@ -81,6 +85,9 @@ namespace DnoCoop.Il2Cpp
                 if(d.Launch.InsideGuestInput || !d.Managed(d.Pointer,inputInstance) ||
                     !d.Launch.InsideGuestInput || d.Unmanaged(d.Pointer,(IntPtr)8))
                     throw new Exception("invalid local input callback");
+                if(d.Launch.AcceptsOriginalInput(inputInstance)!=(system.Handle==12) ||
+                    d.Launch.AcceptsOriginalInput(IntPtr.Zero) || d.Launch.AcceptsOriginalInput((IntPtr)972))
+                    throw new Exception("foreign or premature guest producer");
                 ++d.InputCalls;
                 if(system.Handle==12 && d.ProducerEvent.HasValue)
                 {
@@ -898,6 +905,10 @@ static partial class TestCoopSession
                 call(Generation,(IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0)
                 throw new Exception("stale command callback");
+            if(call(Generation,Pointer,site,IntPtr.Zero,value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=0 ||
+                call(Generation,Pointer,site,(IntPtr)(Host?971:11),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=0 ||
+                call(Generation,Pointer,site,(IntPtr)(Host?973:13),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=0 ||
+                Launch.Faulted || CommandRetired)throw new Exception("wrong input producer reached command data");
             ++NativeConfirms;
             return call(Generation,Pointer,site,producer,value.Serial,value.TownRevision,(IntPtr)(&entity),sizeof(long))==1;
         }

@@ -77,20 +77,18 @@ namespace DnoCoop.Il2Cpp
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
         readonly P origin;
         readonly ulong generation;
-        readonly bool host;
         readonly Command confirm;
         readonly Dispatch managed,pickables,prepared,finished,run;
         readonly Update unmanaged;
         readonly P entityClass,handleClass,mapClass;
         readonly Mapping mapped;
         readonly NativeCallbackTable table;
-        bool retired;
+        bool retired,reportedConfirmation;
         internal NativeCallbackTable Table {get{return table;}}
 
         internal NativeCallbacks(NativeLaunch launch,bool host)
         {
             this.launch=launch;
-            this.host=host;
             origin=launch.WorldBinding.Root.Value;
             generation=launch.WorldSequence;
             if(origin==P.Zero || generation==0)throw new InvalidOperationException("Missing callback owner");
@@ -195,10 +193,19 @@ namespace DnoCoop.Il2Cpp
             if(!Current(id,world) || method!=table.Sites.Input || entity==P.Zero || serial==0)return 0;
             try
             {
-                if(host ? producer==P.Zero : producer!=P.Zero || !launch.InsideGuestInput)return 0;
+                // Reject the wrong producer before reading its borrowed Entity.
+                if(!launch.AcceptsOriginalInput(producer))return 0;
                 using(var box=Native.BoxLocalArgument(entityClass,entity,size))
-                    return launch.ConsumeConfirmed(world,serial,revision,box.Value,null,null,false,true,producer)==
-                        NativeLaunch.Confirmation.Queued?1:0;
+                {
+                    if(launch.ConsumeConfirmed(world,serial,revision,box.Value,null,null,false,true,producer)!=
+                        NativeLaunch.Confirmation.Queued)return 0;
+                    if(!reportedConfirmation)
+                    {
+                        reportedConfirmation=true;
+                        launch.Report("original-input-queued");
+                    }
+                    return 1;
+                }
             }
             catch(Exception ex){return Fail("confirmation",ex);}
         }

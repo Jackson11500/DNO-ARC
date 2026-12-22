@@ -158,6 +158,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal bool InsideInput {get{return access.InsideInput;}}
+        internal bool OwnsConfirmation(IntPtr producer){return access.OwnsConfirmation(producer);}
         internal bool AdmitInput(IntPtr origin,IntPtr instance)
         {
             return access.AdmitInput(origin,instance);

@@ -441,6 +441,13 @@ namespace DnoCoop.Il2Cpp
                 inputAdmitted && !inputFault && boundary==inputBoundary;}
         }
 
+        // The raw input and selection systems also run inside the fenced
+        // chain. Only the middle UIInputHandler may transfer an event.
+        internal bool OwnsConfirmation(P producer)
+        {
+            return InsideInput && inputStage==1 && producer==inputInstance;
+        }
+
         internal bool AdmitInput(P origin,P instance)
         {
             if(Thread.CurrentThread.ManagedThreadId!=owner || inputInstance==P.Zero || inputFault)return false;

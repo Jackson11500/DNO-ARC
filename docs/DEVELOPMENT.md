@@ -34,6 +34,8 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 客机原版入口成功提交 LoadData 和 LoadSceneData 后，NativeLoad 持有本局两个实体值。在受控初始化边界核对世界、序号、原始实体、请求数量和场景状态。NativeLoader 先单独调用 Systems.SceneLoadingSystem.Update，每个初始化边界最多一次。出现 scene-enter 后，等待 LoadSceneData 和 LoadSceneInProgress 全部消失。看到 scene-ready 才能释放两个请求的临时引用，载入数据本体继续保持。请求被替换、丢失、重复、与卸载冲突，或者该系统未经过精确分发拦截都会中止。当前假设加载期间原 LoadData 持续存在，异步进度与请求互斥，尚待实机确认。
 
+场景请求完成只解除请求实体的临时引用。原世界、LoadDataManagedWrapper 和经本机受限解码的 SaveContainer 各自保留强引用，确认卸载后才释放。BeforeLoadPickableResources 与 AfterLoadNavigations 两个窗口在动作前后核对当前世界、本次加载器、_loadData 和 LoadedData 的对象身份。偏移时检查 loader-failed-pickables-payload、loader-failed-mapping-payload 或后缀 changed。仍需实测加载器是否在这两个阶段都持有原始包装和容器。
+
 NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 后应接管原版开始动作，在所有队友确认后下一个受保护的模拟边界重新核实加载器再调用。
 
 PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时只为当前已启用、与强引用和完整 SystemHandle 一致的原版世界加载器保留启用位，不主动启用它，也不加入普通分发名单。进入载入完成回调后下一次隔离检查连它一起停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。

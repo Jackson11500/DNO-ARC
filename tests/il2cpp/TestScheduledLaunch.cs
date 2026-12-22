@@ -202,7 +202,7 @@ static partial class TestCoopSession
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start",
-            "handle-swap","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
+            "handle-swap","foreign-save","swap-save","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -253,6 +253,8 @@ static partial class TestCoopSession
                 {
                     DeniedSchedule(lifecycle.LoadStep,"failed closed loader "+fault);
                     Check(errors==1 && d.World.Starts==0 && !lifecycle.FrozenAndBound,"one reported loader failure, no start "+fault);
+                    if(fault=="foreign-save" || fault=="swap-save")
+                        Check(copied==0 && d.World.Baselines==0,"foreign data cannot seed actor bindings "+fault);
                     continue;
                 }
                 lifecycle.LoadStep();
@@ -471,7 +473,7 @@ static partial class TestCoopSession
             if(!Released)return;
             if(Launch==null || LoaderUpdates==1)
             {
-                window.BeforeLoadPickableResources(loader,()=>{});
+                window.BeforeLoadPickableResources(loader,()=>{if(LoaderFault=="swap-save")LoaderFault="changed-save";});
                 window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
                     LoaderFault=="map"?IntPtr.Zero:(IntPtr)700,()=>{});
                 window.AfterPrepareSystems(loader);

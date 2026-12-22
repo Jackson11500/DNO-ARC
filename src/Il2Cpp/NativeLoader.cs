@@ -158,8 +158,11 @@ namespace DnoCoop.Il2Cpp
             {
                 Require(calling && admitted && callbacks!=null && sender==target && !finished,"callback-"+name);
                 Check(RootBoundary.Initialization);
+                bool readsSave=name=="pickables" || name=="mapping";
+                if(readsSave)Require(NativeLoad.ReadingSubmission(origin,binding.RawSequence,sender),name+"-payload");
                 action();
                 Check(RootBoundary.Initialization);
+                if(readsSave)Require(NativeLoad.ReadingSubmission(origin,binding.RawSequence,sender),name+"-changed");
             }
             catch {Fail(name);throw;}
         }

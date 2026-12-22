@@ -60,7 +60,7 @@ namespace DnoCoop.Il2Cpp
         const string Common = "ScriptableObjectDefinitions.CommonConfigurationDefinition";
         const string Difficulty = "ScriptableObjectDefinitions.DifficultyConfiguration";
         static bool starting;
-        static N.Ref owned, origin, payloadRequest, sceneRequest;
+        static N.Ref owned, origin, payloadRequest, sceneRequest, submittedSave;
         static N.SingletonReader sceneReader;
         static bool progressing;
         static ulong originSequence;
@@ -358,6 +358,24 @@ namespace DnoCoop.Il2Cpp
             progressing=false;
         }
 
+        static bool SamePayload()
+        {
+            return owned!=null && submittedSave!=null && N.Alive(owned.Value) &&
+                N.Field(owned.Value,"LoadedData")==submittedSave.Value;
+        }
+
+        // Require the loader to be consuming this exact save, even if the
+        // request entity has already been retired by the time it calls us.
+        internal static bool ReadingSubmission(P world,ulong sequence,P loader)
+        {
+            return !starting && origin!=null && world!=P.Zero && origin.Value==world &&
+                originSequence==sequence && sceneReader==null && sceneRequest==null && payloadRequest==null &&
+                loader!=P.Zero && N.Static(World,"get_DefaultGameObjectInjectionWorld")==world &&
+                N.Bool(N.Call(world,"get_IsCreated")) && N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence &&
+                N.Call(world,"GetExistingSystemManaged",N.TypeOf(Loader))==loader &&
+                SamePayload() && N.Field(loader,"_loadData")==owned.Value;
+        }
+
         // Only the submitted game loader scene may be advanced. Keep the
         // original Entity values, including their versions, across updates.
         // The menu itself can disappear while the scene is loading.
@@ -366,7 +384,7 @@ namespace DnoCoop.Il2Cpp
             Require(!starting && owned!=null && origin!=null && world!=P.Zero && origin.Value==world &&
                 originSequence==sequence && payloadRequest!=null && sceneRequest!=null && sceneReader!=null &&
                 N.Static(World,"get_DefaultGameObjectInjectionWorld")==world && N.Bool(N.Call(world,"get_IsCreated")) &&
-                N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence,"lost scene submission");
+                N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence && SamePayload(),"lost scene submission");
             using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
             {
                 P m=manager.Value;
@@ -392,6 +410,7 @@ namespace DnoCoop.Il2Cpp
         static void DestroyOwned()
         {
             ReleaseRequests();
+            if(submittedSave!=null){submittedSave.Dispose();submittedSave=null;}
             if (owned == null) return;
             if (N.Alive(owned.Value)) N.Static("UnityEngine.Object", "Destroy", owned.Value);
             owned.Dispose();
@@ -503,6 +522,8 @@ namespace DnoCoop.Il2Cpp
                         payloadRequest=new N.Ref(first);
                         sceneRequest=new N.Ref(second);
                         sceneReader=contract.Reader;
+                        submittedSave=new N.Ref(payload.Value);
+                        Require(SamePayload(),"changed payload during submission");
                     }
                     catch
                     {

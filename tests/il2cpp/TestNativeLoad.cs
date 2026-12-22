@@ -579,14 +579,17 @@ namespace DnoCoop.Il2Cpp
             Native.Reset("");
             Native.Sequence = 0;
             NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
-            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 4 &&
+            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 5 &&
                 Native.State == 4, "first Unity world with raw sequence zero");
             Native.Entities.Clear();
             Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins == 0, "zero sequence unload");
             Native.Reset("");
             NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
             Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.State == 4 &&
-                Native.Pins == 4 && Native.Destroyed == 0, "exact setter, native index and payload before scene");
+                Native.Pins == 5 && Native.Destroyed == 0, "exact setter, native index and payload before scene");
+            Native.Loading=true;
+            Check(!NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader),"no mapping while scene pending");
+            Native.Loading=false;
             Check(NativeLoad.ScenePending(Native.World,Native.Sequence,false),
                 "submitted scene and payload still belong to the original world");
             Native.Entities.Remove(typeof(LoadSceneData));
@@ -604,13 +607,27 @@ namespace DnoCoop.Il2Cpp
                 bool rejected=false;
                 try {NativeLoad.ScenePending(Native.World,Native.Sequence+(issue=="origin"?1UL:0),issue!="initial");}
                 catch(InvalidDataException){rejected=true;}
-                Check(rejected && Native.Pins==4,"hold scene references on "+issue);
+                Check(rejected && Native.Pins==5,"hold scene references on "+issue);
                 Native.Entities.Add(typeof(LoadData));
                 Native.Entities.Remove(typeof(LoadSceneData));
                 Native.Fault="";
             }
-            Check(!NativeLoad.ScenePending(Native.World,Native.Sequence,true) && Native.Pins==2,
-                "scene complete releases request handles but keeps the load wrapper");
+            Check(!NativeLoad.ScenePending(Native.World,Native.Sequence,true) && Native.Pins==3,
+                "scene complete retains original world, load wrapper and save");
+            Func<bool> reads=()=>NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader);
+            Check(!reads(),"loader has not taken the submitted wrapper yet");
+            Native.Loading=true;
+            Check(reads() && !NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Replacement) &&
+                !NativeLoad.ReadingSubmission(Native.World,Native.Sequence+1,Native.Loader),"exact loader and generation");
+            var wrapper=Native.Wrapper;
+            Native.Wrapper=new Wrapper{Save=Native.Save};
+            Check(!reads(),"another wrapper referencing the same save is not this request");
+            Native.Wrapper=wrapper;
+            wrapper.Save=Native.Replacement;
+            Check(!reads(),"same wrapper cannot substitute another save");
+            wrapper.Save=Native.Save;
+            Check(reads() && Native.Pins==3,"callbacks retain the verified payload until unload");
+            Native.Loading=false;
             bool duplicate = false;
             try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
             catch (InvalidDataException) { duplicate = true; }

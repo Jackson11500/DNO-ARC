@@ -509,6 +509,12 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeLoad
     {
         internal static void VerifyContract(){++Native.Active.LoadChecks;}
+        internal static bool ReadingSubmission(IntPtr world,ulong sequence,IntPtr loader)
+        {
+            var d=Native.Active;
+            return world==d.Pointer && d.RawSequence==sequence && d.SceneUpdates==2 && loader==(IntPtr)956 &&
+                d.LoaderFault!="foreign-save" && d.LoaderFault!="changed-save";
+        }
         internal static bool ScenePending(IntPtr world,ulong sequence,bool dispatched)
         {
             var d=Native.Active;

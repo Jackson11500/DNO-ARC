@@ -212,7 +212,7 @@ namespace DnoCoop.Il2Cpp
                 Require(ContentReady() && Menu==menu && version>0 && cells>0 && cells<=4194304);
                 CheckSelection();
                 if(host)authority=new HostFrameGate(binding,selected,version,cells,ContentReady,log,
-                    ()=>game.WorldBinding==binding && game.InputIntercepted);
+                    ()=>game.WorldBinding==binding && game.InputIntercepted,()=>NativeStart.SubmittedSettings(selected),Report);
                 else guest.Arm();
                 installed=true;
                 Report("registered");

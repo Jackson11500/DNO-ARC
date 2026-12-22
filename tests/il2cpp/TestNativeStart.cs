@@ -503,6 +503,10 @@ namespace DnoCoop.Il2Cpp
             room.Ready = true;
             begin();
             P settings = Native.ActiveSettings;
+            var changed=selected.Freeze();
+            changed.Revision++;
+            Check(NativeStart.SubmittedSettings(selected)==settings && NativeStart.SubmittedSettings(changed)==P.Zero,
+                "host settings are bound to the exact committed revision");
             P copy = Native.Field(settings, "missionConfiguration");
             P difficulty = Native.Call(settings, "get_missionDifficultyConfiguration");
             P generator = Native.Field(difficulty, "mapGenerator");
@@ -539,9 +543,11 @@ namespace DnoCoop.Il2Cpp
             Check(incomplete && Native.Outstanding == 1 && Native.Pins == 1, "one failed destruction releases others and preserves failed handle");
             Check(NativeStart.ReleaseAfterUnload(menu) && NativeStart.ReleaseAfterUnload(menu) &&
                 Native.Outstanding == 0 && Native.Pins == 0, "idempotent release after native unload");
+            Check(NativeStart.SubmittedSettings(selected)==P.Zero,"released settings cannot identify a new match");
             Native.MenuThrows = true;
             bool threw = false;
             try { begin(); } catch (InvalidOperationException) { threw = true; }
+            Check(NativeStart.SubmittedSettings(selected)==P.Zero,"failed start never publishes settings");
             Check(threw && Native.Started == 2 && !NativeStart.ReleaseAfterUnload(menu), "native exception after binding keeps loader assets alive");
             Native.Set(Native.Loader, "_currentSettings", P.Zero);
             Check(NativeStart.ReleaseAfterUnload(menu) && Native.Outstanding == 0 && Native.Pins == 0, "post-exception unload cleanup");

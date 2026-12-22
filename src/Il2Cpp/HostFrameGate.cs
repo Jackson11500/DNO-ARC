@@ -14,6 +14,11 @@ namespace DnoCoop.Il2Cpp
         readonly LobbySelection selected;
         readonly int saveVersion, fogCells;
         readonly Func<bool> inputsBlocked, inputIntercepted;
+        readonly Func<IntPtr> submittedSettings;
+        readonly Action<string,Exception> progress;
+        readonly Action<string> waiting;
+        string lastWait;
+        int transitions;
         readonly int owner = Thread.CurrentThread.ManagedThreadId;
         readonly RootDispatch dispatch;
         CoopSession session;
@@ -23,7 +28,8 @@ namespace DnoCoop.Il2Cpp
         ulong steps;
 
         internal HostFrameGate(NativeWorldBinding binding, LobbySelection selected,
-            int saveVersion, int fogCells, Func<bool> inputsBlocked, Action<string> log, Func<bool> inputIntercepted=null)
+            int saveVersion, int fogCells, Func<bool> inputsBlocked, Action<string> log, Func<bool> inputIntercepted=null,
+            Func<IntPtr> submittedSettings=null,Action<string,Exception> progress=null)
         {
             if (binding == null || !binding.Matches() || selected == null || inputsBlocked == null ||
                 binding.Generation == 0 || saveVersion <= 0 || fogCells <= 0 || fogCells > 4194304)
@@ -38,6 +44,9 @@ namespace DnoCoop.Il2Cpp
             this.fogCells = fogCells;
             this.inputsBlocked = inputsBlocked;
             this.inputIntercepted = inputIntercepted;
+            this.submittedSettings = submittedSettings;
+            this.progress=progress;
+            waiting=WaitChanged;
             // Session shutdown can dispose its own binding before Unity has
             // published the restored player loop. Keep a separate pin through
             // the last readback, without changing the session's generation.
@@ -93,6 +102,22 @@ namespace DnoCoop.Il2Cpp
             session = value;
         }
 
+        void WaitChanged(string reason)
+        {
+            if(lastWait==reason || progress==null || transitions>=12)return;
+            lastWait=reason;
+            ++transitions;
+            try {progress("host-wait-"+reason,null);}catch { }
+        }
+
+        IntPtr Settings()
+        {
+            if(submittedSettings==null)return IntPtr.Zero;
+            var value=submittedSettings();
+            Require(value!=IntPtr.Zero);
+            return value;
+        }
+
         // The first eligible root after submission may be presentation. Hold
         // it too, then independently recheck at the simulation boundary.
         // Tick zero denotes the start of the authoritative co-op timeline.
@@ -103,7 +128,7 @@ namespace DnoCoop.Il2Cpp
             int current;
             bool ready = HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
                 () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
-                out tick,out current);
+                out tick,out current,Settings(),waiting);
             Require(SchedulingFrozen);
             if (!ready)
             {
@@ -123,7 +148,7 @@ namespace DnoCoop.Il2Cpp
             int current;
             Require(HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
                 () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
-                out tick,out current) && SchedulingFrozen && tick == steps && current == revision);
+                out tick,out current,Settings(),waiting) && SchedulingFrozen && tick == steps && current == revision);
             confirmed = true;
             return true;
         }
@@ -188,7 +213,13 @@ namespace DnoCoop.Il2Cpp
                 // TryAdvanceHostStep or was intentionally skipped for pause.
                 return !held && (root != Root.Simulation || (submitted && !running));
             }
-            catch { failed = true; throw; }
+            catch(Exception error)
+            {
+                failed=true;
+                if(!confirmed && progress!=null)
+                    try {progress(submitted?"host-freeze-failed":"host-submit-failed",error);}catch { }
+                throw;
+            }
             finally { boundary = RootBoundary.None; entered = false; }
         }
 

@@ -217,6 +217,17 @@ namespace DnoCoop.Il2Cpp
         // during StartNewGame. Never destroy game-supplied objects by inference.
         static readonly List<N.Ref> owned = new List<N.Ref>();
         static bool starting;
+        static N.Ref submitted;
+        static LobbySelection submittedChoice;
+
+        // Return only the exact pinned wrapper accepted by this call to
+        // StartNewGame. Neither a matching map number nor a copied preset
+        // identifies a committed world after the menu object disappears.
+        internal static P SubmittedSettings(LobbySelection choice)
+        {
+            return !starting && submitted!=null && choice!=null && submittedChoice!=null &&
+                submittedChoice.Same(choice) && N.Alive(submitted.Value) ? submitted.Value : P.Zero;
+        }
         internal static bool PendingStart { get { return starting || owned.Count!=0; } }
 
         static P Own(P obj, string type)
@@ -245,6 +256,8 @@ namespace DnoCoop.Il2Cpp
 
         static void DestroyOwned()
         {
+            submitted=null;
+            submittedChoice=null;
             Exception error = null;
             for (int i = owned.Count - 1; i >= 0; --i)
             {
@@ -403,8 +416,12 @@ namespace DnoCoop.Il2Cpp
                 Require(Clean(menu), "menu changed while preparing settings");
                 // Never call HostWorldReady here. Only the world adapter can
                 // confirm a frozen world, its actual settings and the baseline.
+                var pin=owned.Find(item=>item.Value==settings);
+                Require(pin!=null && N.Alive(pin.Value),"lost start settings");
                 entered = true;
                 N.Call(menu, "StartNewGame", settings);
+                submitted=pin;
+                submittedChoice=selection;
             }
             finally
             {

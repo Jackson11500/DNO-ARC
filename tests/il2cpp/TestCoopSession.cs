@@ -490,6 +490,10 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeStart
     {
         internal struct WorldSchema {internal int SaveVersion,FogCells;}
+        internal static IntPtr SubmittedSettings(LobbySelection selected)
+        {
+            return Native.Active.Started==1 && selected.Map==-119?(IntPtr)961:IntPtr.Zero;
+        }
         internal static WorldSchema Preflight(IntPtr menu,LobbySelection selected)
         {
             if(menu!=Native.Active.Menu)throw new Exception("menu");

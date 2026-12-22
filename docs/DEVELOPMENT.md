@@ -8,6 +8,12 @@
 
 目前 Entrypoint.OpenWorld 没有生产注册。NativeMatch.Prepare 对两端都核对编码契约，房主另检查采集接口，客机检查载入接口。原版菜单强引用独立于多人页，核对默认世界、原始序号与菜单实体管理器，在注册调度和原生提交前再次检查。提交后释放原版菜单引用，退出时重新查找卸载后的菜单。原版接口签名一致不足以证明实际解码、输入和隔离安全。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、attached、released 顺序，Unity 与世界仍由测试替身提供。
 
+### 房主确认新图
+
+NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有的设置对象。旧版本选择、抛错和释放后的设置都无效。HostFrameGate 每次探测都要带上这份设置。HostReadiness 复核原版加载器的 _currentSettings 属于本局，确认生成完成、游戏运行、原版单例与选图参数。编辑器、正在读入其他世界、卸载请求均中止。原菜单还存在时仍须处于游戏状态。原菜单消失时只接受本次成功提交的同一设置，重复检查期间世界和菜单状态必须稳定。真实游戏若复制了设置对象会拒绝冻结，需要实测确认。
+
+日志中 host-wait-menu、host-wait-loader、host-wait-generation、host-wait-running、host-wait-scene 表示当前等待条件，只在变化时记录，每次开图最多 12 条。异常时对照 host-submit-failed、host-freeze-failed 与会话日志。TestNativeStart、TestHostReadiness、TestHostFrameGate 分别检查提交归属、世界冻结和调度。
+
 ### 开图前全员就绪
 
 大厅准备只确认选图。客机的 CoopSession 到达首个受控模拟边界，检查本地调度、拦截和零模拟步数后，在原可靠 Control 连接发送一次 DNE1 类型 5。25 字节消息带 revision、epoch、全员名单掩码、原版保存版本和迷雾格数。房主在开始前监听，按传输层 SourceSlot 记一次，迟到的其他版本或名单不计。相同重复包不增加人数，矛盾或格式不合中止，缺人超过 30 秒不提交。交接前解除订阅，沿用传输层对迟到大厅消息的隔离。这个回执描述本端状态，不能代替对远端世界数据的独立校验。

@@ -141,10 +141,10 @@ namespace DnoCoop.Il2Cpp
     internal static class HostReadiness
     {
         internal static bool TryConfirmFrozen(NativeWorldBinding binding,LobbySelection selected,int version,int cells,
-            Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision)
+            Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision,IntPtr submitted,Action<string> wait)
         {
             var d=Native.Active;
-            if(!d.Host || d.WorldBinding!=binding || !binding.Matches() || selected.Map!=-119 ||
+            if(submitted!=(IntPtr)961 || !d.Host || d.WorldBinding!=binding || !binding.Matches() || selected.Map!=-119 ||
                 selected.Difficulty!=5 || version!=14 || cells!=4 || !frozen() || completed()!=0UL)
                 throw new Exception("unexpected generation observation");
             tick=0;

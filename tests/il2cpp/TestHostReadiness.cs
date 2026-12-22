@@ -24,6 +24,7 @@ namespace DnoCoop.Il2Cpp
             "Prepare", "ObstaclesProcessing", "MapGenerationProcessing", "InstantiationStart" };
         internal static string Fault, Stage;
         internal static P Default;
+        internal static P Submitted {get{return Current;}}
         internal static ulong Sequence;
         internal static int Pins, Queries, Revision, Seed;
         static int managerReads, loaderReads, settingsReads;
@@ -134,6 +135,9 @@ namespace DnoCoop.Il2Cpp
                 ++Queries;
                 if (name.StartsWith(Single, StringComparison.Ordinal))
                 {
+                    if(name==Single+"MapEditorRunningSingleton" || name==Single+"BeginMapEditorWorldLoadingSingleton" ||
+                        name==Single+"BeginGameWorldUnloadingSingleton")
+                        return Fault==name.Substring(Single.Length)?1:0;
                     if (Fault == name.Substring(Single.Length)) return 0;
                     if (Fault == "duplicate " + name.Substring(Single.Length)) return 2;
                     return 1;
@@ -273,6 +277,12 @@ namespace DnoCoop.Il2Cpp
                     Native.Queries = 0;
                     Check(!Read(b, Selection(), out v) && v == 0 && Native.Queries == 0, "wait " + stage);
                 }
+                Native.Stage = "ReadyToRun";
+                Native.Fault="no menu";
+                Check(HostReadiness.TryConfirmFrozen(b,Selection(),32,81,()=>true,()=>0UL,out tick,out v,Native.Submitted) &&
+                    tick==0 && v==219 && Native.Pins==1,"matches the submitted host settings after menu destruction");
+                Reject("foreign wrapper after menu destruction",()=>HostReadiness.TryRead(b,Selection(),32,81,out v,Native.Default));
+                Native.Fault="";
                 Native.Stage = "unrecognised";
                 Reject("unknown loader state", () => Read(b, Selection(), out v));
                 Native.Stage = "ReadyToRun";
@@ -283,7 +293,8 @@ namespace DnoCoop.Il2Cpp
                     Check(!Read(b, Selection(), out v) && v == 0 && Native.Pins == 1, "wait " + fault);
                 }
             }
-            foreach (var fault in new[] { "thread", "disposed", "editor", "manager", "foreign loader", "foreign save",
+            foreach (var fault in new[] { "MapEditorRunningSingleton","BeginMapEditorWorldLoadingSingleton","BeginGameWorldUnloadingSingleton",
+                "thread", "disposed", "editor", "manager", "foreign loader", "foreign save",
                 "duplicate GameRunningSingleton", "duplicate DefaultSettingsSingleton", "duplicate CurrentSettingsSingleton",
                 "DefaultSettingsSingleton", "CurrentSettingsSingleton", "UnloadSceneData", "UnloadSceneInProgress", "LoadData",
                 "loaded world", "_saveStarted", "_loadStarted", "no save", "gone defaults", "not new", "save version",

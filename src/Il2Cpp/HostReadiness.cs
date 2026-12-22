@@ -142,51 +142,69 @@ namespace DnoCoop.Il2Cpp
             selected.Options.ValidateObserved(seed, actual, growth);
         }
 
-        static bool Observe(NativeWorldBinding binding, LobbySelection selected, int version, int cells, out int revision)
+        static bool WaitingFor(Action<string> report,string reason)
+        {
+            if(report!=null)report(reason);
+            return false;
+        }
+
+        static bool Observe(NativeWorldBinding binding, LobbySelection selected, int version, int cells,
+            out int revision, P submitted,Action<string> wait)
         {
             revision = 0;
             var counts = Contract();
             P world = binding.Root.Value;
             P menu = N.Static(Menu, "get_Instance");
-            if (!N.Alive(menu)) return false;
-            Require(!N.Bool(N.Field(menu, "inMapEditor")), "map editor active");
-            if (!N.Bool(N.Field(menu, "inGame"))) return false;
+            bool hasMenu=N.Alive(menu);
+            if (hasMenu)
+            {
+                Require(!N.Bool(N.Field(menu, "inMapEditor")), "map editor active");
+                if (!N.Bool(N.Field(menu, "inGame"))) return WaitingFor(wait,"menu");
+            }
+            else if(submitted==P.Zero)return WaitingFor(wait,"settings");
             int systems = N.Int(N.Call(world, "get_Version"));
             P loader = Existing(world, Loader);
-            if (loader == P.Zero || !Generated(loader)) return false;
+            if (loader == P.Zero) return WaitingFor(wait,"loader");
+            if (!Generated(loader)) return WaitingFor(wait,"generation");
             using (var managerPin = new N.Ref(N.ExactObject(N.Call(world, "get_EntityManager"), N.Class(Manager))))
             {
                 P manager = managerPin.Value;
                 Require(binding.Matches() && N.ValueCall(manager, "get_World") == world, "foreign manager");
                 int before = N.Int(N.ValueCall(manager, "get_Version"));
                 int running = counts.Count(manager, Single + "GameRunningSingleton");
-                if (running == 0) return false;
+                if (running == 0) return WaitingFor(wait,"running");
                 Require(running == 1 && counts.Count(manager, Single + "CurrentSettingsSingleton") == 1 &&
                     counts.Count(manager, Single + "DefaultSettingsSingleton") == 1, "missing or duplicate singleton");
+                Require(counts.Count(manager, Single + "MapEditorRunningSingleton")==0 &&
+                    counts.Count(manager, Single + "BeginMapEditorWorldLoadingSingleton")==0 &&
+                    counts.Count(manager, Single + "BeginGameWorldUnloadingSingleton")==0,
+                    "editor or unload requested");
                 Require(counts.Count(manager, Raw + "UnloadSceneData") == 0 &&
                     counts.Count(manager, Raw + "UnloadSceneInProgress") == 0 &&
                     counts.Count(manager, Raw + "LoadData") == 0 && !N.Alive(N.Field(loader, "_loadData")),
                     "unloading or loading an existing world");
                 if (counts.Count(manager, Raw + "LoadSceneData") != 0 ||
-                    counts.Count(manager, Raw + "LoadSceneInProgress") != 0) return false;
+                    counts.Count(manager, Raw + "LoadSceneInProgress") != 0) return WaitingFor(wait,"scene");
                 P save = Existing(world, Save);
                 Require(save != P.Zero && !N.Bool(N.Field(save, "_saveStarted")) &&
                     !N.Bool(N.Field(save, "_loadStarted")), "save/load unavailable");
                 P defaults = N.Field(loader, "_defaultSettings"), settings = N.Field(loader, "_currentSettings");
+                Require(submitted==P.Zero || settings==submitted,"foreign start settings");
                 Settings(defaults, settings, selected, version, cells);
                 Require(binding.Matches() && N.ValueCall(manager, "get_World") == world &&
                     N.Int(N.ValueCall(manager, "get_Version")) == before && N.Int(N.Call(world, "get_Version")) == systems &&
                     Existing(world, Loader) == loader && Existing(world, Save) == save && Generated(loader) &&
                     N.Field(loader, "_defaultSettings") == defaults && N.Field(loader, "_currentSettings") == settings &&
-                    N.Static(Menu, "get_Instance") == menu && N.Alive(menu) && N.Bool(N.Field(menu, "inGame")) &&
-                    !N.Bool(N.Field(menu, "inMapEditor")), "world changed during observation");
+                    N.Static(Menu, "get_Instance")==menu && N.Alive(menu)==hasMenu &&
+                    (hasMenu ? N.Bool(N.Field(menu,"inGame")) && !N.Bool(N.Field(menu,"inMapEditor")) :
+                        submitted==settings && N.Alive(settings)), "world changed during observation");
                 revision = before;
                 return true;
             }
         }
 
         internal static bool TryRead(NativeWorldBinding binding, LobbySelection expected,
-            int saveVersion, int fogCells, out int entityVersion)
+            int saveVersion, int fogCells, out int entityVersion, P submitted=default(P),Action<string> wait=null)
         {
             entityVersion = 0;
             Require(binding != null && binding.Matches() && binding.Generation != 0, "stale binding or wrong thread");
@@ -197,7 +215,7 @@ namespace DnoCoop.Il2Cpp
                 "expected a new human endless selection");
             var selected = expected.Freeze();
             int revision;
-            bool ready = Observe(binding, selected, saveVersion, fogCells, out revision);
+            bool ready = Observe(binding, selected, saveVersion, fogCells, out revision,submitted,wait);
             Require(binding.Matches() && selected.Same(expected), "binding or selection changed");
             if (ready) entityVersion = revision;
             return ready;
@@ -209,7 +227,7 @@ namespace DnoCoop.Il2Cpp
         // completed logical tick. Never substitute wall time or a Unity frame.
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection expected,
             int saveVersion, int fogCells, Func<bool> schedulingFrozen, Func<ulong?> completedTick,
-            out ulong tick, out int entityVersion)
+            out ulong tick, out int entityVersion, P submitted=default(P),Action<string> wait=null)
         {
             tick = 0;
             entityVersion = 0;
@@ -222,9 +240,9 @@ namespace DnoCoop.Il2Cpp
             Require(before.Value != ulong.MaxValue, "invalid logical tick");
             Require(binding.Matches() && selected.Same(expected), "changed at first freeze callback");
             int first, second;
-            if (!TryRead(binding, selected, saveVersion, fogCells, out first)) return false;
+            if (!TryRead(binding, selected, saveVersion, fogCells, out first,submitted,wait)) return false;
             Require(schedulingFrozen() && completedTick() == before &&
-                TryRead(binding, selected, saveVersion, fogCells, out second) && second == first &&
+                TryRead(binding, selected, saveVersion, fogCells, out second,submitted) && second == first &&
                 completedTick() == before && schedulingFrozen() && binding.Matches() && selected.Same(expected),
                 "freeze changed during observation");
             // A callback can itself cross into the engine. Close the sample

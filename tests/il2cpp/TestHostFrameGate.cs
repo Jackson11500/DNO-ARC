@@ -89,7 +89,7 @@ namespace DnoCoop.Il2Cpp
         internal static Action DuringProbe;
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection selected,
             int saveVersion, int fogCells, Func<bool> frozen, Func<ulong?> completed,
-            out ulong tick, out int version)
+            out ulong tick, out int version,IntPtr submitted,Action<string> wait)
         {
             if (binding != Expected || !Selection.Same(selected) || saveVersion != 32 ||
                 fogCells != 81 || !frozen() || completed() != 0UL)
@@ -98,6 +98,7 @@ namespace DnoCoop.Il2Cpp
             if (DuringProbe != null) DuringProbe();
             version = Revision;
             tick = completed().GetValueOrDefault();
+            if(!Generated)wait("generation");
             return Generated;
         }
     }
@@ -138,7 +139,7 @@ namespace DnoCoop.Il2Cpp
 
     internal static class TestHostFrameGate
     {
-        static int checks;
+        static int checks,waitMessages;
         static NativeWorldBinding world;
         static LobbySelection selected;
         static bool blocked;
@@ -159,7 +160,8 @@ namespace DnoCoop.Il2Cpp
         }
         static HostFrameGate Create()
         {
-            return new HostFrameGate(world, selected, 32, 81, () => blocked, null);
+            return new HostFrameGate(world, selected, 32, 81, () => blocked, null,null,null,
+                (phase,error)=>{if(phase=="host-wait-generation")++waitMessages;});
         }
         static void Start(bool attach = true)
         {
@@ -171,7 +173,7 @@ namespace DnoCoop.Il2Cpp
             HostReadiness.Selection = selected.Freeze();
             HostReadiness.DuringProbe = null;
             HostReadiness.Generated = false;
-            HostReadiness.Probes = 0;
+            HostReadiness.Probes = waitMessages = 0;
             HostReadiness.Revision = 19;
             blocked = true;
             gate = Create();
@@ -235,6 +237,7 @@ namespace DnoCoop.Il2Cpp
             loop.Frame();
             Check(loop.Originals == "ISPISPISP" && !gate.SchedulingFrozen && !session.Fenced &&
                 HostReadiness.Probes == 5 && gate.CompletedTick == 0, "pending generation");
+            Check(waitMessages==1,"repeated waiting probes produce a single stage log");
             HostReadiness.Generated = true;
             loop.Fire(Root.Initialization);
             Check(gate.SchedulingFrozen && !session.Fenced && loop.Originals == "ISPISPISP", "hold initialization");

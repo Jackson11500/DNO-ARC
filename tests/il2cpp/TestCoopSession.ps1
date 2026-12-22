@@ -463,7 +463,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 23$')){
+    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 24$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -494,7 +494,9 @@ if($ProcessPair) {
         if($role -eq 'host'){$hostSelection=$selection}
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
-        $expected=@('registered','attached',$middle)
+        $expected=@('registered','attached')
+        if($role -eq 'host'){$expected+='host-hold-simulation'}
+        $expected+=$middle
         if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
             'scene-world','scene-transition-ready','scene-leave-loader','scene-transition-ready','run-game-held',
             'scene-ui','scene-transition-ready','loader-held','loader-started',

@@ -278,6 +278,17 @@ namespace DnoCoop.Il2Cpp
                     Check(!Read(b, Selection(), out v) && v == 0 && Native.Queries == 0, "wait " + stage);
                 }
                 Native.Stage = "ReadyToRun";
+                Native.Fault="LoadSceneInProgress";
+                Check(HostReadiness.HasRunningGame(b) && !Read(b,Selection(),out v) && Native.Pins==1,
+                    "live simulation blocked before scene readiness");
+                Native.Fault="outside game";
+                Check(HostReadiness.HasRunningGame(b),"live simulation blocked while menu still present");
+                Native.Fault="GameRunningSingleton";
+                Check(!HostReadiness.HasRunningGame(b),"loading may run while the game is absent");
+                Native.Fault="duplicate GameRunningSingleton";
+                Reject("ambiguous host during load",()=>HostReadiness.HasRunningGame(b));
+                Native.Fault="BeginGameWorldUnloadingSingleton";
+                Reject("unload cannot release simulation",()=>HostReadiness.HasRunningGame(b));
                 Native.Fault="no menu";
                 Check(HostReadiness.TryConfirmFrozen(b,Selection(),32,81,()=>true,()=>0UL,out tick,out v,Native.Submitted) &&
                     tick==0 && v==219 && Native.Pins==1,"matches the submitted host settings after menu destruction");

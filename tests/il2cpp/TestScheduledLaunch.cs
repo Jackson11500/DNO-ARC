@@ -205,6 +205,13 @@ namespace DnoCoop.Il2Cpp
 
     internal static class HostReadiness
     {
+        internal static bool HasRunningGame(NativeWorldBinding binding)
+        {
+            var d=Native.Active;
+            if(!d.Host || d.WorldBinding!=binding || d.Started!=1 || d.Released)
+                throw new Exception("unexpected submitted game marker lookup");
+            return d.Started==1;
+        }
         internal static bool TryConfirmFrozen(NativeWorldBinding binding,LobbySelection selected,int version,int cells,
             Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision,IntPtr submitted,Action<string> wait)
         {

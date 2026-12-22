@@ -129,6 +129,16 @@ static partial class TestCoopSession
         Exception original=null;
         try
         {
+            if(host)
+            {
+                // The game marker is present before the last scene completes.
+                // Let the guest keep polling while the host drains scene work.
+                Wait(()=>d.Started==1,tick);
+                tick();
+                tick();
+                Check(d.Captures==0 && d.Validated==0 && !session.Running && launch.CompletedTick==0 &&
+                    d.LocalSteps==0 && RootDispatch.Active.Simulations==0,"no hidden host step while scene is pending");
+            }
             d.Released=true;
             Wait(()=>session.Running,tick);
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&

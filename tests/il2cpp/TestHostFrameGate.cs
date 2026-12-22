@@ -85,7 +85,12 @@ namespace DnoCoop.Il2Cpp
         internal static NativeWorldBinding Expected;
         internal static LobbySelection Selection;
         internal static int Probes, Revision;
-        internal static bool Generated;
+        internal static bool Generated,Marker;
+        internal static bool HasRunningGame(NativeWorldBinding world)
+        {
+            if(Generated || world!=Expected || !world.Matches())throw new Exception("unexpected pending simulation check");
+            return Marker;
+        }
         internal static Action DuringProbe;
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection selected,
             int saveVersion, int fogCells, Func<bool> frozen, Func<ulong?> completed,
@@ -139,7 +144,7 @@ namespace DnoCoop.Il2Cpp
 
     internal static class TestHostFrameGate
     {
-        static int checks,waitMessages;
+        static int checks,waitMessages,holds;
         static NativeWorldBinding world;
         static LobbySelection selected;
         static bool blocked;
@@ -161,7 +166,8 @@ namespace DnoCoop.Il2Cpp
         static HostFrameGate Create()
         {
             return new HostFrameGate(world, selected, 32, 81, () => blocked, null,null,null,
-                (phase,error)=>{if(phase=="host-wait-generation")++waitMessages;});
+                (phase,error)=>{if(phase=="host-wait-generation")++waitMessages;
+                    if(phase=="host-hold-simulation")++holds;});
         }
         static void Start(bool attach = true)
         {
@@ -172,7 +178,8 @@ namespace DnoCoop.Il2Cpp
                 Options = new GameStartOptions { EndlessHealth = EndlessHealthRule.Fixed, Perks = new[] { 1, 6 }, Seed = 37 } };
             HostReadiness.Selection = selected.Freeze();
             HostReadiness.DuringProbe = null;
-            HostReadiness.Generated = false;
+            HostReadiness.Generated = HostReadiness.Marker = false;
+            holds=0;
             HostReadiness.Probes = waitMessages = 0;
             HostReadiness.Revision = 19;
             blocked = true;
@@ -206,6 +213,25 @@ namespace DnoCoop.Il2Cpp
         }
         static void Loading()
         {
+            Start();
+            session.OnBoundary=()=>HostReadiness.Marker=true;
+            loop.Frame();
+            loop.Frame();
+            Check(!gate.Faulted && loop.Originals=="IPIP" && holds==1 && !session.Fenced &&
+                gate.CompletedTick==0 && gate.FrozenRevision==null,"live host holds only simulation during scene work");
+            HostReadiness.Generated=true;
+            loop.Frame();
+            Check(!gate.Faulted && session.Fenced && loop.Originals=="IPIP" && gate.CompletedTick==0,
+                "no hidden step before live host capture");
+            Stop();
+
+            Start();
+            HostReadiness.Marker=true;
+            loop.Frame();
+            HostReadiness.Marker=false;
+            loop.Frame();
+            Closed("lost game while the scene was pending","IPI");
+
             Start();
             session.WorldSubmitted=false;
             loop.Frame();

@@ -40,6 +40,8 @@ RunGame 之前和之后独立读取 EntityManager.Version、GameRunningSingleton
 
 NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有的设置对象。旧版本选择、抛错和释放后的设置都无效。HostFrameGate 每次探测都要带上这份设置。HostReadiness 复核原版加载器的 _currentSettings 属于本局，确认生成完成、游戏运行、原版单例与选图参数。编辑器、正在读入其他世界、卸载请求均中止。原菜单还存在时仍须处于游戏状态。原菜单消失时只接受本次成功提交的同一设置，重复检查期间世界和菜单状态必须稳定。真实游戏若复制了设置对象会拒绝冻结，需要实测确认。
 
+在房主提交之后、场景尚未就绪时，每次决定放行原版模拟之前单独查询 GameRunningSingleton。运行标记出现后只保留初始化和显示根，记录一次 host-hold-simulation。此时还不能采集，继续等原版场景与设置完全就绪后才冻结全部根。标记消失、重复或发生卸载时停止。双进程场景把运行标记提前两次帧回调，检查等待期间零模拟且不采集。
+
 日志中 host-wait-menu、host-wait-loader、host-wait-generation、host-wait-running、host-wait-scene 表示当前等待条件，只在变化时记录，每次开图最多 12 条。异常时对照 host-submit-failed、host-freeze-failed 与会话日志。TestNativeStart、TestHostReadiness、TestHostFrameGate 分别检查提交归属、世界冻结和调度。
 
 ### 开图前全员就绪

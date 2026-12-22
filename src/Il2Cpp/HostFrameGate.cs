@@ -23,6 +23,7 @@ namespace DnoCoop.Il2Cpp
         readonly RootDispatch dispatch;
         CoopSession session;
         RootBoundary boundary;
+        bool gameSeen;
         bool entered, submitted, held, confirmed, running, stepped, advancing, failed, cancelling, detached, retiring;
         int revision;
         ulong steps;
@@ -219,7 +220,20 @@ namespace DnoCoop.Il2Cpp
                 Require(Armed && (running || inputsBlocked()));
                 // A running simulation was already invoked synchronously by
                 // TryAdvanceHostStep or was intentionally skipped for pause.
-                return !held && (root != Root.Simulation || (submitted && !running));
+                if(held)return false;
+                if(root!=Root.Simulation)return true;
+                if(!submitted || running)return false;
+                // Allow the original loading work while there is no game.
+                // Once the marker appears, initialization and presentation
+                // may drain scene work but simulation stays at tick zero.
+                bool live=HostReadiness.HasRunningGame(binding);
+                Require(Armed && inputsBlocked() && (!gameSeen || live));
+                if(live && !gameSeen)
+                {
+                    gameSeen=true;
+                    if(progress!=null)try {progress("host-hold-simulation",null);}catch { }
+                }
+                return !live;
             }
             catch(Exception error)
             {

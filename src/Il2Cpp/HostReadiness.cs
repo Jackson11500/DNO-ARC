@@ -142,6 +142,27 @@ namespace DnoCoop.Il2Cpp
             selected.Options.ValidateObserved(seed, actual, growth);
         }
 
+        // Scene and menu readiness may lag behind the running marker.
+        // Even when a full capture is not ready, a live game must not
+        // receive an uncounted simulation update during initial loading.
+        internal static bool HasRunningGame(NativeWorldBinding binding)
+        {
+            Require(binding!=null && binding.Matches() && binding.Generation!=0,"stale host before simulation");
+            var counts=Contract();
+            P world=binding.Root.Value;
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                Require(N.ValueCall(m,"get_World")==world,"foreign host before simulation");
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                int live=counts.Count(m,Single+"GameRunningSingleton");
+                Require(live>=0 && live<=1 && counts.Count(m,Single+"BeginGameWorldUnloadingSingleton")==0 &&
+                    binding.Matches() && N.ValueCall(m,"get_World")==world &&
+                    N.Int(N.ValueCall(m,"get_Version"))==version,"game changed before simulation");
+                return live==1;
+            }
+        }
+
         static bool WaitingFor(Action<string> report,string reason)
         {
             if(report!=null)report(reason);

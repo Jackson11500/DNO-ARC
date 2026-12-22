@@ -6,7 +6,7 @@
 
 开局优先处理两端进入同一张新图、确认冻结帧、恢复后能共同操作。特定建筑和技能的补充场景后置。双方都能从同一按钮发起开局。Menu 等 Room.Started 后才将连接交给 NativeMatch，自己的 UI 和图标可立即释放。Entrypoint 继续在 Unity 主线程轮询，先撤除观察器，再安装三组根回调并读回，最后将网络轮询交给 CoopSession。暂停和恢复必须经对局帧调度。菜单计时器不能直接运行模拟。异常退出须保留必要的拦截，直至确认卸载。
 
-目前 MatchFactory 没有生产注册。将来接入时适配器必须自行持有原版菜单及世界引用，不能依赖已销毁的多人页面。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、attached、released 顺序，Unity 与世界仍由测试替身提供。
+目前 Entrypoint.OpenWorld 没有生产注册。NativeMatch.Prepare 对两端都核对编码契约，房主另检查采集接口，客机检查载入接口。原版菜单强引用独立于多人页，核对默认世界、原始序号与菜单实体管理器，在注册调度和原生提交前再次检查。提交后释放原版菜单引用，退出时重新查找卸载后的菜单。原版接口签名一致不足以证明实际解码、输入和隔离安全。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、attached、released 顺序，Unity 与世界仍由测试替身提供。
 
 ## 暂停后进入游戏
 

@@ -16,6 +16,7 @@ namespace DnoCoop.Il2Cpp
         readonly bool host;
         readonly LobbySelection selected;
         readonly NativeWorldBinding binding;
+        readonly IntPtr menu;
         readonly INativeMapWorld game;
         readonly IReplicaFrameWorld filters;
         readonly Action<string> log;
@@ -40,6 +41,7 @@ namespace DnoCoop.Il2Cpp
                 selected.Options.Sandbox==null && selected.Options.EndlessHealth!=EndlessHealthRule.NotApplicable &&
                 selected.MapContentHash!=new string('0',64));
             binding=game.WorldBinding;
+            menu=game.Menu;
             Require(binding!=null && binding.Generation!=0 && binding.Matches());
             if(!host)
             {
@@ -147,7 +149,16 @@ namespace DnoCoop.Il2Cpp
         internal bool ReadyToAttach {get{return session==null && !attaching && Armed(host,selected);}}
         bool Owner {get{return Thread.CurrentThread.ManagedThreadId==owner;}}
         public INativeMapWorld Game {get{return game;}}
-        public IntPtr Menu {get{return game.Menu;}}
+        public IntPtr Menu
+        {
+            get
+            {
+                if(stopping || stopped)return game.Menu;
+                Require(Owner && menu!=IntPtr.Zero && game.Menu==menu && binding.Matches() &&
+                    NativeLoad.CanSubmit(menu,binding.Root.Value,binding.RawSequence));
+                return menu;
+            }
+        }
         public NativeWorldBinding WorldBinding {get{return binding;}}
         public ulong WorldSequence {get{return binding.Generation;}}
         public bool OwnsWorld {get{return game.WorldBinding==binding && game.OwnsWorld;}}

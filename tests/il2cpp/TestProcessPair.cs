@@ -121,7 +121,7 @@ static partial class TestCoopSession
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
                 d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==(host?4:3) && d.BarReads==(host?3:2) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
-                d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
+                d.Menu==IntPtr.Zero && d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
                 d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
@@ -212,7 +212,12 @@ static partial class TestCoopSession
             driver.Tick=driver.LocalSteps=0;
             Native.Active=driver;
             if(!host)driver.World.Binding=driver.WorldBinding;
-            driver.Match=new NativeMatch(host,driver,host?null:driver.World,driver.BindLaunch,path,id,Console.WriteLine);
+            driver.Match=NativeMatch.Prepare(host,driver.Menu,path,id,(asHost,menu)=>{
+                if(asHost!=host || menu!=driver.Menu)throw new Exception("foreign installer");
+                return driver;
+            },Console.WriteLine);
+            if(driver.CodecChecks!=1 || driver.LoadChecks!=(host?0:1) || driver.CaptureChecks!=(host?1:0))
+                throw new Exception("missing role-specific contract verification");
             driver.Match.Configure(room,(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
                 MapContentHash=new string(map==-119?'F':'E',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}});
             if(host)

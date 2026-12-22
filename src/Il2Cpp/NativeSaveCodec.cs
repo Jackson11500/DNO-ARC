@@ -165,7 +165,7 @@ namespace DnoCoop.Il2Cpp
                 "System.Byte[]", "System.Int32", "System.IntPtr", "System.Int32");
         }
 
-        static void Contract()
+        internal static void Contract()
         {
             WriterContract();
             N.ExactMethod(N.Class(Codec), "ReadGame", true, Save, Stream);

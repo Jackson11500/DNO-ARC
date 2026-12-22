@@ -490,6 +490,12 @@ namespace DnoCoop.Il2Cpp
     }
     internal static class NativeLoad
     {
+        internal static void VerifyContract(){++Native.Active.LoadChecks;}
+        internal static bool CanSubmit(IntPtr menu,IntPtr world,ulong sequence)
+        {
+            var d=Native.Active;
+            return !d.MenuChanged && menu==(IntPtr)7 && world==d.Pointer && sequence==d.RawSequence;
+        }
         internal static Native.Ref TimeSetter()
         {
             if(++Native.Active.TimeSetters!=1)throw new Exception("uncached native clock setter");
@@ -561,6 +567,7 @@ namespace DnoCoop.Il2Cpp
     }
     internal sealed class NativeCapture : IDisposable
     {
+        internal static void VerifyContract(){++Native.Active.CaptureChecks;}
         internal static int Open;
         internal static NativeCapture Capture(Room room,LobbySelection selection,IntPtr world,ulong sequence,ulong nativeSequence,
             int version,Func<bool> frozen,Func<bool> verified,Action<int,IntPtr> actor)
@@ -580,6 +587,7 @@ namespace DnoCoop.Il2Cpp
     }
     internal static class NativeSaveCodec
     {
+        internal static void Contract(){++Native.Active.CodecChecks;}
         internal static byte[] RewriteReplica(IntPtr root){return NativeRecordTarget.Write(root);}
         internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts,
             Action<int,WorldTransfer.Order[]> orders)
@@ -625,6 +633,14 @@ static partial class TestCoopSession
     }
     internal sealed partial class Driver:IWorldHooks,INativeMapWorld,IVisibilityWorld
     {
+        internal bool MenuChanged,SwapOnConnect;
+        internal int CodecChecks,LoadChecks,CaptureChecks;
+        public INativeReplicaHooks ReplicaHooks {get{return Host?null:World;}}
+        public void Connect(NativeLaunch launch)
+        {
+            BindLaunch(launch);
+            if(SwapOnConnect)MenuChanged=true;
+        }
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
         public bool LostFilter,DriftAtDrain,OpeningBuilding;
@@ -649,7 +665,7 @@ static partial class TestCoopSession
             return true;
         }
         public bool CaptureContractVerified {get;set;}
-        public IntPtr Menu {get{return (IntPtr)(Unloaded ? 200 : 7);}}
+        public IntPtr Menu {get{return (IntPtr)(Unloaded?200:Match!=null && (Started>0 || Loads>0)?0:7);}}
         public IntPtr Pointer=(IntPtr)10;
         RootBoundary manualBoundary;
         public RootBoundary CurrentBoundary
@@ -1022,7 +1038,7 @@ static partial class TestCoopSession
                 {
                     var adapter=drivers[i];
                     if(i!=0)adapter.World.Binding=adapter.WorldBinding;
-                    adapter.Match=new NativeMatch(i==0,adapter,i==0?null:adapter.World,adapter.BindLaunch,dir,build,Console.WriteLine);
+                    adapter.Match=NativeMatch.Prepare(i==0,adapter.Menu,dir,build,(h,m)=>adapter,Console.WriteLine);
                     using(var wrong=new Room(dir,"wrong",identity.GameHash))
                         DeniedSchedule(()=>NativeMatch.ConfigureRoom(adapter.Match,wrong,resolve),
                             "reject a room built from unrelated local inputs");
@@ -2392,7 +2408,7 @@ static partial class TestCoopSession
             Console.WriteLine("Checks passed "+checks);
             return;
         }
-        foreach(string fault in new[]{"host-timeout","guest-filter","guest-abort","host-cancel"})
+        foreach(string fault in new[]{"host-timeout","guest-filter","guest-abort","host-cancel","guest-swap","host-swap"})
             Run(2,"claim-"+fault);
         foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
             "host-drift","host-lost","guest-lost","guest-identity","host-attach"})

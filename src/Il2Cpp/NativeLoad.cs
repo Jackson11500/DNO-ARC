@@ -255,11 +255,13 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal static void VerifyContract(){using(new Contract()) { }}
+
         internal static void Inspect(Action<string> log)
         {
             try
             {
-                using (new Contract()) { }
+                VerifyContract();
                 log("Native replica load signatures matched. No entities created.");
             }
             catch (Exception ex) { log("Native replica load unavailable: " + ex.Message); }
@@ -309,6 +311,13 @@ namespace DnoCoop.Il2Cpp
                 N.Bool(N.Call(world, "get_IsCreated")) && N.ReadUInt64(N.Call(world, "get_SequenceNumber")) == sequence &&
                 N.ValueCall(manager, "get_World") == world &&
                 N.ValueCall(N.Field(menu, "entityManager"), "get_World") == world;
+        }
+
+        internal static bool CanSubmit(P menu,P world,ulong sequence)
+        {
+            if(menu==P.Zero || !InMenu(menu))return false;
+            using(var manager=new N.Ref(N.ExactObject(N.Field(menu,"entityManager"),N.Class(Manager))))
+                return SameWorld(menu,manager.Value,world,sequence);
         }
 
         static bool InMenu(P menu)

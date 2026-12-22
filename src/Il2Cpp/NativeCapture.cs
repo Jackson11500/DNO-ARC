@@ -155,9 +155,11 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal static void VerifyContract(){new Contract();}
+
         internal static void Inspect(Action<string> log)
         {
-            try { new Contract(); }
+            try { VerifyContract(); }
             catch (Exception ex) { log("Native capture contract unavailable: " + ex.Message); return; }
             log("Native capture signatures matched: " + Map + ", ref " + Save + "; no world accessed");
         }

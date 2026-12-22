@@ -281,7 +281,13 @@ static partial class TestCoopSession
         var duplicate=rooms[slot];
         DeniedSchedule(()=>match.Claim(ref duplicate,3),"no second claim");
         bool pending;
-        if(fault=="claim-host-timeout")pending=match.Poll(15002,true,false);
+        if(fault.EndsWith("-swap",StringComparison.Ordinal))
+        {
+            d.SwapOnConnect=true;
+            pending=match.Poll(4,true,false);
+            Check(d.MenuChanged && d.Launch!=null && RootDispatch.Active==null,"lost manager before registration");
+        }
+        else if(fault=="claim-host-timeout")pending=match.Poll(15002,true,false);
         else if(fault=="claim-guest-filter")
         {
             d.World.InputFiltered=false;

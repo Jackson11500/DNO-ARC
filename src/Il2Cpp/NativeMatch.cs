@@ -15,7 +15,8 @@ namespace DnoCoop.Il2Cpp
         readonly bool host;
         readonly INativeMapWorld game;
         readonly INativeReplicaHooks replica;
-        readonly Action<NativeLaunch> connect;
+        readonly NativeWorldBinding binding;
+        Native.Ref menu;
         readonly Action<string> log;
         readonly string directory;
         readonly NativeBuild build;
@@ -26,15 +27,38 @@ namespace DnoCoop.Il2Cpp
         long started;
         bool arming,attached,closing,closed,busy,reported;
 
-        internal NativeMatch(bool host,INativeMapWorld game,INativeReplicaHooks replica,
-            Action<NativeLaunch> connect,string directory,NativeBuild build,Action<string> log)
+        // Bind the actual menu separately from the disposable multiplayer
+        // page. Only a verified installer can supply the gameplay callbacks.
+        internal static NativeMatch Prepare(bool host,IntPtr owner,string directory,NativeBuild build,
+            Func<bool,IntPtr,INativeMapWorld> open,Action<string> log)
         {
-            Require(game!=null && connect!=null && host==(replica==null) &&
-                !string.IsNullOrEmpty(directory) && Path.IsPathFullyQualified(directory) && build!=null);
+            if(open==null)return null;
+            Require(owner!=IntPtr.Zero && !string.IsNullOrEmpty(directory) &&
+                Path.IsPathFullyQualified(directory) && build!=null);
+            NativeSaveCodec.Contract();
+            if(host)NativeCapture.VerifyContract();
+            else NativeLoad.VerifyContract();
+            var game=open(host,owner);
+            if(game==null)return null;
+            try {return new NativeMatch(host,owner,game,directory,build,log);}
+            catch
+            {
+                var world=game.WorldBinding;
+                try {game.Stop();}
+                finally {if(world!=null)world.Dispose();}
+                throw;
+            }
+        }
+
+        NativeMatch(bool host,IntPtr owner,INativeMapWorld game,string directory,NativeBuild build,Action<string> log)
+        {
             this.host=host;
             this.game=game;
-            this.replica=replica;
-            this.connect=connect;
+            replica=game.ReplicaHooks;
+            binding=game.WorldBinding;
+            Require(host==(replica==null) && binding!=null && binding.Generation!=0 &&
+                (host || replica.Binding==binding) && InMenu(owner));
+            menu=new Native.Ref(owner);
             this.directory=directory;
             this.log=log;
             this.build=build;
@@ -43,6 +67,19 @@ namespace DnoCoop.Il2Cpp
         static void Require(bool ok)
         {
             if(!ok)throw new InvalidOperationException("Invalid native room handoff");
+        }
+
+        bool InMenu(IntPtr value)
+        {
+            return value!=IntPtr.Zero && game.Menu==value && game.WorldBinding==binding && binding.Matches() &&
+                NativeLoad.CanSubmit(value,binding.Root.Value,binding.RawSequence);
+        }
+
+        void ReleaseMenu()
+        {
+            if(menu==null)return;
+            menu.Dispose();
+            menu=null;
         }
 
         internal bool Claimed { get {return choice!=null;} }
@@ -60,9 +97,8 @@ namespace DnoCoop.Il2Cpp
             // Check the committed world, never rerun menu preflight here.
             if(Claimed && !choice.Same(selection))return false;
             if(launch!=null && attached)return launch.Armed(host,selection);
-            if(!game.Armed(host,selection.Freeze()) || game.WorldBinding==null ||
-                !game.WorldBinding.Matches() || !game.DecoderVerified || !game.InputIntercepted ||
-                (!Claimed && game.Menu==IntPtr.Zero))return false;
+            if(!game.Armed(host,selection.Freeze()) || menu==null || !InMenu(menu.Value) ||
+                !game.DecoderVerified || !game.InputIntercepted || game.ReplicaHooks!=replica)return false;
             return host ? game.CaptureContractVerified : replica.Binding==game.WorldBinding &&
                 replica.InputFiltered && replica.ManagedHookReady && replica.UnmanagedHookReady &&
                 replica.LifecycleHooksReady;
@@ -140,15 +176,18 @@ namespace DnoCoop.Il2Cpp
                             {
                                 if(!observersGone)return true;
                                 launch=host?new NativeLaunch(room,game,null,log):NativeReplicaWorld.Create(room,game,replica,log);
-                                connect(launch);
+                                game.Connect(launch);
+                                Require(InMenu(menu.Value) && launch.WorldBinding==binding);
                                 arming=true;
                                 launch.Arm();
                                 return true;
                             }
                         }
                         Require(observersGone);
+                        if(attached && menu!=null && launch.Session.WorldSubmitted)ReleaseMenu();
                         if(!launch.Poll(now,false))
                         {
+                            ReleaseMenu();
                             closing=closed=true;
                             Report("released",now,null);
                             return false;
@@ -182,8 +221,9 @@ namespace DnoCoop.Il2Cpp
                     {
                         if(room!=null)room.Dispose();
                         game.Stop();
-                        if(game.WorldBinding!=null)game.WorldBinding.Dispose();
+                        binding.Dispose();
                     }
+                    ReleaseMenu();
                     closed=true;
                     Report("released",now,null);
                     return false;

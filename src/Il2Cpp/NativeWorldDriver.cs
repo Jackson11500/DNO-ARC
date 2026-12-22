@@ -87,6 +87,7 @@ namespace DnoCoop.Il2Cpp
         NativeWorldBinding binding;
         ulong sequence;
         bool submitted, stopped, drained, loaderWindow;
+        internal bool Submitted {get{return submitted;}}
         NativeOpening opening;
         internal NativeOpening Opening
         {

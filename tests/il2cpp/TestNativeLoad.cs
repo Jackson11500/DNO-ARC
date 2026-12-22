@@ -496,6 +496,12 @@ namespace DnoCoop.Il2Cpp
         {
             Console.WriteLine("Runtime " + Environment.Version);
             Native.Reset("");
+            Check(NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence) &&
+                !NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence+1),"menu bound to live world sequence");
+            Native.MenuManager=Native.OtherManager;
+            Check(!NativeLoad.CanSubmit(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0,
+                "menu manager cannot transfer to a different world");
+            Native.Reset("");
             string message = null;
             NativeLoad.Inspect(s => message = s);
             Check(message.Contains("matched") && Native.Mutations == 0 && !Native.Fenced && Native.Pins == 0, "read-only inspection");

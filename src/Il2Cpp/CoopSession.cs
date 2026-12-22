@@ -29,6 +29,8 @@ namespace DnoCoop.Il2Cpp
     // cannot declare a root boundary, clock tick or successful simulation.
     internal interface INativeMapWorld : IBattleWorld, ITownWorld
     {
+        INativeReplicaHooks ReplicaHooks {get;}
+        void Connect(NativeLaunch launch);
         bool Armed(bool host, LobbySelection selection);
         bool InputIntercepted { get; }
         IntPtr Menu { get; }
@@ -130,6 +132,7 @@ namespace DnoCoop.Il2Cpp
                 world.Generation != 0 && driver.WorldSequence == world.Generation;
         }
 
+        internal bool WorldSubmitted {get{return native!=null && native.Submitted;}}
         internal bool AligningPause { get { return Running && pause!=null && pause.Pending; } }
         bool hostSubmitted, staged, began, confirmed, startPermitted, disposed, busy, loaderEntered;
 

@@ -265,8 +265,12 @@ namespace DnoCoop.Il2Cpp
             loading.CheckFrozen=CheckFrozen;
             loading.CheckReady=()=>VerifyFrozenUnits("ready");
             loading.DeferReady=true;
-            loading.QueueEarlyWorld=packet=>town!=null && (town.Receive(Channel.World,packet) ||
-                units.Receive(Channel.World,packet));
+            loading.QueueEarlyWorld=data=>{
+                if(town==null)return false;
+                if(town.ReceiveStock(Channel.World,data))return true;
+                var packet=Protocol.Decode(data,6);
+                return town.Receive(Channel.World,packet) || units.Receive(Channel.World,packet);
+            };
             loading.OnSynchronized=EnterPlay;
         }
 
@@ -648,7 +652,7 @@ namespace DnoCoop.Il2Cpp
                 if(Running)pings.Receive(channel,(byte)slot,data,watch.Elapsed.TotalSeconds);
                 return;
             }
-            if(town.ReceiveControl(channel,slot,data))
+            if(town.ReceiveControl(channel,slot,data) || town.ReceiveStock(channel,data))
             {
                 received[slot]=watch.Elapsed.TotalSeconds;
                 return;

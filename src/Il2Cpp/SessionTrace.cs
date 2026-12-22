@@ -148,6 +148,7 @@ namespace DnoCoop.Il2Cpp
                     case "Command world changed": reason="input-world-drift";break;
                     case "Invalid resource display": reason="stock-display";break;
                     case "Missing native stock": reason="stock-component";break;
+                    case "Invalid population display": reason="population-display";break;
                     case "Native population binding changed": reason="population-binding";break;
                     case "Native stock binding changed": reason="stock-binding";break;
                     case "Invalid frozen order": reason="map-order";break;

@@ -57,6 +57,7 @@ namespace DnoCoop.Il2Cpp
             if(type==FogType)return (IntPtr)690;
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
+            if(type=="System.Object")return (IntPtr)897;
             if(type=="Unity.Entities.World")return (IntPtr)1;
             if(type=="Unity.Entities.EntityManager")return (IntPtr)2;
             if(type=="Utility.SaveContainer")return (IntPtr)3;
@@ -121,6 +122,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
+            if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)650 && value==(IntPtr)895)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
@@ -140,6 +142,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Static(string type,string name,params IntPtr[] args)
         {
+            if(type=="System.Object" && name=="Equals" && args.Length==2)
+                return (IntPtr)(Active.CountCopies[args[0]].SequenceEqual(Active.CountCopies[args[1]])?1:0);
             if(name=="CurrentThreadIsMainThread")return (IntPtr)1;
             if(name=="get_DefaultGameObjectInjectionWorld")return Active.Pointer;
             return PingStatic(type,name,args);
@@ -240,6 +244,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v>=910 && v<=913)return Number(Active.CountCopies[value][Array.IndexOf(counts,name)]);
             if(v==894 && name=="_unemployedCitizensQuery")return (IntPtr)895;
             if(v==13 && name=="Scale")
             {
@@ -595,6 +600,7 @@ static partial class TestCoopSession
         public Driver(bool host,bool bind=false,ulong raw=0)
         {
             Host=host;
+            if(host)Census=new[]{16,14,4,33};
             RawSequence=raw;
             if(bind)
             {
@@ -1052,6 +1058,11 @@ static partial class TestCoopSession
                     g.LocalSteps==0 && g.TownWrites==0 && g.StockDirectories==0 && log.Contains("stock-display-failed") &&
                     log.Contains("\"reason\":\"stock-display\"") && !log.Contains(later?"\"action\":\"town-apply\",\"data\":{\"revision\":2":"town-apply"),
                     "no display receipt or simulation on "+fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("counts-",StringComparison.Ordinal))
+            {
+                CountPlay(sessions,drivers,poll,fault.Substring("counts-".Length));
                 return;
             }
             if(fault!=null && fault.StartsWith("population-",StringComparison.Ordinal))
@@ -2033,6 +2044,9 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus=="counts")TownFailures();
+        if(focus==null || focus=="counts")
+            foreach(string issue in new[]{"ok","shape","overlap","ignored","other"})Run(2,"counts-"+issue);
         if(focus==null || focus=="population")
             foreach(string issue in new[]{"ok","shape","foreign","invalid","negative","stale","swapped","version"})
                 Run(2,"population-"+issue);

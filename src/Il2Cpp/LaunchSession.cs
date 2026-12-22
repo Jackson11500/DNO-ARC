@@ -27,7 +27,7 @@ namespace DnoCoop.Il2Cpp
         internal Action<string> Transition;
         void Report(string action) { if(Transition!=null)Transition(action); }
         internal byte Slot { get { return handoff.LocalSlot; } }
-        internal Func<Packet,bool> QueueEarlyWorld;
+        internal Func<byte[],bool> QueueEarlyWorld;
         internal bool DeferReady;
         internal bool AwaitingStart
         {
@@ -233,7 +233,7 @@ namespace DnoCoop.Il2Cpp
             // Reliable World and Control are independently ordered. A spawn
             // sent after Ready must survive overtaking the initial pause.
             if (!host && loaded && ready && !Synchronized && channel == Channel.World &&
-                QueueEarlyWorld!=null && QueueEarlyWorld(Protocol.Decode(bytes,6))) return;
+                QueueEarlyWorld!=null && QueueEarlyWorld(bytes)) return;
             if (!BootstrapReady || channel != Channel.Control)
                 throw new InvalidDataException("Unexpected packet before map transfer or on wrong channel");
             var packet = Protocol.Decode(bytes);

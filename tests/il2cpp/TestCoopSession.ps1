@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -212,6 +212,9 @@ if($Members){
         'DNO.Main|Components.RawComponents.DeathRay|field|timeToEnd||System.Single',
         'DNO.Main|Components.RawComponents.DeathRay|field|isFixed||System.Boolean',
         'DNO.Main|Systems.GameStateSystems.GameState|field|SpellsSettingSingleton||Components.SingletonComponents.SpellsSettingSingleton',
+        'DNO.Main|Systems.GameStateSystems.CommonState|field|populationValue||System.Int32',
+        'DNO.Main|Systems.GameStateSystems.CommonState|field|populationMaxValue||System.Int32',
+        'DNO.Main|Systems.GameStateSystems.CommonState|field|unemployedValue||System.Int32',
         'DNO.Main|Systems.GameStateSystems.CommonState|field|globalAutoRepairOn||System.Boolean',
         'DNO.Main|Systems.GameStateSystems.CommonState|field|activeSpellType||Utility.EnumsStorage.SpellType',
         'DNO.Main|Utility.EnumsStorage.SpellType|field|value__||System.Byte',

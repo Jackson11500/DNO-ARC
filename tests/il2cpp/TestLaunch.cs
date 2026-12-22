@@ -215,7 +215,8 @@ static class TestLaunch
             Reject<InvalidDataException>(()=>receive(Channel.State,sample(f.Epoch)),"no gameplay before local confirmation");
             byte[] deletion=Protocol.Encode(new Packet{Epoch=f.Epoch,Kind=MessageKind.Delete,Id=42,Version=ulong.MaxValue});
             int early=0;
-            f.Guest.QueueEarlyWorld=packet=>{
+            f.Guest.QueueEarlyWorld=data=>{
+                var packet=Protocol.Decode(data,6);
                 if(packet.Epoch!=f.Epoch || packet.Kind!=MessageKind.Delete)return false;
                 ++early;
                 return true;

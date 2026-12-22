@@ -30,13 +30,19 @@ namespace DnoCoop.Il2Cpp
         Dictionary<ulong,WorldTransfer.Building> initial;
         NativeOpening opening;
         readonly Queue<byte[]> outbound=new Queue<byte[]>();
-        readonly Queue<Packet> inbound=new Queue<Packet>();
+        struct Incoming
+        {
+            internal Packet Packet;
+            internal NativeTown.Population Population;
+        }
+        readonly Queue<Incoming> inbound=new Queue<Incoming>();
         readonly List<Packet> batch=new List<Packet>();
         readonly ulong[] receipts=new ulong[6];
         int mask;
         int sectionBudget;
         ulong revision,delivered,acknowledged;
-        double deadline;
+        double deadline,nextPopulation;
+        NativeTown.Population lastPopulation;
         bool granted;
         internal bool Ready {get{return granted;}}
         internal bool Pending {get{return !granted || (host && acknowledged!=revision);}}
@@ -316,11 +322,48 @@ namespace DnoCoop.Il2Cpp
             return p.Building.State.Version;
         }
 
+        // DNTS keeps the original resource record intact. The three HUD
+        // values share its epoch, revision, delivery order and one receipt.
+        const uint StockMagic=0x53544E44u;
+        const byte StockEnd=252;
+        internal static byte[] StockFrame(uint epoch,ResourcesRecord stock,NativeTown.Population population)
+        {
+            var packet=Protocol.Encode(new Packet{Kind=MessageKind.Resources,Epoch=epoch,Resources=stock},6);
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream))
+            {
+                writer.Write(StockMagic);
+                writer.Write((ushort)1);
+                writer.Write(StockEnd);
+                writer.Write(population.Total);
+                writer.Write(population.Capacity);
+                writer.Write(population.Free);
+                writer.Write(packet);
+                return stream.ToArray();
+            }
+        }
+
+        internal bool ReceiveStock(Channel channel,byte[] data)
+        {
+            if(data.Length<4 || data[0]!='D' || data[1]!='N' || data[2]!='T' || data[3]!='S')return false;
+            Require(!host && channel==Channel.World && data.Length>19 && data.Length<=256 && inbound.Count<Limit);
+            using(var reader=new BinaryReader(new MemoryStream(data,false)))
+            {
+                Require(reader.ReadUInt32()==StockMagic && reader.ReadUInt16()==1 && reader.ReadByte()==StockEnd);
+                var population=new NativeTown.Population(reader.ReadInt32(),reader.ReadInt32(),reader.ReadInt32());
+                var packet=Protocol.Decode(reader.ReadBytes(data.Length-19),6);
+                Require(packet.Kind==MessageKind.Resources && packet.Epoch==epoch);
+                inbound.Enqueue(new Incoming{Packet=packet,Population=population});
+            }
+            return true;
+        }
+
         internal bool Receive(Channel channel,Packet packet)
         {
             if(!IsTown(packet))return false;
             Require(!host && channel==Channel.World && packet.Epoch==epoch && inbound.Count<Limit);
-            inbound.Enqueue(packet);
+            Require(packet.Kind!=MessageKind.Resources);
+            inbound.Enqueue(new Incoming{Packet=packet});
             return true;
         }
 
@@ -431,7 +474,7 @@ namespace DnoCoop.Il2Cpp
             ValidateGarrison(changes,next);
         }
 
-        void Accept(Packet[] changes,ResourcesRecord stock,CommandEnvelope farmOrder=null,ulong farmId=0)
+        void Accept(Packet[] changes,ResourcesRecord stock,NativeTown.Population population,CommandEnvelope farmOrder=null,ulong farmId=0)
         {
             check();
             Require(stock.Version==revision+1 && stock.Version!=ulong.MaxValue);
@@ -488,7 +531,11 @@ namespace DnoCoop.Il2Cpp
                 }
             }
             ApplyReplacements(replacements,stock.Version);
-            if(!host)native.PresentStock(stock);
+            if(!host)
+            {
+                native.PresentStock(stock);
+                native.PresentPopulation(population);
+            }
             check();
             revision=stock.Version;
             SpellTrace(changes);
@@ -501,7 +548,7 @@ namespace DnoCoop.Il2Cpp
             if(revision==1 || trace.Sample(3))
                 trace.Event(host?"town-publish":"town-apply",new { revision, count=changes.Length,
                     buildings=buildings.Count, residents=residents.Count, sources=sources.Count, research=research.Current,
-                    trainers=trainers.Count, food=stock.Values[1], wood=stock.Values[5], stone=stock.Values[9],
+                    trainers=trainers.Count,population.Total,population.Capacity,population.Free,food=stock.Values[1], wood=stock.Values[5], stone=stock.Values[9],
                     iron=stock.Values[13], money=stock.Values[17], souls=stock.Values[21] });
         }
 
@@ -527,14 +574,16 @@ namespace DnoCoop.Il2Cpp
                 outbound.Enqueue(bytes);
             }
             var stock=native.Stock(next,null);
-            var end=Protocol.Encode(new Packet{Kind=MessageKind.Resources,Epoch=epoch,Resources=stock},6);
+            var population=native.ReadPopulation();
+            var end=StockFrame(epoch,stock,population);
             var updates=changes.ToArray();
             if(controlChanges!=null)MaintenanceSettlement(settlement,updates,controlChanges);
             else if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
             else if(settlement!=null && settlement.Operation==Operation.ManageBuilding &&
                 UpgradeAction(settlement.Management.Action))UpgradeSettlement(settlement,updates);
             else if(settlement!=null && settlement.Operation!=Operation.Build)CheckSettlement(settlement,updates);
-            Accept(updates,stock,settlement!=null && settlement.Operation==Operation.Build?settlement:null,farmId);
+            Accept(updates,stock,population,settlement!=null && settlement.Operation==Operation.Build?settlement:null,farmId);
+            lastPopulation=population;
             outbound.Enqueue(end);
         }
 
@@ -565,14 +614,27 @@ namespace DnoCoop.Il2Cpp
                         trace.Mark("town-ready",new {mask});
                     }
                 }
-                if(granted && world.TownChanged && revision-acknowledged<Window && outbound.Count<Limit/2)
-                    Publish(false);
+                if(granted && revision-acknowledged<Window && outbound.Count<Limit/2)
+                {
+                    // A home can finish or a worker can become available
+                    // without a separate town record. Avoid per-frame polling.
+                    if(world.TownChanged)
+                    {
+                        Publish(false);
+                        nextPopulation=now+.5;
+                    }
+                    else if(now>=nextPopulation)
+                    {
+                        nextPopulation=now+.5;
+                        if(!native.ReadPopulation().Same(lastPopulation))Publish(false);
+                    }
+                }
                 int budget=Math.Min(64,128-transport.ReliableQueued(Channel.World));
                 while(budget-- > 0 && outbound.Count!=0)
                 {
                     byte[] bytes=outbound.Dequeue();
                     transport.Send(Channel.World,bytes);
-                    if(bytes[6]==(byte)MessageKind.Resources)++delivered;
+                    if(bytes[6]==StockEnd)++delivered;
                 }
             }
             else
@@ -582,7 +644,8 @@ namespace DnoCoop.Il2Cpp
                 // grant. Keep it queued until everyone has the baseline.
                 while(budget-- > 0 && inbound.Count!=0 && (granted || revision==0))
                 {
-                    var p=inbound.Dequeue();
+                    var entry=inbound.Dequeue();
+                    var p=entry.Packet;
                     ulong value=Version(p);
                     if(value<=revision)continue;
                     Require(value==revision+1 && batch.Count<Limit);
@@ -590,7 +653,7 @@ namespace DnoCoop.Il2Cpp
                     if(p.Kind!=MessageKind.Resources)batch.Add(p);
                     else
                     {
-                        Accept(batch.ToArray(),p.Resources);
+                        Accept(batch.ToArray(),p.Resources,entry.Population);
                         batch.Clear();
                         transport.Send(Channel.Control,Receipt(epoch,revision,false));
                     }

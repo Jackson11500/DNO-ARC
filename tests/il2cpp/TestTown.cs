@@ -77,6 +77,30 @@ namespace DnoCoop.Il2Cpp
         static readonly string[] hud={"foodValue","woodValue","stoneValue","ironValue","moneyValue","soulsValue",
             "foodMaxValue","wsiMaxValue","bonesValue","bonesMaxValue","spiritValue","spiritMaxValue","deathMetalValue","deathMetalMaxValue"};
 
+        static readonly string[] counts={"populationValue","populationMaxValue","unemployedValue"};
+        internal static P PopulationDisplay()
+        {
+            var d=Active;
+            if(d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unsafe count copy");
+            if(++d.CountReads==3 && d.CountFault=="overlap")++d.Census[3];
+            P p=(P)(910+d.CountReads%4);
+            d.CountCopies[p]=(int[])d.Census.Clone();
+            return p;
+        }
+
+        internal static void PutPopulationDisplay(P copy)
+        {
+            var d=Active;
+            if(d.Host || d.CurrentBoundary!=RootBoundary.Simulation || !d.Replica.IsolatedAtBoundary ||
+                !d.Replica.FrozenAndBound || d.LocalSteps!=0 || d.CountCopies[copy][3]!=d.Census[3])
+                throw new Exception("invalid population update");
+            ++d.CountWrites;
+            if(d.CountFault=="ignored")return;
+            d.Census=(int[])d.CountCopies[copy].Clone();
+            if(d.CountFault=="other")++d.Census[3];
+        }
+
         static P ReadHud()
         {
             var d=Active;
@@ -92,6 +116,11 @@ namespace DnoCoop.Il2Cpp
         {
             if(Active.Host)throw new Exception("host HUD write");
             int v=(int)box;
+            if(v>=910 && v<=913)
+            {
+                Active.CountCopies[box][Array.IndexOf(counts,field)]=value;
+                return;
+            }
             if(v>=870 && v<=875 && field=="value")Active.HudTemp[0]=value;
             else if(v==876)Active.HudTemp[Array.IndexOf(new[]{"","value","dailyIncrease","dailyDecrease"},field)]=value;
             else
@@ -442,7 +471,10 @@ static partial class TestCoopSession
             Trained=true;
         }
         internal int PopulationQueries,PopulationChecks;
-        internal string PopulationFault;
+        internal string PopulationFault,CountFault;
+        internal int[] Census={0,0,0,88};
+        internal int CountReads,CountWrites,CountOnDemolition;
+        internal readonly Dictionary<P,int[]> CountCopies=new Dictionary<P,int[]>();
         public readonly List<CommandResult> Results=new List<CommandResult>();
         public readonly Dictionary<ulong,BuildingRecord> Buildings=new Dictionary<ulong,BuildingRecord>();
         readonly List<Packet> changes=new List<Packet>();
@@ -692,6 +724,7 @@ static partial class TestCoopSession
                 ChangeStock(true);
                 foreach(ulong id in c.Targets)
                 {
+                    if(CountOnDemolition>0)Census[0]=CountOnDemolition;
                     RemoveWallLinks(id);
                     RemoveFields(id);
                     Buildings.Remove(id);
@@ -837,7 +870,22 @@ static partial class TestCoopSession
             var stock=new Packet{Kind=MessageKind.Resources,Epoch=31,Resources=new ResourcesRecord{Version=2}};
             Invalid(()=>hostSession.Receive(Channel.World,stock),"client cannot replace shared stock");
             Invalid(()=>guest.Receive(Channel.State,stock),"no unordered stock");
-            guest.Receive(Channel.World,stock);
+            Invalid(()=>guest.Receive(Channel.World,stock),"bare stock without population cannot end a revision");
+            var display=new NativeTown.Population(16,14,4);
+            byte[] frame=TownSession.StockFrame(31,stock.Resources,display);
+            Invalid(()=>hostSession.ReceiveStock(Channel.World,frame),"guest cannot publish a census");
+            Invalid(()=>guest.ReceiveStock(Channel.State,frame),"population uses reliable World");
+            Invalid(()=>guest.ReceiveStock(Channel.World,TownSession.StockFrame(32,stock.Resources,display)),"foreign census epoch");
+            Invalid(()=>guest.ReceiveStock(Channel.World,frame.Take(19).ToArray()),"missing stock");
+            foreach(int i in new[]{4,6,10,14,18})
+            {
+                var broken=(byte[])frame.Clone();
+                broken[i]=255;
+                Invalid(()=>guest.ReceiveStock(Channel.World,broken),"header or negative count at "+i);
+            }
+            var wrong=frame.Take(19).Concat(Protocol.Encode(new Packet{Epoch=31,Kind=MessageKind.Heartbeat},6)).ToArray();
+            Invalid(()=>guest.ReceiveStock(Channel.World,wrong),"only resources can terminate a town revision");
+            Check(guest.ReceiveStock(Channel.World,frame),"valid overcapacity display admitted");
             Invalid(()=>guest.Boundary(null,0),"missing stock revision");
             Check(driver.Displays==0 && driver.TownWrites==0,"invalid batches never reach presenter");
             var shifted=driver.Input("UnitTrainCommand",1,17);
@@ -931,6 +979,36 @@ static partial class TestCoopSession
         poll();
         Check(!player.Accepted && player.Results.Count==index,label);
     }
+    static void CountPlay(CoopSession[] s,Driver[] d,Action poll,string fault)
+    {
+        var h=d[0];var g=d[1];
+        h.TownTest=g.TownTest=g.Released=true;
+        g.CountFault=fault;
+        if(fault=="ok")
+        {
+            Wait(()=>s.All(x=>x.Running),poll);
+            Check(g.Census.SequenceEqual(new[]{16,14,4,88}) && g.CountWrites==1 && h.CountWrites==0,
+                "overcapacity and free people displayed without replacing local fields");
+            h.Census[2]=0;
+            Wait(()=>g.UiRevision==2,poll);
+            Check(g.Census[2]==0 && g.Stock[1]==50 && !h.TownChanged && h.TownWrites==0 && g.CountWrites==2,
+                "population change alone reaches a paused guest");
+            Issue(s,d,poll,1,Build(2,2),ResultCode.Committed);
+            Wait(()=>g.UiRevision==3,poll);
+            Check(g.Census.SequenceEqual(new[]{16,14,0,88}) && g.Stock[1]==20 && g.CountWrites==2 &&
+                h.People==3 && g.PopulationQueries==0,"HUD count never overrides host employment query");
+            Issue(s,d,poll,0,Remove(h.Buildings.Keys.Single()),ResultCode.Committed);
+            Wait(()=>g.UiRevision==4,poll);
+            Check(g.CountWrites==2 && g.Stock[1]==50 && g.LocalSteps==0,"unchanged census coalesced across refund");
+            return;
+        }
+        Abort(()=>Wait(()=>s.All(x=>x.Running),poll),g,"population "+fault);
+        var log=File.ReadAllText(s[1].TracePath);
+        Check(log.Contains("population-display") && !log.Contains("town-ready") &&
+            g.CountWrites==(fault=="overlap" || fault=="shape"?0:1) && g.LocalSteps==0 && h.CountWrites==0,
+            "no acknowledgement after population display failure "+fault);
+    }
+
     static void PopulationPlay(CoopSession[] s,Driver[] d,Action poll,string fault)
     {
         var h=d[0];var g=d[1];

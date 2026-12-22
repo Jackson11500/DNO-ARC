@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 population、opening、bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 counts、population、opening、bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -134,7 +134,13 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 由房主进程读取同一世界 GameStateUpdateHandler 的 _unemployedCitizensQuery。调用 EntityManager.IsQueryValid，按原版过滤结果 CalculateEntityCount，复查系统实例、世界、管理器版本和查询有效性。只借用系统持有的查询，不释放原查询，不用 UI 数值做结算。建筑或单张训练订单有 peoplePrice 时先检查可用人数。普通士兵解散前后核对净增一人，失败不能增加。资源扣费和模拟仍走房主的原版执行接口。
 
--Scenario population 检查两端建造、训练人口不足、恢复空闲后重试、失效和替换的查询、系统及世界变化。查 population-bound、population-short、population-failed 或 population-binding。仍需实机确认此查询与原版征兵、疾病、工人调度的可用人数规则是否一致，以及解散后的查询刷新时点。客机人数显示另行验证。
+-Scenario population 检查两端建造、训练人口不足、恢复空闲后重试、失效和替换的查询、系统及世界变化。查 population-bound、population-short、population-failed 或 population-binding。仍需实机确认此查询与原版征兵、疾病、工人调度的可用人数规则是否一致，以及解散后的查询刷新时点。客机人口栏的原版刷新仍待实测。
+
+### 人口栏与资源包
+
+工作区的可靠 World 通道使用 DNTS 版本 1 封装原有 Resources 终包和总人口、容量、空闲居民三项界面值。原有 Core 包内容不变。两端需使用同一构建，旧的单独资源包不能结束新版城镇同步。Ready 之后若先收到 World 终包，仍按同一规则入队，暂停确认前不写界面。拒绝客机伪造、错误通道、过期会话、负数和缺失的资源记录。允许住房损失后的超容量显示。仅人口变化时，房主最多每半秒检查一次是否需要发布，常规结算直接随本版发送。
+
+房主从 GameState.CommonState 读三个显示字段。客机在隔离边界复制本机结构，原有字段未变化时只改人口三项，写前后比较整个装箱值。未变化时不写。计数用于显示，实际消费仍依赖原版查询。-Scenario counts、TestLaunch.ps1 和 -ProcessPair 覆盖人口单独变动、暂停时共享建造、资源与人口同版、旧包及错包、局部字段被覆盖和漏写。查 town-publish / town-apply 的 Total、Capacity、Free 和 population-display。实机仍需核对 CommonState 刷新时机、静态写入导出和装箱值相等比较。
 
 ## 客机原版资源栏
 

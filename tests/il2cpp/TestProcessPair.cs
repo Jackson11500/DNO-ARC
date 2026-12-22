@@ -32,6 +32,7 @@ static partial class TestCoopSession
             Wait(()=>d.Quotes>=2,tick);
             Check(d.TownWrites==1 && d.Buildings[151].Orientation==2 && d.Stock[1]==20 && d.Stock[2]==6,
                 "guest built once, second quote refused at insufficient stock");
+            d.CountOnDemolition=19;
             var undo=d.Input("BuildingDestroyCommand",151);
             Click(d,undo,tick);
             NoClick(d,undo,tick,"replayed host demolition cannot refund twice");
@@ -60,6 +61,7 @@ static partial class TestCoopSession
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
             d.Stock[1]==50 && d.Stock[2]==8 && d.Spent[1]==60 && d.Income[1]==60 &&
             d.Spent[2]==4 && d.Income[2]==4 && d.TownWrites==(d.Host?4:0) &&
+            (d.Host?d.CountWrites==0:d.CountWrites==2 && d.Census.SequenceEqual(new[]{19,14,4,88})) &&
             (d.Host?d.HudWrites==0:d.HudWrites==5 && d.Hud.Take(6).SequenceEqual(d.Stock) &&
                 d.Hud.Skip(6).SequenceEqual(new[]{100,150,2,3,4,5,6,7})) &&
             d.Results.Count==(d.Host?2:3) && d.Results.TrueForAll(r=>r.Player==(d.Host?0:1)),

@@ -197,6 +197,23 @@ namespace DnoCoop.Il2Cpp
             il2cpp_field_static_set_value(field,Unbox(snapshot));
         }
 
+        // Compare the entire value before replacing the three HUD counters.
+        // Preserve selection, current spell, camera and all other local fields.
+        internal static P PopulationDisplay()
+        {
+            return StaticField("Systems.GameStateSystems.GameState","CommonState");
+        }
+
+        internal static void PutPopulationDisplay(P snapshot)
+        {
+            P field=Need(il2cpp_class_get_field_from_name(Class("Systems.GameStateSystems.GameState"),"CommonState"),"CommonState");
+            P target=Class("Systems.GameStateSystems.CommonState");
+            if((il2cpp_field_get_flags(field)&0x70)!=16 || il2cpp_class_is_valuetype(target)==0 ||
+                il2cpp_class_from_type(il2cpp_field_get_type(field))!=target || ObjectClass(snapshot)!=target)
+                throw new InvalidOperationException("Invalid population display");
+            il2cpp_field_static_set_value(field,Unbox(snapshot));
+        }
+
         static void WriteField(P obj,string member,P value,bool isValue)
         {
             P f=Need(il2cpp_class_get_field_from_name(ObjectClass(obj),member),member);

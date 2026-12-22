@@ -148,6 +148,9 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type=="Systems.GameStateSystems.GameState" && name=="CommonState")return "Systems.GameStateSystems.CommonState";
+            if(type=="Systems.GameStateSystems.CommonState" && Array.IndexOf(counts,name)>=0)
+                return Active.CountFault=="shape" && name=="populationValue"?"System.Single":"System.Int32";
             if(type=="Systems.GameStateSystems.GameState" && name=="ResourceState")return "Systems.GameStateSystems.ResourceState";
             if(type=="Systems.GameStateSystems.ResourceState")
                 return Active.HudFault=="shape" && name=="foodMaxValue"?"System.Single":"System.Int32";

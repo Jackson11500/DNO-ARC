@@ -279,6 +279,86 @@ namespace DnoCoop.Il2Cpp
             components=null;
         }
 
+        // Display counts only. Housing can be lost while residents survive.
+        // Never substitute these UI values for the host's employment query.
+        internal struct Population
+        {
+            internal readonly int Total,Capacity,Free;
+            internal bool Same(Population other)
+            {
+                return Total==other.Total && Capacity==other.Capacity && Free==other.Free;
+            }
+            internal Population(int total,int capacity,int free)
+            {
+                if(total<0 || capacity<0 || free<0)throw new InvalidDataException("Invalid population display");
+                Total=total;Capacity=capacity;Free=free;
+            }
+        }
+
+        const string CommonHud="Systems.GameStateSystems.CommonState";
+        bool populationHudChecked;
+        static void HudCheck(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Invalid population display");
+        }
+
+        N.Ref PopulationCopy()
+        {
+            if(!populationHudChecked)
+            {
+                N.ValueClass(N.Class(CommonHud));
+                HudCheck(N.FieldShape(GameState,"CommonState")==CommonHud);
+                foreach(var field in new[]{"populationValue","populationMaxValue","unemployedValue"})
+                    HudCheck(N.FieldShape(CommonHud,field)=="System.Int32");
+                N.ExactMethod(N.Class("System.Object"),"Equals",true,"System.Boolean","System.Object","System.Object");
+                populationHudChecked=true;
+            }
+            return new N.Ref(N.ExactObject(N.PopulationDisplay(),N.Class(CommonHud)));
+        }
+
+        static Population Counts(P copy)
+        {
+            return new Population(Integer(copy,"populationValue"),Integer(copy,"populationMaxValue"),
+                Integer(copy,"unemployedValue"));
+        }
+
+        internal Population ReadPopulation()
+        {
+            check();
+            HudCheck(!closed && queries!=null && binding!=null && world.WorldBinding==binding && binding.Matches());
+            using(var copy=PopulationCopy())
+            {
+                var counts=Counts(copy.Value);
+                check();
+                HudCheck(!closed && world.WorldBinding==binding && binding.Matches());
+                return counts;
+            }
+        }
+
+        internal void PresentPopulation(Population value)
+        {
+            CheckDisplay();
+            using(var copy=PopulationCopy())
+            {
+                var old=Counts(copy.Value);
+                if(old.Same(value))return;
+                using(var changed=PopulationCopy())
+                {
+                    HudCheck(N.Bool(N.Static("System.Object","Equals",copy.Value,changed.Value)));
+                    N.PutInt(changed.Value,"populationValue",value.Total);
+                    N.PutInt(changed.Value,"populationMaxValue",value.Capacity);
+                    N.PutInt(changed.Value,"unemployedValue",value.Free);
+                    CheckDisplay();
+                    using(var current=PopulationCopy())
+                        HudCheck(N.Bool(N.Static("System.Object","Equals",copy.Value,current.Value)));
+                    N.PutPopulationDisplay(changed.Value);
+                    CheckDisplay();
+                    using(var actual=PopulationCopy())
+                        HudCheck(N.Bool(N.Static("System.Object","Equals",changed.Value,actual.Value)));
+                }
+            }
+        }
+
         const string Hud="Systems.GameStateSystems.ResourceState";
         static readonly string[] AmountFields={"foodValue","woodValue","stoneValue","ironValue","moneyValue","soulsValue"};
         static readonly string[] OtherFields={"foodMaxValue","wsiMaxValue","bonesValue","bonesMaxValue",

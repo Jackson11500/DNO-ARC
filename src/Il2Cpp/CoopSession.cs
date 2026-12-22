@@ -42,7 +42,6 @@ namespace DnoCoop.Il2Cpp
         // Consume confirmed UI events once, with the revision displayed to the
         // player. A false result requests local feedback, never local execution.
         void CaptureInputs(Func<NativeCommand,bool> receive);
-        void ApplyTime(SessionTimeState state, bool host);
         void Result(CommandResult result);
         // Freeze and stop input. Leave an armed replica binding alive until UnloadStep completes.
         void Stop();
@@ -351,10 +350,33 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        bool clockWriteFailed;
+        void WriteClock(SessionTimeState state)
+        {
+            if(driver.CurrentBoundary!=RootBoundary.Simulation || !frame.HasValue || units==null)
+                throw new InvalidOperationException("Clock outside a bound simulation boundary");
+            try
+            {
+                units.ApplyTime(state);
+                if(state.Version==1)trace.Event("native-clock-applied",
+                    new {state.Version,state.Speed,state.LastSpeed,tick=driver.CompletedTick});
+            }
+            catch(Exception ex)
+            {
+                clockWriteFailed=true;
+                trace.Event("native-clock-failed",new {state.Version,state.Speed,tick=driver.CompletedTick,error=ex.GetType().Name});
+                throw;
+            }
+        }
+
         void ApplyClock(SessionTimeState state, bool asHost)
         {
+            // SessionClock freezes synchronously inside its failure handler.
+            // The failed write may already have reached ECS. Do not retry it.
+            if(clockWriteFailed && clock!=null && clock.Frozen)return;
             // Disposal after a world transition cannot write into a new world.
-            if(disposed && (Thread.CurrentThread.ManagedThreadId!=owner || !driver.OwnsWorld ||
+            if(disposed && (Thread.CurrentThread.ManagedThreadId!=owner || driver.CurrentBoundary!=RootBoundary.Simulation ||
+                !driver.OwnsWorld ||
                 !frame.HasValue || driver.WorldSequence!=frame.Value.World || driver.SimulatedSteps!=simulated ||
                 !driver.Armed(host,selected.Freeze()) || !native.MatchesWorld || (!host && (driver.Replica!=replica ||
                 !replica.IsolatedAtBoundary || !replica.FrozenAndBound)))) return;
@@ -367,11 +389,12 @@ namespace DnoCoop.Il2Cpp
                 if(!state.Paused || state.LastSpeed!=1) throw new InvalidDataException("Wrong initial clock");
                 return;
             }
-            game.ApplyTime(state,host);
+            WriteClock(state);
             CheckOwnership();
             if(!disposed && state.Paused && state.Version>1)
                 pause.Pause(state.Version,simulated,watch.Elapsed.TotalSeconds);
-            if(trace.Sample(1)) trace.Event(state.Paused?"paused":"resumed",new { state.Version,state.Speed });
+            if(trace.Sample(1)) trace.Event(state.Paused?"paused":"resumed",
+                new {state.Version,state.Speed,state.LastSpeed,tick=driver.CompletedTick,nativeReadback=true});
         }
 
         void TraceMovement(CommandEnvelope order,int player,ulong sequence,CommandResult result)
@@ -506,9 +529,6 @@ namespace DnoCoop.Il2Cpp
             }
             files.VerifyForLoad(loading.Manifest);
             CheckFrozen();
-            trace.Mark("apply-initial-pause");
-            game.ApplyTime(LaunchSession.InitialPause,host);
-            CheckFrozen();
             if(!host)native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
@@ -518,6 +538,11 @@ namespace DnoCoop.Il2Cpp
             else fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);
             visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,fogView,CheckOwnership,trace);
             VerifyFrozenUnits("hello");
+            // All roots are already held. Verify local time and entity identity
+            // before touching the native clock and before confirming Hello.
+            CheckFrozen();
+            trace.Mark("apply-initial-pause");
+            WriteClock(LaunchSession.InitialPause);
             files.ReleaseBaseline();
             CheckFrozen();
             confirmed=true;
@@ -927,10 +952,13 @@ namespace DnoCoop.Il2Cpp
                 if(pings!=null)pings.Dispose();
                 if(inputReader!=null)inputReader.Dispose();
                 if(town!=null)town.Dispose();
-                if(units!=null)units.Dispose();
-                if(motion!=null) motion.Freeze();
-                if(orders!=null) orders.Freeze();
-                if(clock!=null) clock.Freeze();
+                try
+                {
+                    if(motion!=null) motion.Freeze();
+                    if(orders!=null) orders.Freeze();
+                    if(clock!=null) clock.Freeze();
+                }
+                finally { if(units!=null)units.Dispose(); }
             }
             finally
             {

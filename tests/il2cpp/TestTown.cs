@@ -30,8 +30,11 @@ namespace DnoCoop.Il2Cpp
             if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
             return name=="Defend"?10:name=="DefendPriority"?11:name=="Stop"?2:name=="Hold"?3:-1;
         }
+        internal const string SpeedType="Utility.EnumsStorage.TimeSpeed";
+        internal static readonly string[] SpeedValues={"Pause","FirstSpeed","SecondSpeed","ThirdSpeed"};
         internal static int EnumByte(string type,string name)
         {
+            if(type==SpeedType)return Active.ClockFault=="alias-speed"?70:70+Array.IndexOf(SpeedValues,name);
             if(type=="Utility.EnumsStorage.SpellType")
                 return 52+Array.IndexOf(new[]{"Meteorite","Heal","Summon","DeathRay","UndeadResurrection"},name);
             if(type=="Utility.EnumsStorage.ResourceType")return 30+Array.IndexOf(names,name);

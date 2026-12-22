@@ -59,6 +59,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
             if(type==ClockType)return (IntPtr)140;
+            if(type==SpeedType)return (IntPtr)142;
             if(type=="System.Object")return (IntPtr)897;
             if(type=="Unity.Entities.World")return (IntPtr)1;
             if(type=="Unity.Entities.EntityManager")return (IntPtr)2;
@@ -127,6 +128,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)11 && (int)value>=940 && (int)value<=942)return value;
             if(type==(IntPtr)11 && value==(IntPtr)932)return value;
+            if(type==(IntPtr)142 && (int)value>=951 && (int)value<=954)return value;
             if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
@@ -149,6 +151,9 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Static(string type,string name,params IntPtr[] args)
         {
+            if(type=="System.Object" && name=="Equals" && args.Length==2 && args[0]==(IntPtr)140 && args[1]==(IntPtr)140)
+                return (IntPtr)(Active.Dirty && Active.SavedSpeed==Active.NextSpeed &&
+                    Active.SavedLast==Active.NextLast && Active.ClockFault!="ignored"?1:0);
             if(type=="System.Object" && name=="Equals" && args.Length==2)
                 return (IntPtr)(Active.CountCopies[args[0]].SequenceEqual(Active.CountCopies[args[1]])?1:0);
             if(name=="CurrentThreadIsMainThread")return (IntPtr)1;
@@ -269,6 +274,10 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.CrewFault=="kind"?22:21);
             }
             if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
+            if(v>=951 && v<=954 && name=="value__")return value;
+            if(v==140 && name=="timeSpeed")return (IntPtr)Active.NextSpeed;
+            if(v==140 && name=="lastTimeSpeed")return (IntPtr)Active.NextLast;
+            if(v==140 && name=="dirty")return (IntPtr)(Active.Dirty?6401:6400);
             if(v==140 && name=="elapsedTime")return Elapsed();
             if(v==139 || v>=920 && v<=924)return OrderValue(v,name);
             if(v>=910 && v<=913)return Number(Active.CountCopies[value][Array.IndexOf(counts,name)]);
@@ -384,8 +393,15 @@ namespace DnoCoop.Il2Cpp
             Active.NextPose[(obj==(IntPtr)14?0:3)+"xyzw".IndexOf(name)]=value;
             ++Active.Writes;
         }
+        internal static void PutBool(IntPtr obj,string name,bool value)
+        {
+            if(obj!=(IntPtr)140 || name!="dirty" || !value)throw new Exception("unexpected clock flag");
+            Active.Dirty=Active.ClockFault!="dirty";
+        }
         internal static void PutValue(IntPtr obj,string name,IntPtr value)
         {
+            if(obj==(IntPtr)140 && name=="timeSpeed"){Active.NextSpeed=(int)value;return;}
+            if(obj==(IntPtr)140 && name=="lastTimeSpeed"){Active.NextLast=(int)value;return;}
             if(!Active.Host && (int)obj>=870 && (int)obj<=875 && value==(IntPtr)876 && name=="valueContainer")return;
             if(Active.Host || Field(obj,name)!=value)throw new Exception("unexpected presentation");
             ++Active.Writes;
@@ -462,6 +478,29 @@ namespace DnoCoop.Il2Cpp
     }
     internal static class NativeLoad
     {
+        internal static Native.Ref TimeSetter()
+        {
+            if(++Native.Active.TimeSetters!=1)throw new Exception("uncached native clock setter");
+            return new Native.Ref((IntPtr)955);
+        }
+        internal static void WriteTime(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
+        {
+            var d=Native.Active;
+            if(!d.OwnsWorld || setter.Value!=(IntPtr)955 || manager!=(IntPtr)2 || entity!=(IntPtr)932 ||
+                value!=(IntPtr)140 || !d.Dirty || d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Host && (!d.Replica.FrozenAndBound || !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))
+                throw new Exception("unsafe clock target");
+            fence();
+            if(d.TimeChanges==0 && (d.NextSpeed!=951 || d.NextLast!=952))
+                throw new Exception("initial state is not paused at first speed");
+            d.SavedSpeed=d.NextSpeed;
+            d.SavedLast=d.NextLast;
+            ++d.TimeChanges;
+            d.Paused=d.SavedSpeed==951;
+            if(d.DriftOnPause)++d.Tick;
+            if(d.ClockFault=="write-drift")++d.Version;
+            fence();
+        }
         internal static Native.Ref BarSetter()
         {
             if(Native.Active.Host || ++Native.Active.BarSetters!=1)throw new Exception("invalid bar method lifetime");
@@ -742,13 +781,8 @@ static partial class TestCoopSession
         }
         public bool OwnsWorld {get{return Bound;}}
         public bool ControlsAllowed {get{return Enabled;}}
-        public void ApplyTime(SessionTimeState s,bool host)
-        {
-            if(!Bound || host!=Host || (TimeChanges==0 && (!s.Paused || s.Version!=1)))throw new Exception("invalid clock");
-            ++TimeChanges;
-            Paused=s.Paused;
-            if(DriftOnPause)Tick++;
-        }
+        internal int SavedSpeed,SavedLast,NextSpeed,NextLast,TimeSetters;
+        internal bool Dirty;
         public ulong Subject;
         public int Writes,Built;
         internal bool LiveBars,LiveBar;
@@ -1041,6 +1075,11 @@ static partial class TestCoopSession
             if(fault!=null && fault.StartsWith("initial-",StringComparison.Ordinal))
             {
                 FrozenWallPlay(drivers,sessions,poll,fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("speed-",StringComparison.Ordinal))
+            {
+                NativeSpeed(drivers,sessions,poll,fault.Substring(6));
                 return;
             }
             if(fault!=null && fault.StartsWith("timer-",StringComparison.Ordinal))
@@ -1435,14 +1474,15 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
-                Native.Pins-Native.ComponentPins==3*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters) && drivers[0].PagePins<=1 &&
+                drivers.All(d=>d.TimeSetters==1) &&
+                Native.Pins-Native.ComponentPins==4*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters) && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
                 drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
                 Native.ComponentPins<=7+players*(23+NativeBattle.SkillComponents.Length),
-                "one world, clock singleton and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
+                "one world, clock singleton, clock setter and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             // Drain the initial paused sample before attributing a display to a live update.
             if(fault!=null && (fault.StartsWith("bar-",StringComparison.Ordinal) || fault.StartsWith("pose-",StringComparison.Ordinal)))
                 Wait(()=>drivers[1].Displayed>0,poll);
@@ -2268,6 +2308,9 @@ static partial class TestCoopSession
         if(focus==null || focus=="crew")
             foreach(string issue in new[]{"orphan","map","missing","reverse","foreign","double","overflow","citizen",
                 "ghost","prefab","kind","gone","version","late","ok","wire-owner","wire-kind","wire-worker"})Run(2,"crew-"+issue);
+        if(focus==null || focus=="timer")
+            foreach(string issue in new[]{"play","alias-speed","dirty","ignored","write-drift","live"})
+                Run(2,"speed-"+issue);
         if(focus==null || focus=="timer")
             foreach(string issue in new[]{"clear","shape","map","guest","late","prefab","missing","duplicate",
                 "gone","version","paused","replaced","rollback","nan"})Run(2,"timer-"+issue);

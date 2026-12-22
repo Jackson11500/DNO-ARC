@@ -126,6 +126,13 @@ namespace DnoCoop.Il2Cpp
         // without acquiring any loading state or creating a new entity.
         internal static N.Ref TransformSetter(){return DisplaySetter(Transform);}
         internal static N.Ref BarSetter(){return DisplaySetter(Bar);}
+        const string Clock="Components.SingletonComponents.CurrentSessionTimeSingleton";
+        internal static N.Ref TimeSetter(){return DisplaySetter(Clock);}
+
+        internal static void WriteTime(N.Ref setter,P manager,P entity,P clock,Action fence)
+        {
+            WriteDisplay(setter,manager,entity,clock,Clock,fence);
+        }
 
         static N.Ref DisplaySetter(string type)
         {

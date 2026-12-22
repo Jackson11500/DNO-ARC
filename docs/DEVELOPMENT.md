@@ -8,6 +8,12 @@
 
 目前 MatchFactory 没有生产注册。将来接入时适配器必须自行持有原版菜单及世界引用，不能依赖已销毁的多人页面。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、attached、released 顺序，Unity 与世界仍由测试替身提供。
 
+## 暂停后进入游戏
+
+开局先在冻结边界核对本地实体与地图时间，再写 CurrentSessionTimeSingleton，回读成功才能 ConfirmLoaded。暂停、恢复和调速沿用同一单例，只修改 timeSpeed、lastTimeSpeed 和 dirty。按字段名取本机枚举，不能将网络速度直接强转为原版枚举。客机仍禁止运行模拟。写入失败立即中止本局，冻结回调不得再次写入已失效的目标。关闭时先冻结时钟再释放单例和写入器，离开模拟边界后不再写原生组件。
+
+用 -Scenario timer 核对双方交叉操作、恢复原速、拒绝错绑及写入失效。双进程日志先查 native-clock-applied，再对照 paused 和 resumed 的 Version、Speed、LastSpeed 和 nativeReadback。客机切换速度时还未对齐的 tick 仅供诊断，最终暂停帧以 pause-aligned 为准。真实 IL2CPP 的泛型方法、dirty 的消费时点和原版速度显示尚待验证。
+
 ## 按改动选择检查
 
 需要 64 位 Windows、.NET Framework 编译器、.NET 8 和项目匹配的本地构建依赖。脚本按 [Il2CppReferences.ps1](../build/Il2CppReferences.ps1) 定位运行库，并从 `artifacts/build/mod` 引用 DnoCoop.Core、DnoCoop.Transport 和 LiteNetLib。公开源码不附带这些二进制文件。

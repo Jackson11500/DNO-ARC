@@ -148,6 +148,9 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type==ClockType && (name=="timeSpeed" || name=="lastTimeSpeed"))return SpeedType;
+            if(type==ClockType && name=="dirty")return "System.Boolean";
+            if(type==SpeedType && name=="value__")return "System.Byte";
             if(type==ClockType && name=="elapsedTime")return Active.ClockFault=="shape"?"System.Double":"System.Single";
             if(type=="Systems.GameStateSystems.GameState" && name=="CommonState")return "Systems.GameStateSystems.CommonState";
             if(type=="Systems.GameStateSystems.CommonState" && Array.IndexOf(counts,name)>=0)
@@ -497,6 +500,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static byte ComponentByte(P v)
         {
+            if((int)v>=951 && (int)v<=954)return (byte)(70+(int)v-951);
             if(v==(P)755)return (byte)(Active.SeatFault=="size"?1:2);
             if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;

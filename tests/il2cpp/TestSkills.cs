@@ -103,6 +103,39 @@ static partial class TestCoopSession
         }
     }
 
+    static void NativeSpeed(Driver[] d,CoopSession[] s,Action poll,string issue)
+    {
+        d[1].Released=true;
+        if(issue=="play" || issue=="live")
+        {
+            Wait(()=>s.All(x=>x.Running),poll);
+            Check(d.All(x=>x.SavedSpeed==951 && x.SavedLast==952),"both worlds paused before first command");
+            if(issue=="play")
+            {
+                Check(s[0].RequestTime(SessionTimeAction.Quadruple),"host selects third native speed");
+                Wait(()=>d.All(x=>x.SavedSpeed==954 && x.SavedLast==954),poll);
+                Check(s[1].RequestTime(SessionTimeAction.Pause),"guest pauses shared clock");
+                Wait(()=>d.All(x=>x.SavedSpeed==951 && x.SavedLast==954) && s.All(x=>!x.AligningPause),poll);
+                Check(s[1].RequestTime(SessionTimeAction.Resume),"guest restores host's selected speed");
+                Wait(()=>d.All(x=>x.SavedSpeed==954 && x.SavedLast==954),poll);
+                Check(s[0].RequestTime(SessionTimeAction.Normal),"host returns both peers to normal");
+                Wait(()=>d.All(x=>x.SavedSpeed==952 && x.SavedLast==952),poll);
+                Check(d[1].LocalSteps==0 && d.All(x=>x.TimeSetters==1 && x.TimeChanges==5 && !x.ClockOpen),
+                    "both clocks updated once per event with no guest simulation");
+                return;
+            }
+            Check(s[1].RequestTime(SessionTimeAction.Double),"guest requests speed before failed write");
+        }
+        int slot=issue=="alias-speed" || issue=="live"?0:1;
+        var peer=d[slot];
+        peer.ClockFault=issue=="live"?"ignored":issue;
+        Abort(()=>Wait(()=>peer.Stopped!=0,poll),peer,"native speed rejected "+issue);
+        string log=File.ReadAllText(s[slot].TracePath);
+        Check(log.Contains("native-clock-failed") && !log.Contains("\"action\":\"resumed\"") &&
+            (issue=="live"?peer.TimeChanges==2:!log.Contains("local-confirmed")) &&
+            !peer.ClockOpen && d[1].LocalSteps==0,"clock failure stops before confirmation or another write "+issue);
+    }
+
     static void SessionSeconds(Driver[] d,CoopSession[] s,Action poll,string issue)
     {
         var h=d[0];var g=d[1];

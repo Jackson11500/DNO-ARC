@@ -132,7 +132,7 @@ static partial class TestCoopSession
             SharedTown(d,tick);
             if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,104)),"guest requests double speed");
             Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
-            Check(session.TimeState.Speed==2,"authoritative speed reached peer");
+            Check(session.TimeState.Speed==2 && d.SavedSpeed==953 && d.SavedLast==953,"authoritative speed reached peer");
             if(host) { d.Born=true;d.Position=83;d.Hp=40;d.Sample=2; }
             else
             {
@@ -142,7 +142,7 @@ static partial class TestCoopSession
             }
             Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);
             ulong stopped=launch.CompletedTick;
-            Check(stopped>0 && d.Enemy && d.EnemyHp==100,"paused at host tick "+stopped);
+            Check(stopped>0 && d.SavedSpeed==951 && d.SavedLast==953 && d.Enemy && d.EnemyHp==100,"paused at host tick "+stopped);
             if(!host)
             {
                 var attack=d.Input("UnitCommands.UnitAttackCommand",42);
@@ -157,6 +157,7 @@ static partial class TestCoopSession
             Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
             Check((host?d.TransformWrites==0 && d.BarWrites==0:d.TransformSetters==1 && d.TransformWrites>0 &&
                 !d.TransformReady && d.BarSetters==1 && d.BarWrites>0 && d.BarValues[71]==.6f && d.BarValues[42]==.32f) &&
+                d.TimeChanges==5 && d.TimeSetters==1 && d.SavedSpeed==951 && d.SavedLast==953 &&
                 launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&
                 RootDispatch.Active.Simulations==(int)d.LocalSteps && (host? d.Applied==1 && d.LocalSteps==launch.CompletedTick :
                 d.Applied==0 && d.LocalSteps==0),"host applied damage once at tick "+launch.CompletedTick);

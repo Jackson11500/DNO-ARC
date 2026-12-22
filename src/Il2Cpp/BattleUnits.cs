@@ -166,6 +166,7 @@ namespace DnoCoop.Il2Cpp
             return item;
         }
 
+        internal void ApplyTime(SessionTimeState state) { battle.ApplyTime(state); }
         public void Dispose() { battle.Dispose(); }
 
         internal void BindTownToken(ulong token,ulong id)

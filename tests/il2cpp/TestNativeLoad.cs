@@ -20,6 +20,7 @@ namespace DnoCoop.Il2Cpp
     // The actual CLR closes and invokes these overloads. This verifies
     // overload selection, boxing and the transaction, not IL2CPP AOT code.
     struct Entity { internal Type Type; }
+    struct Clock { internal byte Speed,Last;internal float Seconds; }
     struct DisplayBar { internal float Value; }
     struct DisplayTransform { internal float X,Scale; }
     struct LoadData { internal Wrapper Value; }
@@ -31,6 +32,14 @@ namespace DnoCoop.Il2Cpp
         public void SetComponentData<T>(int system, T data) { throw new Exception("SystemHandle overload"); }
         public void SetComponentData<T>(Entity entity, T data)
         {
+            if(typeof(T)==typeof(Clock))
+            {
+                var clock=(Clock)(object)data;
+                if(entity.Type!=typeof(T) || clock.Speed!=0 || clock.Last!=4 || clock.Seconds!=5.75f ||
+                    Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe clock write");
+                Native.Events+="c";
+                return;
+            }
             if(typeof(T)==typeof(DisplayBar))
             {
                 if(entity.Type!=typeof(T) || ((DisplayBar)(object)data).Value!=.625f ||
@@ -100,6 +109,12 @@ namespace DnoCoop.Il2Cpp
             return (P)(objects.Count - 1);
         }
         static object Get(P value) { return objects[(int)value]; }
+        internal static void VerifyClock(Action guard)
+        {
+            using(var setter=NativeLoad.TimeSetter())
+                NativeLoad.WriteTime(setter,Manager,Box(new Entity{Type=typeof(Clock)}),
+                    Box(new Clock{Speed=0,Last=4,Seconds=5.75f}),guard);
+        }
         internal static void VerifyBar(Action guard)
         {
             using(var setter=NativeLoad.BarSetter())
@@ -156,6 +171,7 @@ namespace DnoCoop.Il2Cpp
             {
                 case "Unity.Entities.EntityManager": return Box(typeof(FakeManager));
                 case "Unity.Entities.Entity": return Box(typeof(Entity));
+                case "Components.SingletonComponents.CurrentSessionTimeSingleton":return Box(typeof(Clock));
                 case "Components.BarFillPercent": return Box(typeof(DisplayBar));
                 case "Unity.Transforms.LocalTransform": return Box(typeof(DisplayTransform));
                 case Raw + "LoadData": return Box(typeof(LoadData));
@@ -484,6 +500,12 @@ namespace DnoCoop.Il2Cpp
             NativeLoad.Inspect(s => message = s);
             Check(message.Contains("matched") && Native.Mutations == 0 && !Native.Fenced && Native.Pins == 0, "read-only inspection");
             if (args.Length != 0) Native.Verify(args[0]);
+            Native.Reset("");
+            Native.Fenced=true;
+            int timeChecks=0;
+            Native.VerifyClock(()=>++timeChecks);
+            Check(timeChecks==2 && Native.Pins==0 && Native.Mutations==0 && Native.Events=="c",
+                "clock setter uses the singleton entity overload and preserves elapsed time");
             Native.Reset("");
             Native.Fenced=true;
             int barChecks=0;

@@ -63,6 +63,7 @@ $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
 $opts+=Join-Path $PSScriptRoot TestCoopSession.cs
 $opts+=Join-Path $PSScriptRoot TestTown.cs
 $opts+=Join-Path $repo 'src\Tactical\PingWire.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeClock.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeSkills.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\BattleSkills.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\BattlePings.cs'
@@ -208,6 +209,14 @@ if($Members){
         'DNO.Main|Systems.GameStateSystems.GameStateUpdateHandler|field|_unemployedCitizensQuery||Unity.Entities.EntityQuery',
         'Unity.Entities|Unity.Entities.EntityManager|method|IsQueryValid|1|System.Boolean|Unity.Entities.EntityQuery query',
         'DNO.Main|Components.SingletonComponents.CurrentSessionTimeSingleton|field|elapsedTime||System.Single',
+        'DNO.Main|Components.SingletonComponents.CurrentSessionTimeSingleton|field|timeSpeed||Utility.EnumsStorage.TimeSpeed',
+        'DNO.Main|Components.SingletonComponents.CurrentSessionTimeSingleton|field|lastTimeSpeed||Utility.EnumsStorage.TimeSpeed',
+        'DNO.Main|Components.SingletonComponents.CurrentSessionTimeSingleton|field|dirty||System.Boolean',
+        'DNO.Main|Utility.EnumsStorage.TimeSpeed|field|value__||System.Byte',
+        'DNO.Main|Utility.EnumsStorage.TimeSpeed|field|Pause||Utility.EnumsStorage.TimeSpeed',
+        'DNO.Main|Utility.EnumsStorage.TimeSpeed|field|FirstSpeed||Utility.EnumsStorage.TimeSpeed',
+        'DNO.Main|Utility.EnumsStorage.TimeSpeed|field|SecondSpeed||Utility.EnumsStorage.TimeSpeed',
+        'DNO.Main|Utility.EnumsStorage.TimeSpeed|field|ThirdSpeed||Utility.EnumsStorage.TimeSpeed',
         'DNO.Main|Components.Meteorite|field|exploded||System.Boolean',
         'DNO.Main|Components.RawComponents.MeteoriteRainTarget|field|time||System.Single',
         'DNO.Main|Components.RawComponents.SpellEffect|field|sourceReference||Unity.Entities.Entity',
@@ -440,6 +449,14 @@ if($ProcessPair) {
         if((Get-Item -LiteralPath $path).Length -gt 524288){throw 'Unbounded session trace'}
         $rows=@(Get-Content -LiteralPath $path -Encoding UTF8 | ForEach-Object {ConvertFrom-Json -InputObject $_})
         $start=@($rows|Where-Object action -eq 'synchronized-paused')
+        $initialClock=@($rows|Where-Object action -eq 'native-clock-applied')
+        $playClock=@($rows|Where-Object {$_.action -in 'paused','resumed'})
+        if($initialClock.Count -ne 1 -or $initialClock[0].line -ge $start[0].line -or
+            $initialClock[0].data.Speed -ne 0 -or $initialClock[0].data.LastSpeed -ne 1 -or
+            ($playClock.data.Version -join ',') -ne '2,3,4,5' -or ($playClock.data.Speed -join ',') -ne '2,0,2,0' -or
+            @($playClock|Where-Object {!$_.data.nativeReadback -or $_.data.LastSpeed -ne 2}).Count){
+            throw "Inconsistent $role native clock writes"
+        }
         $checks=@($rows|Where-Object action -eq 'frozen-units-verified')
         $fog=@($rows|Where-Object action -eq 'frozen-fog-verified')
         $uploads=@($rows|Where-Object action -eq 'frozen-fog-uploaded')

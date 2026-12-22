@@ -234,7 +234,7 @@ static partial class TestCoopSession
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
-            "handle-swap","foreign-save","swap-save","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
+            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -246,6 +246,8 @@ static partial class TestCoopSession
             using(var loader=new NativeLoader(binding,p=>d.CurrentBoundary==p && d.World.InputFiltered,
                 phase=>{if(phase.StartsWith("loader-failed-"))++errors;Console.WriteLine("Loader stage "+phase);}))
             {
+                loader.Expect(new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],
+                    new[]{new NativeSaveFacts.Entity(42,"units",17,false,1)}));
                 d.TestLoader=loader;
                 d.World.Load=loader.Step;
                 lifecycle.BeginPartyLoad();
@@ -285,7 +287,7 @@ static partial class TestCoopSession
                 {
                     DeniedSchedule(lifecycle.LoadStep,"failed closed loader "+fault);
                     Check(errors==1 && d.World.Starts==0 && !lifecycle.FrozenAndBound,"one reported loader failure, no start "+fault);
-                    if(fault=="foreign-save" || fault=="swap-save")
+                    if(fault=="foreign-save" || fault=="swap-save" || fault.StartsWith("wrong-",StringComparison.Ordinal) || fault=="swap-seed")
                         Check(copied==0 && d.World.Baselines==0,"foreign data cannot seed actor bindings "+fault);
                     continue;
                 }
@@ -296,7 +298,7 @@ static partial class TestCoopSession
                 lifecycle.BeforeSimulation();
                 Check(d.World.Baselines==1 && d.World.Starts==0,"baseline waits for all players "+fault);
                 lifecycle.PermitPartyStart();
-                if(fault=="late")DeniedSchedule(()=>loader.BeforeLoadPickableResources((IntPtr)956,()=>{}),
+                if(fault=="late")DeniedSchedule(()=>loader.BeforeLoadPickableResources((IntPtr)956),
                     "no callback after return from loader");
                 if(fault=="replaced-before-start")d.LoaderFault="lost";
                 if(fault!="ok")
@@ -512,9 +514,10 @@ static partial class TestCoopSession
             if(!Released)return;
             if(Launch==null || LoaderUpdates==1)
             {
-                window.BeforeLoadPickableResources(loader,()=>{if(LoaderFault=="swap-save")LoaderFault="changed-save";});
+                window.BeforeLoadPickableResources(loader);
+                if(LoaderFault=="swap-seed")LoaderFault="wrong-seed";
                 window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
-                    LoaderFault=="map"?IntPtr.Zero:(IntPtr)700,()=>{});
+                    LoaderFault=="map"?IntPtr.Zero:(IntPtr)700);
                 window.AfterPrepareSystems(loader);
                 if(Launch!=null)
                 {

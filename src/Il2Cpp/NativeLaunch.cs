@@ -279,6 +279,7 @@ namespace DnoCoop.Il2Cpp
         {
             Require(!host && Armed(false,selected) && baseline!=null && facts!=null);
             guest.PrepareReplicaTick(tick);
+            Loader.Expect(facts);
             game.PrepareReplica(tick,baseline,facts);
             Require(Armed(false,selected) && guest.CompletedTick==tick && guest.Replica.IsolatedAtBoundary);
             Report("replica-clock-bound");

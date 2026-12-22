@@ -165,6 +165,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)969 && name=="get_Length")return (IntPtr)(Active.LoaderFault=="wrong-grid"?5:4);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9580)
                 return (IntPtr)(Active.LoaderFault=="scene-lost" && Active.SceneUpdates>0?0:958);
             if(value==(IntPtr)958)
@@ -313,6 +314,17 @@ namespace DnoCoop.Il2Cpp
             {
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
+            }
+            if(v==956 && name=="_loadData")return (IntPtr)968;
+            if(v==968 && name=="LoadedData")return (IntPtr)3;
+            if(v==3 && name=="saveVersion")return (IntPtr)14;
+            if(v==3 && name=="missionIndex")return (IntPtr)(Active.LoaderFault=="wrong-map"?-112:-119);
+            if(v==3 && name=="difficultyIndex")return (IntPtr)(Active.LoaderFault=="wrong-difficulty"?3:5);
+            if(v==3 && name=="mapSeed")return (IntPtr)(Active.LoaderFault=="wrong-seed"?392:381);
+            if(v==3 && name=="fogMapStatic")
+            {
+                if(Active.LoaderFault=="swap-save")Active.LoaderFault="changed-save";
+                return (IntPtr)969;
             }
             if(v==956 && name=="_worldLoadState")return (IntPtr)(Active.LoaderFault=="run-state"?24:27);
             if(v==965 && name=="m_RawData")return (IntPtr)(Active.GameFault=="changed"?965:Active.Host?966:967);

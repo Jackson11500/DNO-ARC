@@ -37,7 +37,11 @@ namespace DnoCoop.Il2Cpp
                 Path.IsPathFullyQualified(directory) && build!=null);
             NativeSaveCodec.Contract();
             if(host)NativeCapture.VerifyContract();
-            else NativeLoad.VerifyContract();
+            else
+            {
+                NativeLoad.VerifyContract();
+                NativeLoader.VerifyContract();
+            }
             var game=open(host,owner);
             if(game==null)return null;
             try {return new NativeMatch(host,owner,game,directory,build,log);}

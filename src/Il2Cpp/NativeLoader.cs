@@ -12,6 +12,8 @@ namespace DnoCoop.Il2Cpp
     {
         const string Type="Systems.GameWorldLoaderSystem",SceneType="Systems.SceneLoadingSystem";
         const string LoadState="Utility.EnumsStorage.WorldLoadState";
+        const string MapType="Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity>";
+        int version,mission,difficulty,seed,cells;
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
         readonly NativeWorldBinding binding;
         readonly Func<RootBoundary,bool> allowed;
@@ -34,6 +36,45 @@ namespace DnoCoop.Il2Cpp
             this.binding=binding;
             this.allowed=allowed;
             this.report=report;
+        }
+
+        internal static void VerifyContract()
+        {
+            P type=N.Class(Type);
+            N.ExactMethod(type,"LoadPickableResources",false,"System.Void","Unity.Entities.EntityCommandBuffer&");
+            N.ExactMethod(type,"LoadNavigations",false,"System.Void",MapType);
+            N.ExactMethod(type,"PrepareSystems",false,"System.Void");
+            N.ExactMethod(type,"WorldLoadingFinished",false,"System.Void");
+            N.ExactMethod(type,"RunGame",false,"System.Void");
+        }
+
+        internal void Expect(NativeSaveFacts facts)
+        {
+            Require(owner==Thread.CurrentThread.ManagedThreadId && !failed && !closed && !stepped &&
+                !sceneDispatched && version==0 && binding.Matches() && facts!=null &&
+                facts.SaveVersion>0 && facts.FogCells>0,"world-contract");
+            version=facts.SaveVersion;
+            mission=facts.Map;
+            difficulty=facts.Difficulty;
+            seed=facts.Seed;
+            cells=facts.FogCells;
+        }
+
+        // Read the actual generated seed, including random-seed lobbies.
+        // A pinned wrapper alone cannot detect an in-place edit during load.
+        void VerifyMap()
+        {
+            Require(version!=0 && callbacks!=null && calling && admitted,"world-window");
+            P wrapper=N.Field(loader.Value,"_loadData");
+            using(var container=new N.Ref(N.ExactObject(N.Field(wrapper,"LoadedData"),N.Class("Utility.SaveContainer"))))
+            {
+                P data=container.Value;
+                Require(N.Int(N.Field(data,"saveVersion"))==version &&
+                    N.Int(N.Field(data,"missionIndex"))==mission &&
+                    N.Int(N.Field(data,"difficultyIndex"))==difficulty,"world-selection");
+                Require(N.Int(N.Field(data,"mapSeed"))==seed,"world-seed");
+                Require(N.Int(N.Call(N.Field(data,"fogMapStatic"),"get_Length"))==cells,"world-grid");
+            }
         }
 
         void Fail(string reason)
@@ -178,16 +219,17 @@ namespace DnoCoop.Il2Cpp
             catch {Fail(name);throw;}
         }
 
-        internal void BeforeLoadPickableResources(P sender,Action restore)
+        internal void BeforeLoadPickableResources(P sender)
         {
-            Event(sender,"pickables",()=>callbacks.BeforeLoadPickableResources(binding.Generation,restore));
+            Event(sender,"pickables",()=>callbacks.BeforeLoadPickableResources(binding.Generation,VerifyMap));
         }
 
-        internal void AfterLoadNavigations(P sender,P mapping,Action capture)
+        internal void AfterLoadNavigations(P sender,P mapping)
         {
             Event(sender,"mapping",()=>{
-                Require(mapping!=P.Zero,"empty-mapping");
-                callbacks.AfterLoadNavigations(binding.Generation,mapping,capture);
+                Require(mapping!=P.Zero && N.BoxShape(mapping)==MapType,"invalid-mapping");
+                VerifyMap();
+                callbacks.AfterLoadNavigations(binding.Generation,mapping,VerifyMap);
             });
             mapped=true;
             report("loader-mapped");

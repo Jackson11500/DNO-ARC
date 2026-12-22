@@ -108,7 +108,7 @@ static partial class TestCoopSession
         {
             d.Released=true;
             Wait(()=>session.Running,tick);
-            Check(d.FrozenReads==3 && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
+            Check(d.IndexItems!=null && d.IndexItems.Length==2 && d.FrozenReads==3 && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
                 d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
@@ -167,7 +167,7 @@ static partial class TestCoopSession
         }
         finally
         {
-            Check(d.ReleaseSchedule() && Native.Pins==0 && NativeCapture.Open==0 &&
+            Check(d.ReleaseSchedule() && d.IndexItems==null && d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 &&
                 !File.Exists(d.Received),"released private transfer and all world handles");
         }
         // Identify just this run's generated trace. Do not scan previous

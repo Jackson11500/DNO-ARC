@@ -43,7 +43,7 @@ namespace DnoCoop.Il2Cpp
                 int version=N.Int(N.ValueCall(m,"get_Version"));
                 FarmCheck(N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
                     N.ValueCall(m,"get_World")==owner);
-                using(var entity=map.ReadBuildingEntity(id,token))
+                using(var entity=BuildingBox(map,id,token,true))
                 {
                     FarmCheck(entity!=null);
                     P e=N.ExactObject(entity.Value,N.Class(Entity));

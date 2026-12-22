@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -413,8 +413,12 @@ if($ProcessPair) {
         $directory=@($rows|Where-Object action -eq 'world-directory')
         $bound=@($rows|Where-Object action -eq 'opening-entities-bound')
         $released=@($rows|Where-Object action -eq 'opening-entities-released')
+        $index=@($rows|Where-Object action -eq 'opening-index-bound')
+        $closed=@($rows|Where-Object action -eq 'opening-index-released')
         $mapping=@($rows|Where-Object action -eq 'replica-mapping-copied')
         if($bound.Count -ne 1 -or $bound[0].data.count -ne 2 -or $released.Count -ne 1 -or
+            $index.Count -ne 1 -or $closed.Count -ne 1 -or $index[0].data.count -ne 2 -or $closed[0].data.reads -le 0 -or
+            $index[0].line -le $bound[0].line -or $index[0].line -ge $start[0].line -or $closed[0].line -le $released[0].line -or
             $bound[0].line -ge $start[0].line -or $released[0].line -le $start[0].line -or
             ($role -eq 'host' -and $mapping.Count -ne 0) -or
             ($role -eq 'guest' -and ($mapping.Count -ne 1 -or $mapping[0].line -ge $bound[0].line))){

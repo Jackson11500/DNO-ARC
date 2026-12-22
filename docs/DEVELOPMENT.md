@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -23,6 +23,12 @@
 3. `replica-mapping-copied` 只出现在客机载入期间。两端的 `opening-entities-bound` 总数应一致。每端只按本地 Unity 实体和完整版本读取，禁止比较或传输本地实体编号。部队在 hello、ready 两次核对，建筑在 baseline 再核对一次。核对预制体、所属阵营、坐标、朝向或生命值失败时查 `frozen-unit-failed`、`frozen-building-failed` 和 `failure`。首批城镇同步完成时应有 `opening-entities-released`。
 4. 对照 `ui-command`、房主的 `commit` 和发起方的 `result`。输入带有显示时的城镇版本、序号和接受结果。按角色、槽位、指令序号和房主执行顺序匹配。replay 表示重复，stale-selection 和 stale-target 表示本地对象已失效。ui-command 仅表示请求进入队列，资源不足等拒绝以回执为准。诊断按类别限频，不记录原始地址、昵称和指令正文。
 5. 查看 `artifacts/il2cpp-session-pair/verified-pair.json`。第 0 帧两人轮流建造和拆除对方的建筑，五次城镇状态中木材应为 50、20、50、20、50，石材应为 8、6、8、6、8。两次暂停帧号可随网络时序变化，同一轮两端必须相等。目标 71 的生命值只从 100 降到 75 一次。可靠删除后再次攻击应在客机拒绝。
+
+## 开局实体的本局索引
+
+两端在各自的 Unity 世界中复制原始 Entity 值，使用一个本局持有的 Unity.Entities.Entity 数组。开局映射关闭前按槽逐个回读完整代次。首次城镇同步后释放原始装箱和临时组件，单位、建筑和农田仍可在同一局查询。读取时检查类型、世界和代次，再由组件读取方核对 Exists 和当前版本。开局对象失效不会改查新出生对象。原生登记端仍需提供独立的 UnitGeneration 和 BuildingToken 核对。
+
+-Scenario index 覆盖短数组、类型不符、错位、低位相同但代次不同、跨世界和销毁后访问。两进程日志中 opening-index-bound 应各出现一次，早于同步暂停。opening-entities-released 仅解除开局临时引用，退出时 opening-index-released 汇总读取次数。opening-index 表示本局索引校验失败。实际游戏中仍需核验 Entity 数组装箱开销和释放时机。
 
 ## 冻结时的两层战争迷雾
 
@@ -201,7 +207,7 @@ TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载�
 ## 仍缺的原生适配
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，安装逐系统更新拦截器、接入原版确认拦截和命令回收及加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
-- NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。ReadUnitEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
+- NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。开局后新生成对象的 ReadUnitEntity 和 ReadBuildingEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
 - NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算和其他显示适配仍需接入。
 
 建筑记录按 v112 键 13 的 float2 对应 X、Z 处理，朝向暂限 0 至 3。需用真实地形、施工、城墙及敌方建筑验证这些假设，再核对加载和卸载是否替换默认世界。实机仍保留 ConfigureSelectionOnly，双进程回环没有验证两台电脑上的游戏。

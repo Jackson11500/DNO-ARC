@@ -50,7 +50,7 @@ namespace DnoCoop.Il2Cpp
             PrepareSeats();
             P owner=currentWorld();
             using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
-            using(var copy=map.ReadBuildingEntity(tower.Id,token))
+            using(var copy=BuildingBox(map,tower.Id,token))
             {
                 SeatCheck(copy!=null);
                 P m=manager.Value,e=N.ExactObject(copy.Value,N.Class(Entity));

@@ -21,9 +21,18 @@ namespace DnoCoop.Il2Cpp
 
         internal static P LoadArray(string type, params P[] items)
         {
-            P array = Need(il2cpp_array_new(Class(type), (UIntPtr)(uint)items.Length), type + "[]");
-            for (int i = 0; i < items.Length; ++i) Call(array, "SetValueImpl", items[i], (P)(&i));
-            return array;
+            using (var array = PinnedArray(type, items)) return array.Value;
+        }
+
+        internal static Ref PinnedArray(string type, P[] items)
+        {
+            var array = new Ref(Need(il2cpp_array_new(Class(type), (UIntPtr)(uint)items.Length), type + "[]"));
+            try
+            {
+                for (int i = 0; i < items.Length; ++i) Call(array.Value, "SetValueImpl", items[i], (P)(&i));
+                return array;
+            }
+            catch { array.Dispose(); throw; }
         }
     }
 

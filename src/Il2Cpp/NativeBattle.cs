@@ -19,8 +19,23 @@ namespace DnoCoop.Il2Cpp
         readonly Action check;
         readonly Func<P> currentWorld;
 
-        internal NativeBattle(bool host,IBattleWorld world,Action check,Func<P> currentWorld)
+        readonly NativeOpening.Index opening;
+
+        N.Ref UnitBox(ulong id,ulong token)
         {
+            var box=opening==null?null:opening.Find(id,token,"units");
+            return box??world.ReadUnitEntity(id,token);
+        }
+
+        N.Ref BuildingBox(ITownWorld map,ulong id,ulong token,bool field=false)
+        {
+            var box=opening==null?null:opening.Find(id,token,field?"farms":"buildings");
+            return box??map.ReadBuildingEntity(id,token);
+        }
+
+        internal NativeBattle(bool host,IBattleWorld world,Action check,Func<P> currentWorld,NativeOpening.Index opening=null)
+        {
+            this.opening=opening;
             this.host=host;
             this.world=world;
             this.check=check;
@@ -91,7 +106,7 @@ namespace DnoCoop.Il2Cpp
                     owner=battle.currentWorld();
                     manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager)));
                     version=N.Int(N.ValueCall(manager.Value,"get_Version"));
-                    entity=battle.world.ReadUnitEntity(id,token);
+                    entity=battle.UnitBox(id,token);
                     if(entity==null)throw new InvalidOperationException("Missing combat component");
                     N.ExactObject(Value,N.Class(Entity));
                     Exists=Current();

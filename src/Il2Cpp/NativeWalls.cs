@@ -49,7 +49,7 @@ namespace DnoCoop.Il2Cpp
             }
             P owner=currentWorld();
             using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
-            using(var copy=map.ReadBuildingEntity(id,token))
+            using(var copy=BuildingBox(map,id,token))
             {
                 WallIdentity(copy!=null);
                 P m=manager.Value,e=N.ExactObject(copy.Value,N.Class(Entity));

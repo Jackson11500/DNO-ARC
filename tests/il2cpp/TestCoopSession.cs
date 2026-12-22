@@ -26,10 +26,12 @@ namespace DnoCoop.Il2Cpp
         {
             internal IntPtr Value;
             readonly bool component;
+            readonly TestCoopSession.Driver indexOwner;
             internal Ref(IntPtr p)
             {
                 if(p==IntPtr.Zero)throw new Exception("null pin");
                 Value=p;
+                if(p==(IntPtr)850)indexOwner=Active;
                 ++Pins;
                 // Synthetic read-only ComponentType boxes are the only
                 // descriptors cached by the live command and battle readers.
@@ -39,6 +41,7 @@ namespace DnoCoop.Il2Cpp
             public void Dispose()
             {
                 if(Value==IntPtr.Zero)throw new Exception("double release");
+                if(indexOwner!=null)indexOwner.IndexItems=null;
                 if(Value==(IntPtr)708)Active.ReadingBuilding=0;
                 if(Value==(IntPtr)707)Active.RayRead=false;
                 Value=IntPtr.Zero;
@@ -136,6 +139,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)850)return IndexCall(name,args);
             if((int)value>=720 && (int)value<=740)return BufferCall((int)value,name,args);
             if((int)value>=690 && (int)value<=692)return FogObject(value,name);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)6900)return (IntPtr)690;
@@ -555,6 +559,7 @@ static partial class TestCoopSession
         public string CombatFault;
         public Native.Ref ReadUnitEntity(ulong id,ulong generation)
         {
+            if(IndexItems!=null && id==42)throw new Exception("opening unit used external adapter");
             if(generation!=UnitGeneration(id) || (!Host && (!Replica.FrozenAndBound ||
                 !Replica.IsolatedAtBoundary || LocalSteps!=0)))throw new Exception("unit entity outside authority");
             Subject=id;
@@ -827,6 +832,19 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("index-",StringComparison.Ordinal))
+            {
+                foreach(var d in drivers)d.OpeningBuilding=true;
+                var guest=drivers[1];
+                guest.IndexFault=fault.Substring(6);
+                guest.Released=true;
+                Abort(()=>Wait(()=>sessions[1].Running,poll),guest,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(guest.IndexItems==null && guest.LocalSteps==0 && guest.World.Starts==0 &&
+                    log.Contains("opening-index") && !log.Contains("opening-index-bound") && !log.Contains("hello-sent"),
+                    "no Hello or retained array after "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("entity-",StringComparison.Ordinal))
             {
                 foreach(var d in drivers)d.OpeningBuilding=true;
@@ -1000,11 +1018,12 @@ static partial class TestCoopSession
             Wait(()=>sessions.All(s=>s.Running),poll);
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
-                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players+3*(players-1)+drivers[0].PagePins && drivers[0].PagePins<=1 &&
+                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
+                Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
-                "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
+                "one world and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("farm",StringComparison.Ordinal))
             {FarmPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("seat-",StringComparison.Ordinal))
@@ -1753,6 +1772,11 @@ static partial class TestCoopSession
         bool scenario=args.Length==2 && args[0]=="--scenario";
         if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
         string focus=scenario?args[1]:null;
+        if(handoff || args.Length==0 || focus=="index")
+        {
+            IndexFailures();
+            foreach(string fault in new[]{"shape","length","element","swap"})Run(2,"index-"+fault);
+        }
         if(handoff || args.Length==0 || focus=="fog")
             foreach(string issue in new[]{"job","shape","size","disposed","copy","source","version",
                 "guest-world","guest-enabled","guest-count","guest-stride","guest-invalid","guest-alias","guest-swap","guest-upload",

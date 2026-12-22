@@ -167,6 +167,80 @@ namespace DnoCoop.Il2Cpp
             return expected;
         }
 
+        // Copy the actual local Entity values, never the borrowed native map.
+        // A single rooted array survives the release of the opening boxes.
+        internal sealed class Index : IDisposable
+        {
+            struct Entry
+            {
+                internal int Slot;
+                internal ulong Token;
+                internal string Kind;
+            }
+            readonly Dictionary<ulong,Entry> slots;
+            readonly NativeWorldBinding world;
+            N.Ref array;
+            internal int Reads {get;private set;}
+
+            internal Index(NativeOpening source,NativeSaveFacts facts)
+            {
+                Require(!source.closed && source.sealedMap && source.owner==Thread.CurrentThread.ManagedThreadId);
+                source.check();
+                world=source.world;
+                slots=new Dictionary<ulong,Entry>(source.entities.Count);
+                var values=new P[source.entities.Count];
+                foreach(var pair in source.entities)
+                {
+                    int slot=slots.Count;
+                    values[slot]=pair.Value.Entity.Value;
+                    slots.Add(pair.Key,new Entry {Slot=slot,Token=pair.Value.Token,Kind=facts.References[(int)pair.Key].Kind});
+                }
+                try
+                {
+                    array=N.PinnedArray(Entity,values);
+                    Validate(N.BoxShape(array.Value)==Entity+"[]" && N.Int(N.Call(array.Value,"get_Length"))==values.Length);
+                    foreach(var entry in slots.Values)
+                        using(var copy=Box(entry.Slot))
+                            Validate(N.ReadUInt64(N.Field(copy.Value,"m_RawData"))==entry.Token);
+                    source.check();
+                }
+                catch {Dispose();throw;}
+            }
+
+            static void Validate(bool valid)
+            {
+                if(!valid)throw new InvalidOperationException("Opening index mismatch");
+            }
+
+            unsafe N.Ref Box(int slot)
+            {
+                P value=N.Call(array.Value,"GetValueImpl",(P)(&slot));
+                Validate(value!=P.Zero && N.ObjectClass(value)==N.Class(Entity));
+                return new N.Ref(value);
+            }
+
+            // Null only for a post-launch birth. The caller verifies raw data,
+            // Exists and manager revision within its own component read scope.
+            internal N.Ref Find(ulong id,ulong token,string kind)
+            {
+                Validate(array!=null);
+                Entry entry;
+                if(!slots.TryGetValue(id,out entry))return null;
+                Validate(entry.Token==token && entry.Kind==kind && world.Matches());
+                var value=Box(entry.Slot);
+                ++Reads;
+                return value;
+            }
+
+            public void Dispose()
+            {
+                if(array==null)return;
+                array.Dispose();
+                array=null;
+                slots.Clear();
+            }
+        }
+
         internal void VerifyFieldBinding(ulong id,ulong token)
         {
             Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);

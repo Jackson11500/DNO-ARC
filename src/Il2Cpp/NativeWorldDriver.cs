@@ -34,11 +34,15 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal NativeOpening.Index Index {get;private set;}
+
         internal void SealOpening(NativeSaveFacts facts,int revision)
         {
             CheckWorld();
             int count=Opening.Seal(facts,revision);
             trace.Event("opening-entities-bound",new {count,revision});
+            Index=new NativeOpening.Index(Opening,facts);
+            trace.Event("opening-index-bound",new {count,revision});
         }
 
         internal void ReleaseOpening()
@@ -388,6 +392,13 @@ namespace DnoCoop.Il2Cpp
             if(stopped) return;
             stopped=true;
             ReleaseOpening();
+            if(Index!=null)
+            {
+                int reads=Index.Reads;
+                Index.Dispose();
+                Index=null;
+                trace.Event("opening-index-released",new {reads});
+            }
             // BeginUnload is a signal. UnloadStep still needs the original
             // inventory and world reference to restore the guarded systems.
             if(replica==null || replica.Sequence==0)ReleaseBinding();

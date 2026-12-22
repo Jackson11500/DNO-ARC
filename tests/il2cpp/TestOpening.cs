@@ -1,5 +1,6 @@
 using System;
 using DnoCoop.Core;
+using DnoCoop.Il2Cpp;
 using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
@@ -170,8 +171,41 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal static Ref PinnedArray(string type,P[] items)
+        {
+            if(type!="Unity.Entities.Entity" || Active.IndexItems!=null)throw new Exception("unexpected array");
+            Active.IndexItems=(P[])items.Clone();
+            Active.IndexCopies=items.Length;
+            return new Ref((P)850);
+        }
+
+        internal static unsafe P IndexCall(string name,P[] args)
+        {
+            var d=Active;
+            if(d.IndexItems==null)throw new Exception("released index");
+            if(name=="get_Length")return (P)(d.IndexItems.Length+(d.IndexFault=="length"?1:0));
+            if(name!="GetValueImpl" || args.Length!=1)throw new Exception("invalid entity array access");
+            int slot=*(int*)args[0];
+            var item=d.IndexItems[slot];
+            if(d.IndexCopies>0)
+            {
+                --d.IndexCopies;
+                if(d.IndexFault=="element")return (P)33;
+                if(d.IndexFault=="swap")return d.IndexItems[1-slot];
+                return item;
+            }
+            if(d.CurrentBoundary!=RootBoundary.Simulation || !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))
+                throw new Exception("index outside guarded world");
+            ++d.IndexReads;
+            if(item==(P)701){d.Subject=42;return (P)11;}
+            if(d.ReadingBuilding!=0)throw new Exception("nested building read");
+            d.ReadingBuilding=item==(P)702?57UL:(ulong)((int)item+91);
+            return (P)708;
+        }
+
         internal static string BoxShape(P p)
         {
+            if(p==(P)850)return Active.IndexFault=="shape"?"System.UInt64[]":"Unity.Entities.Entity[]";
             if(p==(P)681 || p==(P)682)return Active.FogFault=="shape"?"System.Int32[]":GridType;
             if(p!=(P)700 || Active.Host || Active.CurrentBoundary!=RootBoundary.Initialization)
                 throw new Exception("mapping outside loader");
@@ -308,9 +342,48 @@ namespace DnoCoop.Il2Cpp
 
 static partial class TestCoopSession
 {
+    static void IndexFailures()
+    {
+        int pins=Native.Pins;
+        var d=new Driver(true,true){Friendly=(1UL<<44)+9};
+        using(d.WorldBinding)
+        {
+            var facts=TestSessionMap.Facts(true);
+            NativeOpening.Index index;
+            using(var source=new NativeOpening(d.WorldBinding,()=>{}))
+            {
+                source.Add(42,(P)701);
+                source.Add(57,(P)702);
+                source.Seal(facts,d.Version);
+                index=new NativeOpening.Index(source,facts);
+            }
+            using(index)
+            {
+                ++d.Version;
+                using(var copy=index.Find(42,d.Friendly,"units"))
+                    Check(Native.ReadUInt64(Native.Field(copy.Value,"m_RawData"))==d.Friendly &&
+                        index.Find(419,123,"units")==null,"original local actor survives opening release and subsequent world revisions");
+                Action<Action> reject=action=>{
+                    try{action();throw new Exception("unverified opening lookup");}
+                    catch(InvalidOperationException ex){Check(ex.Message=="Opening index mismatch","no fallback for stale or mismatched initial actor");}
+                };
+                reject(()=>index.Find(42,9,"units"));
+                reject(()=>index.Find(57,1057,"farms"));
+                reject(()=>index.Find(42,d.Friendly,"buildings"));
+                d.Pointer=(P)90;
+                reject(()=>index.Find(42,d.Friendly,"units"));
+                index.Dispose();
+                reject(()=>index.Find(419,123,"units"));
+            }
+        }
+        Check(Native.Pins==pins && d.IndexItems==null && d.IndexReads==1,"index and original boxes released exactly once");
+    }
+
     internal sealed partial class Driver
     {
-        internal string OpeningFault;
+        internal string OpeningFault,IndexFault;
+        internal P[] IndexItems;
+        internal int IndexCopies,IndexReads;
         internal int MapReads,PageAllocations,PageCells,PagePins;
         internal void LoadActors(DnoCoop.Il2Cpp.ReplicaLifecycle c)
         {

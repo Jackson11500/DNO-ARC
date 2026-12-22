@@ -76,6 +76,8 @@ static partial class TestCoopSession
 
         public Native.Ref ReadBuildingEntity(ulong id,ulong token)
         {
+            if(IndexItems!=null && (id==57 || OpeningFarm && id>=801 && id<=805))
+                throw new Exception("opening building used external adapter");
             if(ReadingBuilding!=0 || token!=BuildingToken(id,FieldRows.ContainsKey(id)?FieldRows[id].Building.ObjectId:Buildings[id].ObjectId) ||
                 CurrentBoundary!=RootBoundary.Simulation || !Host && (!Replica.IsolatedAtBoundary || LocalSteps!=0))
                 throw new Exception("unsafe building read");

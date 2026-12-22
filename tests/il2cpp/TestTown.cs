@@ -14,7 +14,11 @@ namespace DnoCoop.Il2Cpp
         static int resource;
         internal static P Number(int v){number=v;return (P)52;}
         static readonly string[] names={"Food","Wood","Stone","Iron","Money","Souls"};
-        internal static P ObjectClass(P marker){return marker;}
+        internal static P ObjectClass(P marker)
+        {
+            int v=(int)marker;
+            return v==701 || v==702 || v==708 || v>=710 && v<=714?(P)11:marker;
+        }
         internal static int EnumInt(string type,string name)
         {
             if(type=="UnityEngine.KeyCode" && name=="J")return 106;

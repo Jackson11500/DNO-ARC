@@ -498,7 +498,7 @@ namespace DnoCoop.Il2Cpp
             native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
-                ()=>native.Handle) { Trace=trace };
+                ()=>native.Handle,native.Index) { Trace=trace };
             town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening);
             if(host)fogSource=new NativeFogSource(driver.WorldBinding,fogCells,CheckOwnership);
             else fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);

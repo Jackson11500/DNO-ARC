@@ -66,7 +66,7 @@ namespace DnoCoop.Il2Cpp
             {
                 P m=manager.Value;
                 int version=N.Int(N.ValueCall(m,"get_Version"));
-                using(var copy=map.ReadBuildingEntity(id,token))
+                using(var copy=BuildingBox(map,id,token))
                 {
                     CheckBuilding(copy!=null);
                     P e=N.ExactObject(copy.Value,N.Class(Entity));

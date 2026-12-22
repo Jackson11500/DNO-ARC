@@ -128,14 +128,14 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal BattleUnits(bool host, uint epoch, NativeSaveFacts facts, IBattleWorld world, Action check,
-            Func<IntPtr> currentWorld)
+            Func<IntPtr> currentWorld, NativeOpening.Index opening=null)
         {
             this.host=host;
             this.epoch=epoch;
             this.world=world;
             this.check=check;
             check();
-            battle=new NativeBattle(host,world,check,currentWorld);
+            battle=new NativeBattle(host,world,check,currentWorld,opening);
             foreach (var item in facts.References.Values)
             {
                 ulong id=(ulong)item.ReferenceId;

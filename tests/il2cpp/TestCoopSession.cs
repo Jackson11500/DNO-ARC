@@ -42,6 +42,9 @@ namespace DnoCoop.Il2Cpp
             {
                 if(Value==IntPtr.Zero)throw new Exception("double release");
                 if(indexOwner!=null)indexOwner.IndexItems=null;
+                // A rejected queue item exits before the second length
+                // check. The borrowed buffer still closes with its box.
+                if(Value==(IntPtr)740 && Active.JobOpen)Active.OrderAccess=false;
                 if(Value==(IntPtr)3200)Active.RemovingSite=0;
                 if(Value==(IntPtr)708){Active.ReadingBuilding=0;Active.SiteBoxToken=0;}
                 if(Value==(IntPtr)707)Active.RayRead=false;

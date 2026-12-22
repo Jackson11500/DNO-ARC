@@ -419,6 +419,23 @@ static partial class TestCoopSession
                 h.LastUnit.DirectionZ==-.6f && plan.Width==2 && plan.ReferenceCount==5 && plan.Density==.75f &&
                 plan.Groups.Length==1 && plan.Groups[0].ObjectId==17 && plan.Groups[0].Align &&
                 guest.MoveCopies==0 && guest.LocalSteps==0,"same original formation and drag direction at host");
+
+            // Both peers can replace the orders of the very same pair.
+            int jobs=h.QueueJobs,reads=h.OrderReads,points=h.PointReads;
+            p.CurrentBoundary=RootBoundary.None;
+            if(!p.Host)guest.World.AtBoundary=false;
+            p.Selected=new[]{p.UnitGeneration(420),p.Friendly};
+            p.LayoutWidth=2;
+            Check(p.Confirm(p.Input("UnitCommands.UnitMoveCommand",0,0,17+slot,5),s[slot]),
+                "accept squad ground click from either peer");
+            p.Selected=new[]{p.Friendly};
+            p.CurrentBoundary=RootBoundary.Simulation;
+            guest.World.AtBoundary=true;
+            Wait(()=>h.FormationOrders==count+2,poll);
+            Check(h.QueueJobs==jobs+1 && h.PointReads==points+2 && h.OrderReads==reads+4 &&
+                h.LastUnit.Targets.SequenceEqual(new ulong[]{42,420}) && h.JobX==17+slot && h.JobZ==5 &&
+                h.Preview==2800 && h.SelectedForJob==null && guest.QueueJobs==0 && guest.LocalSteps==0,
+                "one host job with two resolved destinations after selection changed");
         }
         guest.CurrentBoundary=RootBoundary.None;
         guest.World.AtBoundary=false;

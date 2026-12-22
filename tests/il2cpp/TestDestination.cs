@@ -37,6 +37,7 @@ namespace DnoCoop.Il2Cpp
             {
                 scalar=field=="x"?d.EndX:d.EndZ;
                 if(value==2807 && d.JobFault=="wrong-point")scalar+=1;
+                if(value==2808 && d.PointToken==1700)scalar+=field=="x"?2:-3;
                 if(value==2808 && d.JobFault=="adjusted")scalar+=.25f;
                 if(value==2808 && d.JobFault=="off-map")scalar=10001;
                 return (P)17;
@@ -81,6 +82,8 @@ namespace DnoCoop.Il2Cpp
             if(v==923 && (name=="x" || name=="y"))
             {
                 scalar=name=="x"?d.JobX:d.JobZ;
+                if(d.QueueToken==1700 && issue!="squad-swapped")scalar+=name=="x"?2:-3;
+                if(d.QueueToken==1700 && issue=="squad-stale")scalar-=1;
                 if(issue=="move-coordinate")scalar+=1;
                 return (P)17;
             }
@@ -105,7 +108,7 @@ namespace DnoCoop.Il2Cpp
                 }
                 if(!d.Allocated)throw new Exception("expired utility");
                 if(name=="get_IsCreated")return (P)1;
-                if(name=="ResetStates" && args[0]==(P)2802 && d.IsMove && d.HasPoint && d.DestinationCount==1)return P.Zero;
+                if(name=="ResetStates" && args[0]==(P)2802 && d.IsMove && d.HasPoint && d.DestinationCount==d.SelectedForJob.Count)return P.Zero;
                 if(name=="AsReader" && d.Processed && d.Preview==2806)return (P)2803;
                 if(name=="Dispose" && d.Preview==2800 && !d.PendingDestination)
                 {
@@ -117,7 +120,7 @@ namespace DnoCoop.Il2Cpp
             if(box==(P)991 && d.Preview==2806 && d.Allocated)
             {
                 if(name=="ScheduleParallelPrepareFormationJob" && args[0]==(P)992 && *(byte*)args[1]==0 &&
-                    args[2]==(P)993 && !d.Prepared && d.SelectedForJob.SetEquals(new[]{d.Friendly}))
+                    args[2]==(P)993 && !d.Prepared && d.SelectedForJob.Contains(d.Friendly) && d.SelectedForJob.Count==d.DestinationCount)
                 {
                     d.PendingDestination=true;
                     return (P)2809;
@@ -142,9 +145,12 @@ namespace DnoCoop.Il2Cpp
                 }
                 if(name=="get_IsCompleted" && !d.PendingDestination)return (P)(d.JobFault=="unfinished-prep"?0:1);
             }
-            if(box==(P)2803 && name=="TryGetUnitPosition" && d.Processed && args[1]==(P)2808 &&
-                ReadUInt64(Field(args[0],"m_RawData"))==d.Friendly)
+            if(box==(P)2803 && name=="TryGetUnitPosition" && d.Processed && args[1]==(P)2808)
             {
+                d.PointToken=ReadUInt64(Field(args[0],"m_RawData"));
+                if(!d.SelectedForJob.Contains(d.PointToken))throw new Exception("unselected destination");
+                if(d.PointToken==1700 && d.JobFault=="squad-missing")return P.Zero;
+                ++d.PointReads;
                 d.CheckedPoint=true;
                 return (P)(d.JobFault=="no-result"?0:1);
             }
@@ -160,10 +166,14 @@ static partial class TestCoopSession
         internal bool IsMoveActor(P box)
         {
             int offset=(int)box-2100;
-            return Host && JobOpen && SelectedForJob!=null && SelectedForJob.SetEquals(new[]{Friendly}) &&
-                (IndexItems!=null?box==(P)11 && Subject==42 && Friendly!=0:
-                    offset>=0 && offset<SelectionBoxes.Count && SelectionBoxes[offset]==Friendly);
+            if(!Host || !JobOpen || SelectedForJob==null)return false;
+            if(offset>=0 && offset<SelectionBoxes.Count)QueueToken=SelectionBoxes[offset];
+            else if(IndexItems!=null && box==(P)11 && Subject==42)QueueToken=Friendly;
+            else return false;
+            return QueueToken!=0 && SelectedForJob.Contains(QueueToken);
         }
+        internal ulong PointToken,QueueToken;
+        internal int PointReads;
         internal int Preview=2800,DestinationCount,Freed;
         internal bool Allocated,IsMove,HasPoint,Prepared,Processed,CheckedPoint,PendingDestination;
         internal float EndX,EndZ,JobX,JobZ;
@@ -176,8 +186,37 @@ static partial class TestCoopSession
         }
     }
 
+    static void SquadMoves()
+    {
+        var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],new[]{
+            new NativeSaveFacts.Entity(42,"units",17,false,1),new NativeSaveFacts.Entity(420,"units",17,false,1)});
+        foreach(string issue in new[]{"host","guest","squad-missing","squad-swapped","squad-stale"})
+        {
+            var d=Native.Active=new Driver(true){TownTest=true,Recruit=true,JobFault=issue,Selected=new ulong[]{57}};
+            var order=new CommandEnvelope{Operation=Operation.Move,Mode=CommandMode.Replace,Targets=new ulong[]{42,420},
+                X=3,Z=-8,Formation=new FormationPlan{Width=2,ReferenceCount=2,Density=.5f,
+                    Groups=new[]{new FormationGroup{ObjectId=17}}}};
+            bool ok=issue=="host" || issue=="guest";
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            {
+                if(ok)
+                {
+                    var result=roster.Commit(order,issue=="host"?(byte)0:(byte)1);
+                    Check(result.Code==ResultCode.Committed && result.Applied==2 && d.PointReads==2 &&
+                        d.DestinationCount==2 && d.OrderReads==4 && d.LastUnit.Targets.Length==2,
+                        "each selected unit verified in one movement job "+issue);
+                }
+                else DeniedSchedule(()=>roster.Commit(order,1),"reject wrong squad destination "+issue);
+            }
+            Check(Native.Pins==0 && !d.OrderAccess && !d.Allocated && d.Freed==1 && d.Preview==2800 &&
+                d.SelectedForJob==null && d.CursorRay==192 && d.QueueJobs==(issue=="squad-missing"?0:1) &&
+                d.FormationOrders==(ok?1:0),"no split job, replay or leaked preview "+issue);
+        }
+    }
+
     static void DirectMoves(NativeSaveFacts facts)
     {
+        SquadMoves();
         foreach(string issue in new[]{"ok","other-player","adjusted","no-preview","wrong-point","ignored-swap",
             "unfinished-prep","process-throw","no-result","off-map","ray-throw","move-no-buffer","move-duplicate",
             "move-empty","move-stale","move-kind","move-target","move-skill","move-coordinate","move-extra"})

@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=139) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=140) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -57,6 +57,7 @@ namespace DnoCoop.Il2Cpp
             if(type==FogType)return (IntPtr)690;
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
+            if(type==ClockType)return (IntPtr)140;
             if(type=="System.Object")return (IntPtr)897;
             if(type=="Unity.Entities.World")return (IntPtr)1;
             if(type=="Unity.Entities.EntityManager")return (IntPtr)2;
@@ -123,6 +124,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)932)return value;
             if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
@@ -190,6 +192,9 @@ namespace DnoCoop.Il2Cpp
                 if(Active.PopulationFault=="version")++Active.Version;
                 return Number(Active.PopulationFault=="negative"?-1:Active.People);
             }
+            if(value==(IntPtr)931)return ClockQuery(name);
+            if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && args[0]==(IntPtr)932)
+                return (IntPtr)(Active.ClockFault=="gone"?0:1);
             if(value==(IntPtr)868)return StockQuery(name);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=861 && (int)args[0]<=866)
                 return (IntPtr)(Active.StockFault=="gone"?0:1);
@@ -247,6 +252,8 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
+            if(v==140 && name=="elapsedTime")return Elapsed();
             if(v==139 || v>=920 && v<=924)return OrderValue(v,name);
             if(v>=910 && v<=913)return Number(Active.CountCopies[value][Array.IndexOf(counts,name)]);
             if(v==894 && name=="_unemployedCitizensQuery")return (IntPtr)895;
@@ -511,6 +518,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
             var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
+            ((object[])root[19])[1]=Native.Active.ClockFault=="map"?1f:Native.Active.SkillTime;
+            ((object[])root[19])[2]=300f;
             if(Native.Active.WrongTerrain)root[6]=new object[]{0};
             if(Native.Active.OpeningWalls)TestSessionMap.AddWall(root,Native.Active.WallFault!="initial-single");
             if(Native.Active.OpeningOrders)root[50]=new object[]{TestSessionMap.Orders(57)};
@@ -983,6 +992,11 @@ static partial class TestCoopSession
                 FrozenWallPlay(drivers,sessions,poll,fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("timer-",StringComparison.Ordinal))
+            {
+                SessionSeconds(drivers,sessions,poll,fault.Substring(6));
+                return;
+            }
             if(fault!=null && fault.StartsWith("opening-magic-",StringComparison.Ordinal))
             {
                 CheckOpeningSpells(drivers,sessions,poll,fault.Substring("opening-magic-".Length));
@@ -1319,13 +1333,14 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
-                Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters) && drivers[0].PagePins<=1 &&
+                Native.Pins-Native.ComponentPins==3*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters) && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
-                Native.ComponentPins<=7+players*(21+NativeBattle.SkillComponents.Length),
-                "one world and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
+                drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
+                Native.ComponentPins<=7+players*(23+NativeBattle.SkillComponents.Length),
+                "one world, clock singleton and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             // Drain the initial paused sample before attributing a display to a live update.
             if(fault!=null && (fault.StartsWith("bar-",StringComparison.Ordinal) || fault.StartsWith("pose-",StringComparison.Ordinal)))
                 Wait(()=>drivers[1].Displayed>0,poll);
@@ -2137,7 +2152,10 @@ static partial class TestCoopSession
         {Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");}
         if(focus==null || focus=="market")
         {Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");}
-        if(focus==null || focus=="skills")
+        if(focus==null || focus=="timer")
+            foreach(string issue in new[]{"clear","shape","map","guest","late","prefab","missing","duplicate",
+                "gone","version","paused","replaced","rollback","nan"})Run(2,"timer-"+issue);
+        if(focus==null || focus=="skills" || focus=="timer")
         {SkillFailures();Run(3,"skills");Run(2,"skill-readback");}
         if(focus==null || focus=="heal")
         {Run(3,"heal");Run(2,"heal-receipt");}

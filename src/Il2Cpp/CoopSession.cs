@@ -292,6 +292,7 @@ namespace DnoCoop.Il2Cpp
             native.Opening.CheckNewMapSpells(phase,trace);
             units.CheckBaseline(frozenUnits,native.Opening);
             native.VerifyOrders(frozenUnits,phase);
+            units.SampleTime(frame.Value.Tick,native.FrozenSeconds,phase);
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
@@ -763,6 +764,7 @@ namespace DnoCoop.Il2Cpp
                 trace.Stage="clock";
                 clock.Boundary();
                 trace.Stage="unit-lifecycle";
+                if(host)units.SampleTime(simulated,null,"play");
                 if(!pause.Sending) units.Boundary(play.Transport,now);
                 trace.Stage="pause-frame";
                 if(host && pause.Pending && town.Pending)return;

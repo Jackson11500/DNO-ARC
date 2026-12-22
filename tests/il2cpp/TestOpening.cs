@@ -148,6 +148,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type==ClockType && name=="elapsedTime")return Active.ClockFault=="shape"?"System.Double":"System.Single";
             if(type=="Systems.GameStateSystems.GameState" && name=="CommonState")return "Systems.GameStateSystems.CommonState";
             if(type=="Systems.GameStateSystems.CommonState" && Array.IndexOf(counts,name)>=0)
                 return Active.CountFault=="shape" && name=="populationValue"?"System.Single":"System.Int32";
@@ -249,6 +250,13 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)932 && method==receiver)
+            {
+                if(receiver==(P)2)return (P)(component==(P)1140 && Active.ClockFault!="missing" ||
+                    component==(P)1091 && Active.ClockFault=="prefab"?6401:6400);
+                if(receiver==(P)81 && component==(P)1140)return (P)140;
+                throw new Exception("unexpected time component");
+            }
             if((int)entity>=861 && (int)entity<=866 && method==receiver)
                 return StockComponent(receiver,(int)entity,(int)component-1000);
             if(entity==(P)891 && method==receiver)

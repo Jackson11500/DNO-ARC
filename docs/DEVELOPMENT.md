@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 counts、population、opening、bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 timer、counts、population、opening、bar、pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -119,6 +119,10 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 `PrepareHeal` 和 `Commit` 的原版执行器仍待接入，需确认治疗范围、职业限制、队列空间、塔内施法、冷却与满血行为。离线三人测试中的两次各 15 点来自合成执行器，插件不直接替原版添加血量。
 
 ## 主动技能和自动治疗
+
+冻结的 v112 键 19 提供 sessionTime.elapsedTime，双方在 Hello 和 Ready 前读取同一世界唯一的 CurrentSessionTimeSingleton 核对，载入后客机不再读取本机计时器。房主每次模拟边界取一次经过时间供全体技能和自动施放回读使用，管理器结构变化时重新查单例并核对实体代次。禁止时间回退、无逻辑步时计时前进和非有限值。浮点秒数只用于技能时间，暂停对齐仍用原版调度器已完成的步数。
+
+-Scenario timer 验证非零开局时间、时间缩放、暂停、换代、丢失或重复的计时实体及技能到期重用。日志看 skill-clock-verified、skill-clock-failed、map-time、skill-clock-binding、skill-clock。需实测原生载入何时恢复经过时间、暂停期间是否稳定，以及场景切换时单例的生命期。
 
 双方都可从部队或驻军选择发起 MassHeal、Berserk、Rage、LastStand、Speeds、HorseDose、ExplosiveArrows。自动治疗将显示状态转换成明确的开启或关闭请求。同一时刻两人都要求开启时，房主只写一次。房主核对本机组件、被禁用的技能、公共冷却和每项技能的持续时间。自动治疗必须再读回匹配的状态。实际范围、资源与目标选择等原版条件仍由执行器核对。
 

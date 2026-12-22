@@ -46,11 +46,11 @@ namespace DnoCoop.Il2Cpp
         // Both peers use the same closed v112 projection. Building the table
         // first allows forward references without keeping a second graph.
         static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null,
-            Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null)
+            Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null,Action<float> elapsed=null)
         {
             WorldSchemaCheck.Verify(plain);
             var facts=WorldDirectory.ReadPlain(plain);
-            new Links(facts,unit,building,orders,wall).Validate(plain,explored);
+            new Links(facts,unit,building,orders,wall).Validate(plain,explored,elapsed);
             return facts;
         }
 
@@ -91,10 +91,10 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeSaveFacts Read(Stream input,out byte[] plain,int[] explored=null,
-            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null)
+            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null,Action<float> elapsed=null)
         {
             plain=Unpack(input);
-            return Inspect(plain,explored,unit,building,orders,wall);
+            return Inspect(plain,explored,unit,building,orders,wall,elapsed);
         }
 
         internal static byte[] VerifiedPlain(Stream input,NativeSaveFacts expected,int[] explored)
@@ -274,7 +274,7 @@ namespace DnoCoop.Il2Cpp
                 }
             }
 
-            internal void Validate(byte[] plain,int[] explored)
+            internal void Validate(byte[] plain,int[] explored,Action<float> elapsed)
             {
                 foreach(var e in facts.References.Values)
                     if(e.Kind=="citizens" && e.IsGhostCitizen==true && e.RootUnitId>0)
@@ -288,6 +288,17 @@ namespace DnoCoop.Il2Cpp
                         Require(explored.Length==facts.FogCells && input.ArrayLength(2,explored.Length)==explored.Length);
                         foreach(int sample in explored)
                             if(input.Integer(3)!=sample)throw new InvalidDataException("Frozen explored grid differs from world");
+                    }
+                    else if(key==19)
+                    {
+                        // CurrentSessionTimeSingleton.elapsedTime is scaled game
+                        // time. Neither it nor the unscaled value is a tick id.
+                        Require(input.ArrayLength(2,7)==7);
+                        input.Skip(3);
+                        float seconds=input.Single(3);
+                        if(seconds<0)throw new InvalidDataException("Invalid session time");
+                        if(elapsed!=null)elapsed(seconds);
+                        for(int i=2;i<7;i++)input.Skip(3);
                     }
                     else if(key==10 || key==13 || key==15 || key==16 || key==17 || key==35 || key==39 || key==50 || key==52 || key==77)
                     {

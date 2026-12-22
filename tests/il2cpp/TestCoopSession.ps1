@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -204,6 +204,7 @@ if($Members){
         'DNO.Main|Utility.EnumsStorage.GateParameterType|field|Close||Utility.EnumsStorage.GateParameterType',
         'DNO.Main|Systems.GameStateSystems.GameStateUpdateHandler|field|_unemployedCitizensQuery||Unity.Entities.EntityQuery',
         'Unity.Entities|Unity.Entities.EntityManager|method|IsQueryValid|1|System.Boolean|Unity.Entities.EntityQuery query',
+        'DNO.Main|Components.SingletonComponents.CurrentSessionTimeSingleton|field|elapsedTime||System.Single',
         'DNO.Main|Components.Meteorite|field|exploded||System.Boolean',
         'DNO.Main|Components.RawComponents.MeteoriteRainTarget|field|time||System.Single',
         'DNO.Main|Components.RawComponents.SpellEffect|field|sourceReference||Unity.Entities.Entity',

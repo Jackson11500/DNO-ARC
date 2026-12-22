@@ -9,6 +9,29 @@ namespace DnoCoop.Il2Cpp
 {
     internal static partial class Native
     {
+        internal const string ClockType="Components.SingletonComponents.CurrentSessionTimeSingleton";
+        static P ClockQuery(string name)
+        {
+            var d=Active;
+            if(!d.ClockOpen)throw new Exception("clock query released");
+            if(name=="CalculateEntityCount")return Number(d.ClockFault=="duplicate"?2:1);
+            if(name=="GetSingletonEntity")return (P)932;
+            if(name=="Dispose"){d.ClockOpen=false;++d.ClockClosed;return P.Zero;}
+            throw new Exception("unexpected clock method");
+        }
+        static P Elapsed()
+        {
+            var d=Active;
+            if(d.CurrentBoundary!=RootBoundary.Simulation || d.ClockOpen ||
+                !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || d.ClockReads>=2))
+                throw new Exception("clock read outside frozen or host boundary");
+            ++d.ClockReads;
+            if(d.ClockFault=="version")++d.Version;
+            scalar=d.ClockFault=="nan"?float.NaN:d.ClockFault=="guest" ||
+                d.ClockFault=="late" && d.ClockReads==2?4f:d.SkillTime;
+            return (P)17;
+        }
+
         static int skillBits;
         static P SkillField(int type,string member)
         {
@@ -43,7 +66,10 @@ static partial class TestCoopSession
 {
     internal sealed partial class Driver
     {
-        public float SkillTime {get;set;}
+        internal float SkillTime;
+        internal int ClockReads,ClockClosed;
+        internal bool ClockOpen;
+        internal string ClockFault;
         public int AutoBits,Locked,SkillWrites,SkillShows,AvailableSkills=255;
         public bool HasSkills,IgnoreToggle;
         public float Between;
@@ -75,6 +101,46 @@ static partial class TestCoopSession
             }
             return new CommandResult{Code=ResultCode.Committed,Applied=1};
         }
+    }
+
+    static void SessionSeconds(Driver[] d,CoopSession[] s,Action poll,string issue)
+    {
+        var h=d[0];var g=d[1];
+        int slot=issue=="guest" || issue=="late" || issue=="prefab"?1:0;
+        var peer=d[slot];
+        h.SkillTime=g.SkillTime=3.5f;
+        g.Released=true;
+        bool play=issue=="replaced" || issue=="paused" || issue=="rollback" || issue=="clear";
+        if(play)
+        {
+            Wait(()=>s.All(x=>x.Running),poll);
+            if(issue=="replaced")++h.Version;
+            if(issue=="paused")++h.SkillTime;
+            if(issue=="clear" || issue=="rollback")
+            {
+                Check(s[1].RequestTime(SessionTimeAction.Resume),"guest controls scaled clock");
+                Wait(()=>!h.Paused && h.LocalSteps>730,poll);
+                if(issue=="rollback")h.SkillTime=1;
+                else
+                {
+                    ++h.Version;
+                    h.SkillTime=9;
+                    int before=h.ClockReads;
+                    Wait(()=>h.ClockReads>before+1,poll);
+                    Check(h.ClockClosed==2 && g.ClockClosed==1 && g.ClockReads==2 && !h.ClockOpen &&
+                        h.LocalSteps>730 && g.LocalSteps==0,"nonzero clock, structural recheck, no guest simulation time");
+                    return;
+                }
+            }
+        }
+        peer.ClockFault=issue;
+        Abort(()=>Wait(()=>peer.Stopped!=0,poll),peer,"invalid session clock "+issue);
+        string log=File.ReadAllText(s[slot].TracePath);
+        string phase=play?"play":issue=="late"?"ready":"hello";
+        Check(log.Contains("skill-clock-failed") && log.Contains("\"phase\":\""+phase+"\"") &&
+            (!play?!log.Contains("town-ready"):log.Contains("town-ready")) &&
+            d.All(p=>!p.ClockOpen && p.SkillWrites==0) && g.LocalSteps==0,
+            "no skills or leaked queries after clock failure "+issue);
     }
 
     static void SkillFailures()

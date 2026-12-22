@@ -124,6 +124,7 @@ namespace DnoCoop.Il2Cpp
         }
         Dictionary<ulong,WorldTransfer.Building> buildings;
         OpeningQueues frozenQueues;
+        internal float FrozenSeconds {get;private set;}
         List<WorldTransfer.Wall> frozenWalls;
 
         internal NativeWorldDriver(bool host,IWorldHooks hooks,LobbySelection selected,
@@ -244,7 +245,7 @@ namespace DnoCoop.Il2Cpp
                 if(poses.Count>=BuildingRecord.MaxBuildings || poses.ContainsKey((ulong)b.Id))
                     throw new InvalidDataException("Invalid frozen building");
                 poses.Add((ulong)b.Id,b);
-            },orders.Add,walls.Add);
+            },orders.Add,walls.Add,seconds=>FrozenSeconds=seconds);
             if(facts.FogCells!=cells || facts.SaveVersion!=version || facts.Map!=manifest.Map ||
                 facts.Difficulty!=manifest.Difficulty)throw new InvalidDataException("Wrong binary world selection");
             var budget=new WorldRecordReader();
@@ -258,7 +259,7 @@ namespace DnoCoop.Il2Cpp
             frozenWalls=walls;
             frozenQueues=orders;
             trace.Event("world-directory",new { bytes=input.Length,plainBytes=plain.Length,entities=facts.References.Count,
-                buildings=poses.Count,walls=walls.Count,
+                buildings=poses.Count,walls=walls.Count,seconds=FrozenSeconds,
                 cells=facts.FogCells,pickups=facts.PickableCount,budget.Elements });
             return facts;
         }

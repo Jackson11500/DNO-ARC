@@ -26,6 +26,13 @@ namespace DnoCoop.Il2Cpp
 
             internal P Open(P manager,string component)
             {
+                if(component==ClockType)
+                {
+                    if(Active.ClockOpen || manager!=(P)2 || Active.CurrentBoundary!=RootBoundary.Simulation)
+                        throw new Exception("overlapping clock query");
+                    Active.ClockOpen=true;
+                    return (P)931;
+                }
                 if(component.StartsWith("Components.RawComponents.Current",StringComparison.Ordinal))
                 {
                     if(!Active.Host || manager!=(P)2 || Active.StockSlot!=-1 || Active.InQuery)

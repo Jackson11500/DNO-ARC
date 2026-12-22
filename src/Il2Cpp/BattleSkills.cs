@@ -7,6 +7,30 @@ namespace DnoCoop.Il2Cpp
 {
     internal sealed partial class BattleUnits
     {
+        bool timeBound;
+        ulong timeTick;
+        float skillTime;
+
+        internal void SampleTime(ulong tick,float? frozen,string phase)
+        {
+            try
+            {
+                float value=battle.ReadElapsed(frozen.HasValue);
+                if(!(value>=0) || float.IsInfinity(value) || frozen.HasValue && frozen.Value!=value ||
+                    timeBound && (tick<timeTick || value<skillTime || tick==timeTick && value!=skillTime))
+                    throw new InvalidOperationException("Skill clock drift");
+                timeBound=true;
+                timeTick=tick;
+                skillTime=value;
+                if(frozen.HasValue && Trace!=null)Trace.Event("skill-clock-verified",new {phase,tick,seconds=value});
+            }
+            catch
+            {
+                if(Trace!=null)Trace.Event("skill-clock-failed",new {phase,tick,previous=timeTick,expected=frozen});
+                throw;
+            }
+        }
+
         // Dirty units are coalesced. Sample at most one slice per boundary,
         // then use the same ordered World stream as creation and retirement.
         readonly Queue<Binding> skillQueue=new Queue<Binding>();
@@ -27,7 +51,7 @@ namespace DnoCoop.Il2Cpp
                 item.SkillPending=false;
                 if(item.Retired)continue;
                 if(!item.Published){QueueSkills(item);continue;}
-                float now=world.SkillTime;
+                float now=skillTime;
                 var state=battle.ReadSkills(item.Id,UnitGeneration(item.Id),now,item.Skills);
                 item.SkillSample=now;
                 if(state==null)
@@ -96,7 +120,7 @@ namespace DnoCoop.Il2Cpp
             var actors=new List<ulong>();
             int unchanged=0;
             bool blocked=false;
-            float now=world.SkillTime;
+            float now=skillTime;
             foreach(ulong id in order.Targets)
             {
                 if(!Live(id,false))continue;
@@ -130,7 +154,7 @@ namespace DnoCoop.Il2Cpp
                     int confirmed=0;
                     foreach(ulong id in actors)
                     {
-                        var current=battle.ReadSkills(id,UnitGeneration(id),world.SkillTime,units[id].Skills);
+                        var current=battle.ReadSkills(id,UnitGeneration(id),skillTime,units[id].Skills);
                         if(current!=null && (current.Present&1)!=0 && ((current.AutoCast&bit)!=0)==order.Skill.Enabled)
                             ++confirmed;
                     }

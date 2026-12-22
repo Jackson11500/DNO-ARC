@@ -72,6 +72,8 @@ namespace DnoCoop.Il2Cpp
         public void Dispose()
         {
             disposed=true;
+            if(timeEntity!=null){timeEntity.Dispose();timeEntity=null;}
+            if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
             if(barSetter!=null){barSetter.Dispose();barSetter=null;}
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();

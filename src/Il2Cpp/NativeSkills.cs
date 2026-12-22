@@ -17,6 +17,81 @@ namespace DnoCoop.Il2Cpp
         internal static readonly string[] SkillComponents=ComponentsForSkills();
         readonly uint[] masks=new uint[SkillRecord.Count];
 
+        const string SessionTime="Components.SingletonComponents.CurrentSessionTimeSingleton";
+        NativeComponents timeTypes;
+        N.SingletonReader timeLookup;
+        N.Ref timeEntity;
+        int timeVersion;
+        ulong timeToken;
+
+        static void ClockCheck(bool valid)
+        {
+            if(!valid)throw new InvalidOperationException("Native clock binding changed");
+        }
+
+        // Cache the identity, never the component value or an EntityQuery.
+        // A structural change requires a new singleton lookup in this world.
+        void BindTime(P manager,int version)
+        {
+            if(timeTypes==null)
+            {
+                ClockCheck(N.FieldShape(SessionTime,"elapsedTime")=="System.Single");
+                N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,Entity);
+                timeLookup=new N.SingletonReader();
+                timeTypes=new NativeComponents(new[]{SessionTime,Prefab});
+            }
+            if(timeEntity!=null && timeVersion==version)return;
+            P query=timeLookup.Open(manager,SessionTime);
+            N.Ref owner=null;
+            try
+            {
+                owner=new N.Ref(query);
+                ClockCheck(N.Int(N.ValueCall(owner.Value,"CalculateEntityCount"))==1);
+                using(var candidate=new N.Ref(N.ExactObject(N.ValueCall(owner.Value,"GetSingletonEntity"),N.Class(Entity))))
+                {
+                    ulong raw=N.ReadUInt64(N.Field(candidate.Value,"m_RawData"));
+                    ClockCheck(raw!=0 && (timeEntity==null || raw==timeToken));
+                    if(timeEntity==null)timeEntity=new N.Ref(candidate.Value);
+                    timeToken=raw;timeVersion=version;
+                }
+            }
+            finally
+            {
+                try {N.ValueCall(query,"Dispose");}
+                finally {if(owner!=null)owner.Dispose();}
+            }
+        }
+
+        // Guests only read this during the frozen opening checks. Live skill
+        // deadlines and recast eligibility are driven by the host's clock.
+        internal float ReadElapsed(bool openingCheck)
+        {
+            check();
+            ClockCheck(!disposed && (host || openingCheck));
+            P origin=currentWorld();
+            ClockCheck(origin!=P.Zero && N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==origin);
+            using(var manager=new N.Ref(N.ExactObject(N.Call(origin,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                ClockCheck(N.ValueCall(m,"get_World")==origin);
+                BindTime(m,version);
+                P e=timeEntity.Value;
+                ClockCheck(N.ReadUInt64(N.Field(e,"m_RawData"))==timeToken && N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))) &&
+                    !timeTypes.Has(m,e,Prefab) && timeTypes.Has(m,e,SessionTime));
+                using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
+                using(var copy=timeTypes.Read(debug.Value,e,SessionTime,"Native clock binding changed"))
+                {
+                    float now=N.Float(N.ExactObject(N.Field(copy.Value,"elapsedTime"),N.Class("System.Single")));
+                    check();
+                    ClockCheck(!disposed && currentWorld()==origin && N.ValueCall(m,"get_World")==origin &&
+                        N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==origin &&
+                        N.Int(N.ValueCall(m,"get_Version"))==version && N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))));
+                    return now;
+                }
+            }
+        }
+
         static string[] ComponentsForSkills()
         {
             var result=new string[SkillRecord.Count+1];

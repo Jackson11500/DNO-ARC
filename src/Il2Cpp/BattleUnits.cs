@@ -17,8 +17,6 @@ namespace DnoCoop.Il2Cpp
         void DisplayUnit(StateRecord state,ulong generation);
         // Presentation only. Never run the guest's target search or damage jobs.
         void DisplayDefense(DefensePreferenceRecord state,ulong generation);
-        // Host simulation time must remain fixed during manual pause.
-        float SkillTime { get; }
         void DisplaySkills(SkillRecord state,ulong generation);
         bool Targetable(ulong id,ulong generation);
         int FormationGroupFor(ulong id,ulong generation);
@@ -567,7 +565,7 @@ namespace DnoCoop.Il2Cpp
                 RecordHealth(item,state.Health);
                 // Resample on the normal actor rotation. A pending sample alone
                 // must not strand a pause already sending its absolute frame.
-                if(!item.Enemy && world.SkillTime>=item.SkillSample+(item.Skills==null?2f:.15f))QueueSkills(item);
+                if(!item.Enemy && skillTime>=item.SkillSample+(item.Skills==null?2f:.15f))QueueSkills(item);
                 yield return state;
             }
         }

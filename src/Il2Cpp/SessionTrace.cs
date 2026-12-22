@@ -242,6 +242,8 @@ namespace DnoCoop.Il2Cpp
                     case "Market settlement mismatch": reason="market-settle";break;
                     case "Invalid skill receipt": reason="skill-receipt";break;
                     case "Invalid skill revision": reason="skill-revision";break;
+                    case "Invalid session time": reason="map-time";break;
+                    case "Native clock binding changed": reason="skill-clock-binding";break;
                     case "Skill clock drift": reason="skill-clock";break;
                     case "Auto heal readback mismatch": reason="skill-readback";break;
                     case "Invalid native skill bit": reason="skill-mask";break;

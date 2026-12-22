@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('frames','crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('frames','birth','crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -639,6 +639,17 @@ if($ProcessPair) {
         }
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
         $pose=@($rows|Where-Object action -eq 'transform-applied')
+        if($role -eq 'guest'){
+            $shown=@($rows|Where-Object action -eq 'spawn-position-applied')
+            $visible=@($rows|Where-Object action -eq 'unit-fog-applied')
+            $queued=@($rows|Where-Object action -eq 'spawn-ack-queued')
+            if($shown.Count -ne 1 -or $visible.Count -ne 1 -or $queued.Count -ne 1 -or
+                $shown[0].data.Id -ne 71 -or $shown[0].data.Version -ne 1 -or
+                $visible[0].data.Id -ne 71 -or !$visible[0].data.birth -or $queued[0].data.id -ne 71 -or
+                $visible[0].line -ge $shown[0].line -or $shown[0].line -ge $queued[0].line){
+                throw 'Guest acknowledged the enemy before its initial pose and visibility'
+            }
+        }
         $matrix=@($rows|Where-Object action -eq 'transform-matrices')
         if($matrix.Count -ne $pose.Count -or ($role -eq 'guest' -and
             ($matrix[0].line -le $pose[0].line -or $matrix[0].data.count -lt 1))){

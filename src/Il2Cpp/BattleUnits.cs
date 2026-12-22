@@ -312,10 +312,18 @@ namespace DnoCoop.Il2Cpp
             if (!host) world.ShowInfantry(value);
             check();
             var binding=Bind(high,prefab,enemy,!host);
-            if(!host && battle.ApplyBirthFog(initial,binding.Token))AppliedFog(initial,true);
+            try {battle.VerifySpawn(high,binding.Token,prefab,enemy);}
+            catch(Exception ex)
+            {
+                if(Trace!=null)Trace.Event("spawn-native-mismatch",new {id=high,prefab,enemy,error=ex.GetType().Name});
+                throw;
+            }
             binding.BornAt=bornAt;
             binding.Summoned=summoned;
-            binding.LastHealth=value.State.Health;
+            binding.LastHealth=initial.Health;
+            // The host withholds normal motion until every peer confirms.
+            // Apply the reliable pose even for a paused or short-lived unit.
+            if(!host)DisplaySample(initial,binding.Token,true);
             ++Births;
             Changed("spawn",binding);
             if(summoned && Trace!=null && Trace.Sample(15))
@@ -758,6 +766,11 @@ namespace DnoCoop.Il2Cpp
 
         public void DisplayUnit(StateRecord state, ulong generation)
         {
+            DisplaySample(state,generation,false);
+        }
+
+        void DisplaySample(StateRecord state,ulong generation,bool birth)
+        {
             if (host || generation==0 || UnitGeneration(state.Id)!=generation ||
                 (units[state.Id].Enemy && (state.Flags & 4)==0))
                 throw new InvalidOperationException("Unsafe unit presentation");
@@ -766,7 +779,7 @@ namespace DnoCoop.Il2Cpp
             {
                 bool fogChanged;
                 bool barChanged=battle.Display(state,generation,out fogChanged);
-                if(fogChanged)AppliedFog(state,false);
+                if(fogChanged)AppliedFog(state,birth);
                 if(barChanged)
                 {
                     ++BarUpdates;
@@ -780,6 +793,8 @@ namespace DnoCoop.Il2Cpp
                 if(Trace!=null)Trace.Event(bar?"bar-failed":fog?"unit-fog-failed":"transform-failed",new {state.Id,state.Version});
                 throw;
             }
+            if(birth && Trace!=null && Trace.Sample(36))
+                Trace.Event("spawn-position-applied",new {state.Id,state.Version,state.HostTime});
             if(Displayed==0 && Trace!=null)Trace.Event("transform-applied",new {state.Id,state.Version});
             ++Displayed;
             RecordHealth(units[state.Id],state.Health);

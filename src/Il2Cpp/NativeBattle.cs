@@ -61,6 +61,7 @@ namespace DnoCoop.Il2Cpp
             Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
             Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
+        const string SpawnPrefab="Door407.DOTS.Core.Runtime.Components.ObjectId";
         const string UnitFog="Components.RawComponents.HideUnitInFog";
         const string AnimKind="Components.MmAnimationPropertyType",AnimTime="Components.MmAnimationPropertyTime",
             AnimLoop="Components.MmAnimationPropertyLoop",AnimSpeed="Components.MmAnimationPropertyAttackSpeedModifier",
@@ -128,6 +129,7 @@ namespace DnoCoop.Il2Cpp
                         if(N.FieldShape(UnitFog,"Value")!="System.Single")
                             throw new InvalidOperationException("Invalid unit fog");
                         names.Add(UnitFog);
+                        names.Add(SpawnPrefab);
                         if(battle.host)
                         {
                             foreach(var type in AnimationTypes)
@@ -252,7 +254,7 @@ namespace DnoCoop.Il2Cpp
 
             internal N.Ref Copy(string name)
             {
-                if((!battle.host && name!=Transform) || !Has(name))
+                if((!battle.host && name!=Transform && name!=SpawnPrefab) || !Has(name))
                     throw new InvalidOperationException("Missing combat component");
                 return battle.components.Read(debug.Value,Value,name,"Missing combat component");
             }
@@ -414,11 +416,20 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException("Replica transform readback mismatch");
         }
 
-        internal bool ApplyBirthFog(StateRecord state,ulong token)
+        // The game callback supplies only a candidate. Check its real ECS
+        // identity on both peers before publishing or acknowledging the spawn.
+        internal void VerifySpawn(ulong id,ulong token,int prefab,bool enemy)
         {
-            if(host)throw new InvalidOperationException("Invalid unit fog");
             check();
-            using(var actor=new Actor(this,state.Id,token))return actor.ApplyFog(state);
+            using(var actor=new Actor(this,id,token))
+            using(var actual=actor.Copy(SpawnPrefab))
+            {
+                if(prefab<=0 || N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab ||
+                    actor.Has(Enemy)!=enemy || actor.Has(Dead) || actor.Has(Dying) ||
+                    !actor.Has(Transform) || !actor.Current())
+                    throw new InvalidOperationException("Invalid native unit spawn");
+            }
+            check();
         }
 
         internal bool Display(StateRecord state,ulong token,out bool fogChanged)

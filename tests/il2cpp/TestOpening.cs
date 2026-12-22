@@ -431,6 +431,12 @@ namespace DnoCoop.Il2Cpp
             {
                 int type=(int)component-1000;
                 string issue=Active.CombatFault;
+                if(type==87)
+                {
+                    if(receiver==(P)2)return (P)(Active.BirthFault=="missing"?6400:6401);
+                    if(receiver==(P)81)return (P)2961;
+                }
+                if(type==86 && receiver==(P)2 && Active.BirthFault=="side")return (P)6400;
                 if(type==108 && (Active.OpeningCrew && Active.Subject==42 || Active.TrainedCrew && Active.Subject==420))
                 {
                     if(!Active.Host || receiver!=(P)2 || Active.CrewAccess)throw new Exception("invalid disband lookup");

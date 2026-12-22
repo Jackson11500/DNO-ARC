@@ -571,6 +571,7 @@ namespace DnoCoop.Il2Cpp
             if((v==2953 || v==2954) && name=="m_Value")return (IntPtr)(v+2);
             if(v==2955 && name=="m_rawData")return (IntPtr)Active.GameSceneId;
             if(v==2956 && name=="m_rawData")return (IntPtr)Active.HudSceneId;
+            if(v==2961 && name=="value")return Number(Active.BirthFault=="wrong"?888:Active.Subject==71?19:17);
             if(v==392 && name=="_buildingObjectId")return (IntPtr)395;
             if(v==392 && name=="_constructionEntity")return (IntPtr)394;
             if(v==392 && name=="_modeType")return (IntPtr)393;
@@ -673,7 +674,8 @@ namespace DnoCoop.Il2Cpp
             {
                 int index=(v==14?0:3)+"xyzw".IndexOf(name);
                 scalar=Active.ShownPose[index];
-                if(index==0 && Active.TransformFault=="position" || index==6 && Active.TransformFault=="rotation")++scalar;
+                if(index==0 && (Active.TransformFault=="position" || Active.WaitingForPose!=0 && Active.BirthFault=="pose") ||
+                    index==6 && Active.TransformFault=="rotation")++scalar;
                 return (IntPtr)17;
             }
             if(v>=810 && v<=815)return MoveField(v,name);
@@ -1484,6 +1486,9 @@ static partial class TestCoopSession
             else if(result.Code==ResultCode.Committed)++Seen;
             else throw new Exception("unexpected reply "+result.Code);
         }
+        internal string BirthFault;
+        internal ulong WaitingForPose;
+        internal int BirthPoses;
         public bool Born,Dead,Enemy,ChangedSide,ChangeOnStart;
         public bool Trained,Recruit,SawTrained;
         public int Births,Removals,EnemySamples,Rejected,Unsupported;
@@ -1540,6 +1545,8 @@ static partial class TestCoopSession
         }
         public void ShowInfantry(SpawnRecord spawn)
         {
+            if(WaitingForPose!=0)throw new Exception("missing pose between two births");
+            WaitingForPose=spawn.State.Id;
             if(!Host && spawn.State.Id==420 && spawn.ObjectId==17 && !Recruit){Recruit=true;return;}
             if(Host || Enemy || spawn.State.Id!=71 || spawn.ObjectId!=19 || !Replica.FrozenAndBound)
                 throw new Exception("unexpected visual");
@@ -1580,6 +1587,15 @@ static partial class TestCoopSession
             TransformReady=false;
             if(Host || !Bound || !Released || generation!=UnitGeneration(record.Id) || generation==0)
                 throw new Exception("state authority");
+            if(WaitingForPose!=0)
+            {
+                if(record.Id!=WaitingForPose || record.Version!=1 || LocalSteps!=0 ||
+                    record.Id==71 && (record.X!=83 || record.Y!=2 || record.Z!=2))
+                    throw new Exception("wrong first pose");
+                WaitingForPose=0;
+                ++BirthPoses;
+                return;
+            }
             if(record.Id==71){EnemySamples++;EnemyHp=record.Health;return;}
             if(record.Id==420){SawTrained=true;return;}
             LastMotionSample=record;
@@ -2198,7 +2214,7 @@ static partial class TestCoopSession
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
                 drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
-                Native.ComponentPins<=7+8+players*(24+NativeBattle.SkillComponents.Length),
+                Native.ComponentPins<=7+8+players*(24+1+NativeBattle.SkillComponents.Length) /* ObjectId per peer */,
                 "one world, clock singleton, clock setter and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("running-",StringComparison.Ordinal))
             {
@@ -2220,6 +2236,21 @@ static partial class TestCoopSession
                 Check(!s.Running && d.TimeChanges==1 && d.LocalSteps==steps && !d.GameQuery &&
                     File.ReadAllText(s.TracePath).Contains("running-world-lost"),
                     "never resume or write to a retired game "+fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("birth-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                int slot=fault.Contains("host")?0:1;
+                var problem=drivers[slot];
+                string issue=fault.Split('-')[2];
+                problem.BirthFault=issue;
+                h.Born=true;
+                Abort(()=>Wait(()=>g.EnemySamples>0,poll),problem,fault);
+                var log=File.ReadAllText(sessions[slot].TracePath);
+                Check(log.Contains(issue=="pose"?"transform-failed":"spawn-native-mismatch") &&
+                    !log.Contains("spawn-ack-queued") && g.BirthPoses==0 && g.LocalSteps==0 &&
+                    (slot==0?!g.Enemy:g.Enemy),"no acknowledgement before native identity and initial pose "+fault);
                 return;
             }
             if(fault!=null && fault.StartsWith("unitfog-",StringComparison.Ordinal))
@@ -2602,7 +2633,7 @@ static partial class TestCoopSession
                 Wait(()=>drivers[1].Removals==1,poll);
                 Check(sessions[1].Submit(attack),"attack request after same-boundary birth and death");
                 Wait(()=>drivers[1].Rejected==1,poll);
-                Check(drivers[1].Births==1 && !drivers[1].Enemy && drivers[1].EnemySamples==0 &&
+                Check(drivers[1].Births==1 && !drivers[1].Enemy && drivers[1].EnemySamples==0 && drivers[1].BirthPoses==1 &&
                     drivers[0].Applied==1,"late spawn acknowledgement cannot resurrect a retired ID");
                 drivers[0].Born=true;
                 Invalid(poll,"host cannot reuse terminal network ID");
@@ -2618,11 +2649,13 @@ static partial class TestCoopSession
                 int priorRejections=drivers[1].Rejected;
                 Check(sessions[1].Submit(attack),"attack on partially confirmed birth requested");
                 Wait(()=>drivers[1].Rejected==priorRejections+1,exceptLast);
-                Check(drivers.Skip(1).All(d=>d.EnemySamples==0) && !drivers.Last().Enemy && drivers[0].EnemyHp==100,
+                Check(drivers.Skip(1).All(d=>d.EnemySamples==0) &&
+                    drivers.Skip(1).Take(players-2).All(d=>d.BirthPoses==1 && d.WaitingForPose==0) &&
+                    !drivers.Last().Enemy && drivers[0].EnemyHp==100,
                     "no state stream or attacks before last sealed guest acknowledges spawn");
             }
             Wait(()=>drivers.Skip(1).All(d=>d.EnemySamples>0),poll);
-            Check(drivers.Skip(1).All(d=>d.Births==1 && d.EnemyHp==100),"one reliable spawn before motion");
+            Check(drivers.Skip(1).All(d=>d.Births==1 && d.BirthPoses==1 && d.EnemyHp==100),"one reliable spawn before motion");
             int rejected=drivers[1].Rejected;
             foreach(var invalid in new[]{new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{71}},
                 new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{42,300}},
@@ -3104,6 +3137,14 @@ static partial class TestCoopSession
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
+        if(focus=="birth")
+        {
+            Run(2,"late");
+            Run(3,null);
+        }
+        if(focus==null || focus=="pose" || focus=="birth")
+            foreach(string issue in new[]{"host-wrong","host-side","guest-missing","guest-wrong","guest-side","guest-pose"})
+                Run(2,"birth-"+issue);
         if(focus==null || focus=="pose")
             foreach(string issue in new[]{"ok","missing","range","absent","ignored","drift"})
                 Run(2,"unitfog-"+issue);

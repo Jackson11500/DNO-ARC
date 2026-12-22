@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ObjectClass(P marker)
         {
             int v=(int)marker;
-            if(v==984)return (P)87;
+            if(v==984 || v==2961)return (P)87;
             return v==940 || v==701 || v==702 || v==893 || v==708 || v>=710 && v<=714?(P)11:marker;
         }
         internal static int EnumInt(string type,string name)

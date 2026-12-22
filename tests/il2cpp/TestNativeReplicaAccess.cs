@@ -12,6 +12,7 @@ namespace DnoCoop.Il2Cpp
     // Managed list order 1,2,3 differs from the full inventory 2,1,4,3.
     internal static unsafe partial class Native
     {
+        const string S = "Unity.Entities.SystemState", Wrapper="System.Reflection.Pointer";
         const string W = "Unity.Entities.World", U = "Unity.Entities.WorldUnmanaged";
         const string B = "Unity.Entities.ComponentSystemBase", H = "Unity.Entities.SystemHandle";
         const string A = "Unity.Collections.AllocatorManager/AllocatorHandle";
@@ -19,6 +20,7 @@ namespace DnoCoop.Il2Cpp
         const string Array = "Unity.Collections.NativeArray`1<" + H + ">";
         static readonly List<string> names = new List<string>();
         static readonly HashSet<string> declarations = new HashSet<string>();
+        internal static int NativeWrites,Resolves;
         internal static int Live, Jobs, Writes, Released, Reads, Version;
         internal static bool Game, Editor;
         internal static string Fault;
@@ -29,6 +31,7 @@ namespace DnoCoop.Il2Cpp
         internal static void Reset()
         {
             if (Live != 0) throw new Exception("Leaked roots");
+            NativeWrites=Resolves=0;
             Jobs = Writes = Released = Reads = 0;
             Version = 23;
             Game = true;
@@ -72,8 +75,9 @@ namespace DnoCoop.Il2Cpp
         }
         internal static string FieldShape(string type, string field)
         {
-            declarations.Add(type + "\tfield\t" + field + "\t\tSystem.Boolean\t");
-            return "System.Boolean";
+            string kind=type==Wrapper?(field=="_ptr"?"System.Void*":"System.Type"):"System.Boolean";
+            declarations.Add(type + "\tfield\t" + field + "\t\t"+kind+"\t");
+            return kind;
         }
         internal static void Members(string path)
         {
@@ -97,7 +101,8 @@ namespace DnoCoop.Il2Cpp
         {
             int n = (int)obj;
             string expected = n == 2 ? U : n == 3 ? List : n == 4 ? A : n == 5 ? "Unity.Entities.EntityManager" :
-                n == 7 || n == 8 ? Array : n >= 21 && n <= 24 ? H : null;
+                n == 7 || n == 8 ? Array : n >= 21 && n <= 24 ? H : n==50 ? Wrapper :
+                n==8101 || n==8100?"System.Boolean":null;
             if (Text(type) != expected) throw new InvalidOperationException("wrong boxed type");
             return obj;
         }
@@ -105,7 +110,14 @@ namespace DnoCoop.Il2Cpp
         internal static bool Alive(P value) { return value == (P)6; }
         internal static int Int(P value) { return (int)value; }
         internal static ulong ReadUInt64(P value) { return (ulong)(long)value; }
-        internal static bool Bool(P value) { return value != P.Zero; }
+        internal static bool Bool(P value) { return value != P.Zero && value!=(P)8100; }
+        internal static P TypeOf(string name){return Class(name);}
+        static P StatePointer(P box)
+        {
+            if(box!=(P)50)throw new Exception("untyped pointer");
+            if(Fault=="state-empty")return P.Zero;
+            return (P)(Fault=="state-replaced" && Resolves>1?801:800);
+        }
         static P Flag(bool ok) { return ok ? (P)1 : P.Zero; }
         internal static P Static(string type, string name)
         {
@@ -121,6 +133,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static P Field(P obj, string name)
         {
+            if(obj==(P)50 && name=="_ptrType")return Fault=="state-no-type"?P.Zero:(P)51;
             if (obj != (P)6 || (name != "inGame" && name != "inMapEditor")) throw new Exception(name);
             return Flag(name == "inGame" ? Game : Editor);
         }
@@ -129,6 +142,8 @@ namespace DnoCoop.Il2Cpp
             int i = (int)obj;
             switch (name)
             {
+                case "get_IsPointer":return Flag(i==51 && Fault!="state-value");
+                case "GetElementType":return Class(Fault=="state-other"?"System.Byte":S);
                 case "get_IsCreated": return Flag(Fault != "disposed");
                 case "get_SequenceNumber": return Flag(Fault == "sequence");
                 case "get_Version": return (P)Version;
@@ -185,6 +200,29 @@ namespace DnoCoop.Il2Cpp
             int i = (int)obj - 10;
             switch (Text(method))
             {
+                case U + ":ResolveSystemStateChecked":
+                    if(obj!=(P)2 || args[0]!=(P)24)throw new Exception("wrong resolver");
+                    ++Resolves;
+                    if(Fault=="state-error")error=(P)1;
+                    if(Fault=="state-epoch")Version++;
+                    if(Fault=="state-null")return P.Zero;
+                    if(Fault=="state-untyped")return (P)24;
+                    return (P)50;
+                case S + ":get_World":return (P)(Fault=="state-world"?9:1);
+                case S + ":get_ManagedSystem":return Fault=="state-managed"?(P)12:P.Zero;
+                case S + ":get_SystemHandle":return (P)(Fault=="state-foreign"?22:24);
+                case S + ":get_Enabled":
+                    if(obj!=(P)800)throw new Exception("foreign state");
+                    if(Fault=="late-read" && Writes>0){Fault="";error=(P)1;}
+                    if(Fault=="state-after-read")Fault="state-foreign";
+                    return Enabled[4]?(P)8101:(P)8100;
+                case S + ":set_Enabled":
+                    if(obj!=(P)800 || *(byte*)args[0]>1)throw new Exception("wrong system write");
+                    ++NativeWrites;
+                    if(Fault!="state-ignored")Enabled[4]=*(byte*)args[0]==1;
+                    if(Fault=="native-setter"){Fault="";error=(P)1;}
+                    if(Fault=="state-after-write")Fault="state-world";
+                    return P.Zero;
                 case B + ":get_World": return Call(obj,"get_World");
                 case B + ":get_SystemHandle": return Call(obj,"get_SystemHandle");
                 case B + ":get_Enabled":
@@ -214,7 +252,8 @@ namespace DnoCoop.Il2Cpp
         public bool HookReady { get; set; }
         public ulong BoundaryId { get; set; }
         internal ulong Confirmed;
-        internal int NativeWrites, Resolutions;
+        internal int Resolutions;
+        internal int NativeWrites {get{return N.NativeWrites;}}
         internal IReplicaWorld Access;
         internal ReplicaGuard Guard;
         public bool Unloaded(ulong generation) { return Confirmed == generation; }
@@ -230,7 +269,7 @@ namespace DnoCoop.Il2Cpp
         void Match(ReplicaSystem system, int version, ulong boundary)
         {
             if (system.Managed || system.World != Binding.Generation || system.Handle != N.High + 24 ||
-                version != N.Version || boundary != BoundaryId || !HookReady) throw new Exception("unmanaged identity");
+                version != N.Version || boundary != BoundaryId || !HookReady) throw new InvalidOperationException("unmanaged identity");
         }
         public N.Ref Resolve(ReplicaSystem system, int version, ulong boundary)
         {
@@ -239,20 +278,9 @@ namespace DnoCoop.Il2Cpp
             ++Resolutions;
             return ((NativeReplicaAccess)Access).ResolveHandle(system,version,boundary);
         }
-        public bool ReadEnabled(ReplicaSystem system, N.Ref handle, int version, ulong boundary)
+        public void VerifyBoundary(ReplicaSystem system,int version,ulong boundary)
         {
             Match(system,version,boundary);
-            if (handle.Value != (P)24) throw new Exception("wrong native handle");
-            if (N.Fault == "late-read" && N.Writes > 0) { N.Fault = ""; throw new InvalidOperationException(); }
-            return N.Enabled[4];
-        }
-        public void WriteEnabled(ReplicaSystem system, N.Ref handle, int version, ulong boundary, bool enabled)
-        {
-            Match(system,version,boundary);
-            if (handle.Value != (P)24) throw new Exception("wrong native handle");
-            NativeWrites++;
-            N.Enabled[4] = enabled;
-            if (N.Fault == "native-setter") { N.Fault = ""; throw new InvalidOperationException(); }
         }
         public void Dispose()
         {
@@ -384,7 +412,24 @@ namespace DnoCoop.Il2Cpp
                 Reject(() => f.Access.WriteEnabled(Wanted(f,fault == "bad-resolve" ? 24 : 22),false),fault);
                 Check(N.Writes == 0 && f.NativeWrites == 0,"mutation after " + fault);
             }
-            foreach (var fault in new[] { "ignored", "setter", "native-setter", "late-read" })
+            foreach(var fault in new[]{"state-null","state-empty","state-untyped","state-no-type","state-value",
+                "state-other","state-world","state-foreign","state-managed","state-replaced","state-error",
+                "state-after-read","state-epoch"})
+            using(var f=new Fixture())
+            {
+                f.Access.CompleteAllTrackedJobs();
+                N.Fault=fault;
+                Reject(()=>f.Access.WriteEnabled(Wanted(f,24),false),fault);
+                Check(N.NativeWrites==0 && N.Enabled[4],"unverified state changed "+fault);
+            }
+            using(var f=new Fixture())
+            {
+                f.Access.CompleteAllTrackedJobs();
+                N.Fault="state-after-write";
+                Reject(()=>f.Access.WriteEnabled(Wanted(f,24),false),"changed state after write");
+                Check(N.NativeWrites==1 && !N.Enabled[4],"no second write into replaced state");
+            }
+            foreach (var fault in new[] { "ignored", "setter", "native-setter", "late-read", "state-ignored" })
             using (var f = new Fixture())
             {
                 N.Fault = fault;

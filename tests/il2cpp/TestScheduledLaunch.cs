@@ -41,13 +41,19 @@ namespace DnoCoop.Il2Cpp
         {
             if(system.Managed)return world.ReadEnabled(system);
             using(var h=unmanaged.Resolve(system,Version,fence.BoundaryId))
-                return unmanaged.ReadEnabled(system,h,Version,fence.BoundaryId);
+            {
+                unmanaged.VerifyBoundary(system,Version,fence.BoundaryId);
+                return world.ReadUnmanaged(system,h,Version,fence.BoundaryId);
+            }
         }
         internal void WriteEnabled(ReplicaSystem system,bool value)
         {
             if(system.Managed){world.WriteEnabled(system,value);return;}
             using(var h=unmanaged.Resolve(system,Version,fence.BoundaryId))
-                unmanaged.WriteEnabled(system,h,Version,fence.BoundaryId,value);
+            {
+                unmanaged.VerifyBoundary(system,Version,fence.BoundaryId);
+                world.WriteUnmanaged(system,h,Version,fence.BoundaryId,value);
+            }
         }
     }
 

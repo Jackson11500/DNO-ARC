@@ -20,8 +20,6 @@ namespace DnoCoop.Il2Cpp
         void RunLoaderStep(ReplicaLifecycle callbacks);
         void ApplyBaseline();
         void RunUnloaderStep();
-        bool ReadUnmanaged(ReplicaSystem system,Native.Ref handle,int version,ulong boundary);
-        void WriteUnmanaged(ReplicaSystem system,Native.Ref handle,int version,ulong boundary,bool value);
     }
 
     internal sealed class NativeReplicaWorld : IReplicaFrameWorld,IReplicaAccessFence,IUnmanagedReplicaAccess
@@ -117,7 +115,7 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
-        void Check(ReplicaSystem system,int version,ulong boundary)
+        public void VerifyBoundary(ReplicaSystem system,int version,ulong boundary)
         {
             Require(!system.Managed && system.Handle!=0 && system.World==SequenceNumber &&
                 boundary!=0 && BoundaryId==boundary && HookReady && ManagedHookReady &&
@@ -126,25 +124,10 @@ namespace DnoCoop.Il2Cpp
 
         public Native.Ref Resolve(ReplicaSystem system,int version,ulong boundary)
         {
-            Check(system,version,boundary);
+            VerifyBoundary(system,version,boundary);
             var value=access.ResolveHandle(system,version,boundary);
-            try { Check(system,version,boundary);return value; }
+            try { VerifyBoundary(system,version,boundary);return value; }
             catch {value.Dispose();throw;}
-        }
-
-        public bool ReadEnabled(ReplicaSystem system,Native.Ref handle,int version,ulong boundary)
-        {
-            Check(system,version,boundary);
-            bool value=hooks.ReadUnmanaged(system,handle,version,boundary);
-            Check(system,version,boundary);
-            return value;
-        }
-
-        public void WriteEnabled(ReplicaSystem system,Native.Ref handle,int version,ulong boundary,bool value)
-        {
-            Check(system,version,boundary);
-            hooks.WriteUnmanaged(system,handle,version,boundary,value);
-            Check(system,version,boundary);
         }
 
         void Begin(RootBoundary expected)

@@ -8,6 +8,87 @@ namespace DnoCoop.Il2Cpp
 {
     internal static unsafe partial class Native
     {
+        // Only accept the typed pointer wrapper produced by a checked ECS
+        // resolver. Do not interpret an IntPtr, boxed copy or a guessed offset
+        // as a live SystemState. No native address survives the accessor.
+        internal sealed class ReplicaState
+        {
+            const string S="Unity.Entities.SystemState", H="Unity.Entities.SystemHandle",
+                U="Unity.Entities.WorldUnmanaged", Wrapper="System.Reflection.Pointer";
+            readonly P resolve,world,handle,managed,get,set;
+
+            internal ReplicaState()
+            {
+                P state=Class(S);
+                ValueClass(state);
+                resolve=ExactMethod(Class(U),"ResolveSystemStateChecked",false,S+"*",H);
+                world=ExactMethod(state,"get_World",false,"Unity.Entities.World");
+                handle=ExactMethod(state,"get_SystemHandle",false,H);
+                managed=ExactMethod(state,"get_ManagedSystem",false,"Unity.Entities.ComponentSystemBase");
+                get=ExactMethod(state,"get_Enabled",false,"System.Boolean");
+                set=ExactMethod(state,"set_Enabled",false,"System.Void","System.Boolean");
+                if(FieldShape(Wrapper,"_ptr")!="System.Void*" || FieldShape(Wrapper,"_ptrType")!="System.Type")
+                    throw new InvalidOperationException("Unverified ECS state pointer");
+            }
+
+            static P Run(P method,P owner,P* args)
+            {
+                P error;
+                P result=il2cpp_runtime_invoke(method,owner,args,out error);
+                if(error!=P.Zero)throw new InvalidOperationException("Unmanaged ECS access failed");
+                return result;
+            }
+
+            P Resolve(P uw,P id)
+            {
+                P argument=Unbox(id);
+                using(var box=new Ref(ExactObject(Run(resolve,Unbox(uw),&argument),Class(Wrapper))))
+                {
+                    P type=Field(box.Value,"_ptrType");
+                    if(type==P.Zero || !Bool(Call(type,"get_IsPointer")) ||
+                        Call(type,"GetElementType")!=TypeOf(S))
+                        throw new InvalidOperationException("Unverified ECS state pointer");
+                    P address=StatePointer(box.Value);
+                    if(address==P.Zero)throw new InvalidOperationException("Unverified ECS state pointer");
+                    return address;
+                }
+            }
+
+            void Identity(P state,P root,ulong key)
+            {
+                if(Run(world,state,null)!=root || Run(managed,state,null)!=P.Zero)
+                    throw new InvalidOperationException("Unmanaged ECS identity changed");
+                using(var current=new Ref(ExactObject(Run(handle,state,null),Class(H))))
+                    if(ReadUInt64(ValueCall(current.Value,"ToUlong"))!=key)
+                        throw new InvalidOperationException("Unmanaged ECS identity changed");
+            }
+
+            internal bool Access(P root,P uw,P id,ulong key,bool? target,Action guard)
+            {
+                guard();
+                P state=Resolve(uw,id);
+                Identity(state,root,key);
+                guard();
+                if(Resolve(uw,id)!=state)throw new InvalidOperationException("Unmanaged ECS identity changed");
+                guard();
+                if(target.HasValue)
+                {
+                    byte value=(byte)(target.Value?1:0);
+                    P argument=(P)(&value);
+                    Run(set,state,&argument);
+                    guard();
+                    if(Resolve(uw,id)!=state)throw new InvalidOperationException("Unmanaged ECS identity changed");
+                    Identity(state,root,key);
+                }
+                bool result=Bool(ExactObject(Run(get,state,null),Class("System.Boolean")));
+                guard();
+                if(Resolve(uw,id)!=state)throw new InvalidOperationException("Unmanaged ECS identity changed");
+                Identity(state,root,key);
+                if(target.HasValue && result!=target.Value)throw new InvalidOperationException("Unmanaged ECS write ignored");
+                return result;
+            }
+        }
+
         // Invoke the exact non-virtual base methods, even if a game subclass
         // hides a property with a method of the same name and argument count.
         internal sealed class ReplicaComponent
@@ -56,6 +137,7 @@ namespace DnoCoop.Il2Cpp
         readonly IUnmanagedReplicaAccess unmanaged;
         readonly NativeSystems reader;
         readonly N.ReplicaComponent component;
+        N.ReplicaState native;
         readonly P listType;
         sealed class Entry
         {
@@ -238,6 +320,17 @@ namespace DnoCoop.Il2Cpp
             Check();
         }
 
+        bool UnmanagedState(ReplicaSystem system,P uw,N.Ref handle,bool? target)
+        {
+            if(native==null)native=new N.ReplicaState();
+            return native.Access(binding.Root.Value,uw,handle.Value,system.Handle,target,delegate
+            {
+                Require(busy && prepared && !system.Managed && system.World==SequenceNumber && binding.Matches());
+                unmanaged.VerifyBoundary(system,revision,boundary);
+                Verify(system,uw,handle.Value,P.Zero);
+            });
+        }
+
         bool Access(ReplicaSystem system, bool? target)
         {
             Prepared();
@@ -262,7 +355,7 @@ namespace DnoCoop.Il2Cpp
                         P instance = system.Managed ? obj.Value : P.Zero;
                         Verify(system,uw.Value,handle.Value,instance);
                         bool enabled = system.Managed ? component.Read(instance) :
-                            unmanaged.ReadEnabled(system,handle,revision,boundary);
+                            UnmanagedState(system,uw.Value,handle,null);
                         Verify(system,uw.Value,handle.Value,instance);
                         if (!restoring && !entry.Original.HasValue) entry.Original = enabled;
                         if (!target.HasValue || target.Value == enabled) return enabled;
@@ -282,10 +375,10 @@ namespace DnoCoop.Il2Cpp
                         {
                             if (!target.Value) entry.Suppressed = true;
                             if (system.Managed) component.Write(instance,target.Value);
-                            else unmanaged.WriteEnabled(system,handle,revision,boundary,target.Value);
+                            else UnmanagedState(system,uw.Value,handle,target.Value);
                             Verify(system,uw.Value,handle.Value,instance);
                             bool applied = system.Managed ? component.Read(instance) :
-                                unmanaged.ReadEnabled(system,handle,revision,boundary);
+                                UnmanagedState(system,uw.Value,handle,null);
                             Require(applied == target.Value);
                             Verify(system,uw.Value,handle.Value,instance);
                             if (failedWrite) entry.Written = 0;

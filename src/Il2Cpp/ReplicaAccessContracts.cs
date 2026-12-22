@@ -24,7 +24,6 @@ namespace DnoCoop.Il2Cpp
         NativeWorldBinding Binding { get; }
         bool HookReady { get; }
         N.Ref Resolve(ReplicaSystem system, int version, ulong boundary);
-        bool ReadEnabled(ReplicaSystem system, N.Ref handle, int version, ulong boundary);
-        void WriteEnabled(ReplicaSystem system, N.Ref handle, int version, ulong boundary, bool enabled);
+        void VerifyBoundary(ReplicaSystem system,int version,ulong boundary);
     }
 }

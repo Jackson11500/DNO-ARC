@@ -40,6 +40,7 @@ namespace DnoCoop.Il2Cpp
         [DllImport(Lib)] static extern P il2cpp_class_get_field_from_name(P klass, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
         [DllImport(Lib)] static extern P il2cpp_field_get_type(P field);
         [DllImport(Lib)] static extern P il2cpp_method_get_return_type(P method);
+        [DllImport(Lib)] static extern void il2cpp_field_get_value(P obj,P field,out P value);
         [DllImport(Lib)] static extern P il2cpp_field_get_value_object(P field, P obj);
         [DllImport(Lib)] static extern P il2cpp_runtime_invoke(P method, P obj, P* argv, out P error);
         [DllImport(Lib)] static extern P il2cpp_string_new_utf16([MarshalAs(UnmanagedType.LPWStr)] string value, int length);
@@ -165,6 +166,17 @@ namespace DnoCoop.Il2Cpp
             }
             return array;
         }
+        static P StatePointer(P box)
+        {
+            P klass=Class("System.Reflection.Pointer");
+            if(ObjectClass(box)!=klass)throw new InvalidOperationException("Unverified ECS state pointer");
+            P field=Need(il2cpp_class_get_field_from_name(klass,"_ptr"),"pointer member");
+            if((il2cpp_field_get_flags(field)&16)!=0)throw new InvalidOperationException("Unverified ECS state pointer");
+            P value;
+            il2cpp_field_get_value(box,field,out value);
+            return value;
+        }
+
         internal static P StaticField(string klass,string member)
         {
             P f=Need(il2cpp_class_get_field_from_name(Class(klass),member),member);

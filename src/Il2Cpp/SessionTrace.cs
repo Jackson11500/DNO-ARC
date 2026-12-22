@@ -112,6 +112,10 @@ namespace DnoCoop.Il2Cpp
                     case "Lost world ownership": reason="world-or-step-changed";break;
                     case "Capture contract unavailable": reason="capture-disabled";break;
                     case "Replica fence lost": reason="replica-fence-lost";break;
+                    case "Unverified ECS state pointer": reason="replica-state-type";break;
+                    case "Unmanaged ECS identity changed": reason="replica-state-identity";break;
+                    case "Unmanaged ECS access failed": reason="replica-state-call";break;
+                    case "Unmanaged ECS write ignored": reason="replica-state-write";break;
                     case "Replica access changed during handoff": reason="replica-access";break;
                     case "Invalid native launch transition": reason="launch-transition";break;
                     case "Native world replaced": reason="world-replaced";break;

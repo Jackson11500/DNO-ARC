@@ -152,9 +152,17 @@ Hello、Ready 与首批数据前复核世界版本、完整本地实体代次、
 
 仍须实测田地是否全部有独立正编号并出现在两端映射，目录数量与父引用是否稳定，原始旋转和 UI 槽位如何对应。不能用实体下标或最近地块补缺。
 
+## 客机非托管系统启停
+
+NativeReplicaAccess 现在在本机 WorldUnmanaged 上调用 ResolveSystemStateChecked，按完整 SystemHandle 核对原版 SystemState 所属世界、句柄以及没有托管实例。只在原有任务屏障、拦截和库存校验都通过时使用 Enabled 的原版读写方法。写完重新解析并回读。原先关闭的系统保持关闭，停止时必须确认同一局卸载才能恢复原始值。原有失败回滚和拒绝跨世界写入保留。
+
+假设该运行库的 IL2CPP 调用将 SystemState* 返回成 System.Reflection.Pointer。必须核对类型和元素类型，并通过运行库字段接口临时读取地址。没有手算偏移，不保留该地址。原版接口实际装箱方式、字段导出、空托管实例及启用位读写仍待实机确认。类型或身份不符、方法异常和写入未生效时停止交接。日志查 replica-state-type、replica-state-identity、replica-state-call 和 replica-state-write。
+
+TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载恢复、换世界、指针类型不符、句柄漂移、写入失败和回滚。它替代运行库调用，不会操作任何真实游戏进程。
+
 ## 仍缺的原生适配
 
-- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
+- NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、原版输入消费和加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
 - NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。ReadUnitEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
 - NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算和其他显示适配仍需接入。
 

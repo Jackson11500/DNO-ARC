@@ -124,7 +124,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(!Active.InQuery && !Active.JobOpen)throw new Exception("query not owned");
             var selection=Active.SelectedForJob==null?Active.Selected:Active.SelectedForJob.Reverse().ToArray();
-            if(Active.JobOpen && Active.JobFault=="selection")selection[0]^=1UL<<32;
+            if(Active.JobOpen && (Active.JobFault=="selection" ||
+                Active.JobFault=="changed-context" && Active.Contexts>0))selection[0]^=1UL<<32;
             if(Active.JobOpen && Active.JobFault=="empty")selection=new ulong[0];
             if(value==(P)650 && !Active.InArray)
             {

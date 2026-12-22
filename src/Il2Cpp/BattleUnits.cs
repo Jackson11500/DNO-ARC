@@ -32,10 +32,9 @@ namespace DnoCoop.Il2Cpp
         // without casting. Only Commit may enqueue the validated copy.
         ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
         // Selected is already scoped to this order. Establish the original
-        // navigation, ray and group scope, call schedule(context, dependency,
-        // ecsDeltaTime) once inside it and verify the result.
-        CommandResult CommitQueued(CommandEnvelope order,byte slot,IntPtr unitCommand,
-            Action<IntPtr,IntPtr,float> schedule);
+        // navigation, ray and group scope, call schedule(ecsDeltaTime)
+        // once inside it and verify the result.
+        CommandResult CommitQueued(CommandEnvelope order,byte slot,IntPtr unitCommand,Action<float> schedule);
         // Borrow UnitQueueCommand for heal and InAttackPoint for AttackPoint.
         // Never retain the boxed pointer.
         CommandResult Commit(CommandEnvelope order,byte slot,IntPtr attack);

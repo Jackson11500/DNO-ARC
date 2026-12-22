@@ -199,13 +199,22 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
-            if(value==(IntPtr)992 && name=="get_System")return (IntPtr)991;
+            if(value==(IntPtr)992 && name=="get_System")return (IntPtr)(Active.JobFault=="context"?99:991);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9910)
                 return (IntPtr)(Active.JobFault=="replaced"?0:991);
             if(value==(IntPtr)991)
             {
                 if(name=="get_World")return Active.JobFault=="foreign"?(IntPtr)99:Active.Pointer;
                 if(name=="get_Enabled")return (IntPtr)(Active.JobFault=="disabled"?0:1);
+                if(name=="get_Dependency")return (IntPtr)993;
+                if(name=="CreateContext")
+                {
+                    if(!Active.JobOpen || !Active.BeforeJob || Active.AfterJob || args.Length!=1 || args[0]!=value ||
+                        Active.InQuery || Active.InArray || !Active.Host)
+                        throw new Exception("unowned context factory");
+                    ++Active.Contexts;
+                    return (IntPtr)992;
+                }
                 if(name=="ScheduleParallelQueueCommandJob")return Active.QueueJob(args);
                 throw new Exception("unexpected native queue call");
             }
@@ -1116,16 +1125,16 @@ static partial class TestCoopSession
         public bool EnqueueTarget,EnqueueAppend;
         internal string JobFault;
         internal bool JobOpen,BeforeJob,AfterJob;
-        internal int QueueJobs;
+        internal int QueueJobs,Contexts;
         internal unsafe IntPtr QueueJob(IntPtr[] args)
         {
-            if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || args.Length!=4 ||
+            if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || Contexts!=QueueJobs+1 || args.Length!=4 ||
                 args[0]!=(IntPtr)992 || args[1]!=(IntPtr)990 || args[2]!=(IntPtr)993 ||
                 *(float*)args[3]!=(Paused?0f:.016f))throw new Exception("wrong native scheduler scope");
             ++QueueJobs;
             return (IntPtr)994;
         }
-        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action<IntPtr,IntPtr,float> schedule)
+        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action<float> schedule)
         {
             if(!Host || JobOpen || InQuery || InArray || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
                 EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
@@ -1139,8 +1148,8 @@ static partial class TestCoopSession
                 if(JobFault=="missing")return new CommandResult{Code=ResultCode.Committed,Applied=1};
                 int before=QueueJobs;
                 float delta=JobFault=="delta"?float.NaN:Paused?0f:.016f;
-                schedule((IntPtr)992,(IntPtr)993,delta);
-                if(JobFault=="duplicate")schedule((IntPtr)992,(IntPtr)993,delta);
+                schedule(delta);
+                if(JobFault=="duplicate")schedule(delta);
                 if(QueueJobs!=before+1 || !AfterJob || InArray || InQuery)
                     throw new Exception("native job not completed exactly once");
                 return Commit(command,slot,unitCommand);
@@ -2555,7 +2564,7 @@ static partial class TestCoopSession
                     fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
         }
         foreach(string fault in new[]{"tag","partial","ignored","selection","empty","query","busy","foreign","disabled","replaced",
-            "delta","missing","duplicate","unfinished"})
+            "delta","missing","duplicate","unfinished","context","changed-context"})
         {
             var d=Native.Active=new Driver(true){Enemy=true,JobFault=fault,Selected=new ulong[]{71}};
             var original=d.Selected;
@@ -2564,6 +2573,7 @@ static partial class TestCoopSession
             Check(Native.Pins==0 && !d.JobOpen && !d.InArray && !d.InQuery && d.Selected==original &&
                 d.SelectedForJob==null && d.RestoredSelections==(fault=="tag"?0:1) &&
                 (fault!="partial" || d.ProjectionWrites==4) &&
+                d.Contexts==(fault=="context" || fault=="changed-context" || fault=="duplicate" || fault=="unfinished"?1:0) &&
                 !d.Strike && d.Applied==0 && d.QueueJobs==(fault=="duplicate" || fault=="unfinished"?1:0),
                 "host selection restored and no replay "+fault);
         }

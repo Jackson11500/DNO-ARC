@@ -114,6 +114,8 @@ if($Members){
         "DNO.Main|$enqueue|field|CommandType||$kind",
         "DNO.Main|$enqueue|field|SourceSkill||$skill",
         "DNO.Main|$system|field|_selectedUnitQueue||Unity.Entities.EntityQuery",
+        "DNO.Main|$system|method|CreateContext|1|$system/Context|$system system",
+        'Unity.Entities|Unity.Entities.SystemBase|method|get_Dependency|0|Unity.Jobs.JobHandle',
         "DNO.Main|$system|method|ScheduleParallelQueueCommandJob|4|Unity.Jobs.JobHandle|$system/Context context, $enqueue enqueueCommand, Unity.Jobs.JobHandle jobHandle, System.Single ecsDeltaTime",
         "DNO.Main|$enqueue|static method|Create|3|$enqueue|System.Boolean isEnqueue, $skill sourceSkill, $kind commandType",
         "DNO.Main|$enqueue|static method|Create|4|$enqueue|System.Boolean isEnqueue, Unity.Entities.Entity target, $skill sourceSkill, $kind commandType",

@@ -291,6 +291,7 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("check-frozen-units",new {phase,count=frozenUnits.Length});
             native.Opening.CheckNewMapSpells(phase,trace);
             units.CheckBaseline(frozenUnits,native.Opening);
+            native.VerifyOrders(frozenUnits,phase);
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});

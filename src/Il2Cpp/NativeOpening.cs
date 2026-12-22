@@ -67,6 +67,7 @@ namespace DnoCoop.Il2Cpp
             ObjectId="Door407.DOTS.Core.Runtime.Components.ObjectId",
             Health="Components.Health", Transform="Unity.Transforms.LocalTransform",
             Parent="Unity.Transforms.Parent", Enemy="Components.Enemy",
+            QueueItem="Components.RawComponents.FightComponents.UnitQueueCommand",
             HealthBar=NativeHealthBar.Reference, Fill=NativeHealthBar.Fill, Disabled="Unity.Entities.Disabled",
             Unit="Components.Unit", Building="Components.BuildingBase", Prefab="Unity.Entities.Prefab",
             Orientation="Components.RawComponents.Orientation", Facing="Utility.EnumsStorage.OrientationType";
@@ -96,7 +97,7 @@ namespace DnoCoop.Il2Cpp
                 N.FieldShape(Orientation,"value")==Facing && N.FieldShape(Facing,"value__")=="System.Byte" &&
                 N.FieldShape(Entity,"m_RawData")=="System.UInt64");
             NativeHealthBar.Contract();
-            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab,HealthBar,Fill,Disabled});
+            components=new NativeComponents(new[]{ObjectId,Health,Transform,Parent,Enemy,Orientation,Unit,Building,Prefab,HealthBar,Fill,Disabled,QueueItem});
         }
 
         static void Require(bool valid)
@@ -326,6 +327,96 @@ namespace DnoCoop.Il2Cpp
                 throw;
             }
             trace.Event("opening-spells-clear",new {phase,types=spellMarkers.Length});
+        }
+
+        static void QueueCheck(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Opening queue mismatch");
+        }
+
+        static int OrderInteger(P box,string field)
+        {
+            return N.Int(N.ExactObject(N.Field(box,field),N.Class("System.Int32")));
+        }
+
+        static N.Ref OrderField(P box,string field,string type)
+        {
+            return new N.Ref(N.ExactObject(N.Field(box,field),N.Class(type)));
+        }
+
+        void VerifyOrder(P manager,P row,SavedOrder expected)
+        {
+            using(var type=OrderField(row,"commandType","Utility.EnumsStorage.UnitQueueCommandType"))
+            using(var skill=OrderField(row,"sourceSkill","Utility.EnumsStorage.UnitSkillType"))
+            using(var point=OrderField(row,"point","Unity.Mathematics.float2"))
+            using(var direction=OrderField(row,"direction","Unity.Mathematics.float2"))
+            using(var target=OrderField(row,"entity",Entity))
+            {
+                QueueCheck(OrderInteger(row,"groupId")==expected.Group &&
+                    OrderInteger(type.Value,"value__")==expected.Type && OrderInteger(skill.Value,"value__")==expected.Skill &&
+                    Number(point.Value,"x")==expected.X && Number(point.Value,"y")==expected.Z &&
+                    Number(direction.Value,"x")==expected.DirectionX && Number(direction.Value,"y")==expected.DirectionZ);
+                ulong token=N.ReadUInt64(N.Field(target.Value,"m_RawData"));
+                if(expected.TargetKind==SavedOrderTarget.None)
+                {
+                    QueueCheck(token==0);
+                    return;
+                }
+                Local local;
+                if(expected.TargetKind!=SavedOrderTarget.NativeReference ||
+                    !entities.TryGetValue((ulong)expected.Target,out local) || local.Token!=token)
+                    throw new InvalidOperationException("Opening queue target changed");
+                Verify(manager,local.Entity.Value,token);
+            }
+        }
+
+        // A valid file pair alone cannot prove that the native loader copied
+        // the same queue, in the same order, onto the same local units.
+        internal void VerifyOrders(MapReplica.Visual[] actors,OpeningQueues queues,string phase,SessionTrace trace)
+        {
+            Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);
+            check();
+            int id=0,index=0,verified=0,buffers=0;
+            NativeReadBuffer reader=null;
+            try
+            {
+                using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+                {
+                    P m=manager.Value;
+                    foreach(var actor in actors)
+                    {
+                        id=actor.Id;index=0;
+                        var local=entities[(ulong)id];
+                        P unit=local.Entity.Value;
+                        Verify(m,unit,local.Token);
+                        var saved=queues.For(id);
+                        if(!components.Has(m,unit,QueueItem))
+                        {
+                            QueueCheck(saved.Length==0);
+                            continue;
+                        }
+                        if(reader==null)reader=new NativeReadBuffer(QueueItem);
+                        ++buffers;
+                        int count=reader.Read(m,unit,CommandCheckpoint.MaxOrdersPerUnit,
+                            ()=>Verify(m,unit,local.Token),row=>{
+                                QueueCheck(index<saved.Length);
+                                VerifyOrder(m,row,saved[index]);
+                                ++index;
+                            });
+                        QueueCheck(count==saved.Length && index==count);
+                        verified+=count;
+                    }
+                }
+                QueueCheck(verified==queues.Count);
+                check();
+            }
+            catch
+            {
+                trace.Event("order-buffer-failed",new {phase,id,index,verified});
+                throw;
+            }
+            finally {if(reader!=null)reader.Dispose();}
+            trace.Event("order-buffers-verified",new {phase,buffers,verified});
         }
 
         // Only unit and building roots have a visual row. Farm children

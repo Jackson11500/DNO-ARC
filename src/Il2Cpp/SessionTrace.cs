@@ -152,6 +152,7 @@ namespace DnoCoop.Il2Cpp
                     case "Native population binding changed": reason="population-binding";break;
                     case "Native stock binding changed": reason="stock-binding";break;
                     case "Invalid frozen order": reason="map-order";break;
+                    case "Opening queue target changed": reason="opening-queue-target";break;
                     case "Opening queue mismatch": reason="opening-queue";break;
                     case "Opening display changed": reason="opening-display";break;
                     case "Invalid native health bar": reason=stage=="copy-baseline"?"opening-bar":"unit-bar";break;

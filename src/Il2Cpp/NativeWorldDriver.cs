@@ -13,6 +13,13 @@ namespace DnoCoop.Il2Cpp
     internal sealed class OpeningQueues
     {
         readonly List<SavedUnitQueue> queues=new List<SavedUnitQueue>();
+        readonly Dictionary<int,SavedOrder[]> byUnit=new Dictionary<int,SavedOrder[]>();
+
+        internal SavedOrder[] For(int id)
+        {
+            SavedOrder[] result;
+            return byUnit.TryGetValue(id,out result)?result:Array.Empty<SavedOrder>();
+        }
         internal int Count {get;private set;}
         internal int Units {get{return queues.Count;}}
 
@@ -29,6 +36,7 @@ namespace DnoCoop.Il2Cpp
                     TargetKind=v.Target>0?SavedOrderTarget.NativeReference:SavedOrderTarget.None,
                     Target=v.Target>0?v.Target:0};
             }
+            if(!byUnit.TryAdd(id,queue.Orders))throw new InvalidDataException("Invalid frozen order");
             Count+=values.Length;
             queues.Add(queue);
         }
@@ -100,8 +108,15 @@ namespace DnoCoop.Il2Cpp
             trace.Event("opening-index-bound",new {count,revision});
         }
 
+        internal void VerifyOrders(MapReplica.Visual[] actors,string phase)
+        {
+            if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
+            Opening.VerifyOrders(actors,frozenQueues,phase,trace);
+        }
+
         internal void ReleaseOpening()
         {
+            frozenQueues=null;
             if(opening==null)return;
             opening.Dispose();
             opening=null;
@@ -257,7 +272,6 @@ namespace DnoCoop.Il2Cpp
             if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
             frozenQueues.Verify(baseline.Commands,facts.PickableCount);
             trace.Event("opening-queues-verified",new {units=frozenQueues.Units,orders=frozenQueues.Count});
-            if(host)frozenQueues=null;
             if(buildings==null)throw new InvalidOperationException("Missing frozen buildings");
             var prefabs=new HashSet<int>();
             var fieldCounts=new Dictionary<ulong,int>();
@@ -368,7 +382,6 @@ namespace DnoCoop.Il2Cpp
                 hooks.PrepareReplica(tick,baseline,facts);
                 NativeOpening.CheckSpellPayload(baseline.Spells);
                 frozenQueues.Verify(baseline.Commands,facts.PickableCount);
-                frozenQueues=null;
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
                 trace.Mark("native-load");
                 NativeLoad.Begin(menu,container.Value,selected.Freeze(),Isolated);

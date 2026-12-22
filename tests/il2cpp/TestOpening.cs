@@ -331,6 +331,15 @@ namespace DnoCoop.Il2Cpp
             if(receiver==(P)2)
             {
                 bool unit=entity==(P)701;
+                if(k==139)
+                {
+                    if(!unit || !Active.Paused || !Active.Frozen || Active.OrderAccess)
+                        throw new Exception("unexpected command buffer lookup");
+                    if(!Active.OpeningOrders && Active.OrderFault!="extra" || Active.OrderFault=="missing")return (P)6400;
+                    Active.OrderAccess=true;
+                    Active.OrderStarted=false;
+                    return (P)6401;
+                }
                 bool present=k==85?fault=="parent":k==86?fault=="enemy":
                     k==89?unit && fault!="kind":k==90?!unit:k==91?fault=="template":
                     k==137?unit:k==94?Active.VisualFault=="disabled":k!=12 || fault!="component";
@@ -345,6 +354,60 @@ namespace DnoCoop.Il2Cpp
             if(k==12 && fault=="version")Active.Version++;
             if(k==12 && fault=="wrong-box")return (P)13;
             return (P)k;
+        }
+
+        static unsafe P OrderBuffer(string name,P[] args)
+        {
+            var d=Active;
+            if(!d.OrderAccess || !d.Paused || !d.Frozen || d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unguarded queue");
+            if(name=="get_IsCreated")return (P)1;
+            if(name=="get_Length")
+            {
+                if(d.OrderStarted)d.OrderAccess=false;else d.OrderStarted=true;
+                return (P)(d.OrderFault=="short"?1:d.OrderFault=="overflow"?129:2);
+            }
+            if(name!="get_Item")throw new Exception("mutable opening queue");
+            int i=*(int*)args[0];
+            if(i<0 || i>1)throw new Exception("queue overrun");
+            d.OrderIndex=d.OrderFault=="reverse"?1-i:i;
+            if(d.OrderFault=="world")++d.Version;
+            return (P)139;
+        }
+
+        internal static P OrderValue(int v,string name)
+        {
+            var d=Active;
+            bool first=d.OrderIndex==0;
+            string issue=d.OrderFault;
+            if(v==139)
+            {
+                switch(name)
+                {
+                    case "entity":return (P)920;
+                    case "groupId":return Number(first?11:issue=="group"?13:12);
+                    case "commandType":return (P)921;
+                    case "sourceSkill":return (P)922;
+                    case "point":return (P)923;
+                    case "direction":return (P)924;
+                }
+            }
+            if(v==920 && name=="m_RawData")
+            {
+                ulong token=first?0:d.BuildingToken(57,0);
+                if(!first && (issue=="target" || issue=="late" && d.OrderReads==2))token+=1UL<<32;
+                return (P)(long)token;
+            }
+            if(v==921 && name=="value__")return Number(first?3:issue=="kind"?2:0);
+            if(v==922 && name=="value__")return Number(first?0:issue=="skill"?4:2);
+            if((v==923 || v==924) && (name=="x" || name=="y"))
+            {
+                bool x=name=="x";
+                scalar=v==923?(first?(x?7f:-3f):(x?17f:issue=="point"?21f:22f)):
+                    first?(x?.6f:issue=="direction"?.8f:-.8f):0f;
+                return (P)17;
+            }
+            throw new Exception("unexpected frozen command field");
         }
 
         internal static P ActorField(int v,string name)
@@ -425,6 +488,9 @@ static partial class TestCoopSession
         internal string OpeningFault,IndexFault,VisualFault;
         internal int BarReads;
         internal P[] IndexItems;
+        internal bool OrderAccess,OrderStarted;
+        internal int OrderReads,OrderIndex;
+        internal string OrderFault;
         internal int IndexCopies,IndexReads;
         internal int MapReads,PageAllocations,PageCells,PagePins;
         internal void LoadActors(DnoCoop.Il2Cpp.ReplicaLifecycle c)

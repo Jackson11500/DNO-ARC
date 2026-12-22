@@ -17,13 +17,13 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr LoadArray(string type,params IntPtr[] arguments)
         {
             if(type=="System.Type" && arguments.Length==1 &&
-                (arguments[0]==(IntPtr)724 || arguments[0]==(IntPtr)741))
+                (arguments[0]==(IntPtr)724 || arguments[0]==(IntPtr)741 || arguments[0]==(IntPtr)742 && Active.OrderAccess))
             {
                 readingPlaces=arguments[0]==(IntPtr)741;
                 return (IntPtr)735;
             }
             if(type=="System.Object" && arguments.Length==2 && arguments[1]==(IntPtr)6401 &&
-                (arguments[0]==(IntPtr)708 || arguments[0]==(IntPtr)750))
+                (arguments[0]==(IntPtr)708 || arguments[0]==(IntPtr)750 || arguments[0]==(IntPtr)701 && Active.OrderAccess))
             {
                 readingPlaces=arguments[0]==(IntPtr)750;
                 return (IntPtr)736;
@@ -41,7 +41,7 @@ namespace DnoCoop.Il2Cpp
         static unsafe IntPtr BufferCall(int v,string name,IntPtr[] args)
         {
             string fault=Active.WallFault;
-            if(!Active.Host || Active.ReadingBuilding==0 || Active.CurrentBoundary!=RootBoundary.Simulation)
+            if((!Active.OrderAccess && (!Active.Host || Active.ReadingBuilding==0)) || Active.CurrentBoundary!=RootBoundary.Simulation)
                 throw new Exception("buffer outside host access");
             switch(name)
             {
@@ -52,7 +52,7 @@ namespace DnoCoop.Il2Cpp
                     if(v==725)return (IntPtr)(727+i*3);
                     if(v==728)return (IntPtr)(i==1?733:731);
                     if(v==729)return (IntPtr)(i==1?733:732);
-                    if(v==737)return (IntPtr)(fault=="walls-buffer-type"?722:readingPlaces?741:724);
+                    if(v==737)return (IntPtr)(Active.OrderAccess?742:fault=="walls-buffer-type"?722:readingPlaces?741:724);
                     throw new Exception("bad buffer array");
                 case "get_Name":return (IntPtr)726;
                 case "get_IsGenericMethodDefinition":return (IntPtr)1;
@@ -69,7 +69,7 @@ namespace DnoCoop.Il2Cpp
                     return (IntPtr)738;
                 case "Invoke":
                     if(v!=738 || args[0]!=(IntPtr)2 || args[1]!=(IntPtr)736)throw new Exception("bad buffer invoke");
-                    ++Active.BufferReads;
+                    if(Active.OrderAccess)++Active.OrderReads;else ++Active.BufferReads;
                     return (IntPtr)740;
                 case "GetType":return (IntPtr)739;
             }
@@ -79,6 +79,7 @@ namespace DnoCoop.Il2Cpp
         static WallLinkRecord row;
         static unsafe IntPtr BufferValue(string name,IntPtr[] args)
         {
+            if(Active.OrderAccess)return OrderBuffer(name,args);
             if(readingPlaces)return PlaceBufferValue(name,args);
             var fault=Active.WallFault;
             ulong id=Active.ReadingBuilding;

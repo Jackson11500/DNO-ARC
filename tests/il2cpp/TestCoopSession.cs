@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=138) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=139) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -68,6 +68,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.PlaceElementsMetadata")return (IntPtr)134;
             if(type=="Components.PlaceElement")return (IntPtr)135;
             if(type=="Utility.EnumsStorage.UnitTowerSize")return (IntPtr)136;
+            if(type=="Components.RawComponents.FightComponents.UnitQueueCommand")return (IntPtr)139;
             if(type=="Components.WallMergeGroup")return (IntPtr)131;
             if(type=="Components.HealthBarReference")return (IntPtr)137;
             if(type=="Components.BarFillPercent")return (IntPtr)138;
@@ -122,6 +123,8 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
+                type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)650 && value==(IntPtr)895)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
@@ -244,6 +247,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==139 || v>=920 && v<=924)return OrderValue(v,name);
             if(v>=910 && v<=913)return Number(Active.CountCopies[value][Array.IndexOf(counts,name)]);
             if(v==894 && name=="_unemployedCitizensQuery")return (IntPtr)895;
             if(v==13 && name=="Scale")
@@ -1017,6 +1021,26 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("orders-",StringComparison.Ordinal))
+            {
+                string issue=fault.Substring(7);
+                foreach(var peer in drivers)
+                {
+                    peer.OpeningBuilding=peer.Released=true;
+                    peer.OpeningOrders=issue!="extra";
+                }
+                int slot=issue=="group" || issue=="world"?0:1;
+                drivers[slot].OrderFault=issue;
+                Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),drivers[slot],fault);
+                var log=File.ReadAllText(sessions[slot].TracePath);
+                Check(log.Contains("order-buffer-failed") && !log.Contains("town-ready") &&
+                    log.Contains(issue=="late"?"\"phase\":\"ready\"":"\"phase\":\"hello\"") &&
+                    (issue=="world" || log.Contains(issue=="overflow"?"native-buffer":
+                        issue=="target" || issue=="late"?"opening-queue-target":"opening-queue")) &&
+                    drivers.All(p=>p.Applied==0 && p.TownWrites==0) && drivers[1].LocalSteps==0,
+                    "frozen queue stops before replay "+issue);
+                return;
+            }
             if(fault!=null && fault.StartsWith("queue-",StringComparison.Ordinal))
             {
                 foreach(var p in drivers)p.OpeningBuilding=p.OpeningOrders=p.Released=true;
@@ -1027,7 +1051,8 @@ static partial class TestCoopSession
                 if(issue=="ok")
                 {
                     Wait(()=>sessions.All(s=>s.Running),poll);
-                    bool intact=peer.PreparedOrders==2 && peer.Loads==1 && peer.LocalSteps==0 && drivers.All(p=>p.Applied==0);
+                    bool intact=peer.PreparedOrders==2 && peer.Loads==1 && peer.LocalSteps==0 &&
+                        drivers.All(p=>p.Applied==0 && p.OrderReads==2 && !p.OrderAccess);
                     foreach(var s in sessions)s.Dispose();
                     Check(intact && sessions.All(s=>File.ReadAllText(s.TracePath).Contains("opening-queues-verified")),
                         "shared opening orders do not become new commands");
@@ -2141,6 +2166,9 @@ static partial class TestCoopSession
                 "late","guest","guest-late","query","version","payload","first"})
                 Run(2,"opening-magic-"+issue);
         }
+        if(handoff || args.Length==0 || focus=="queue")
+            foreach(string issue in new[]{"missing","extra","short","overflow","reverse","group","point","direction",
+                "target","late","kind","skill","world"})Run(2,"orders-"+issue);
         if(handoff || args.Length==0 || focus=="queue")
             foreach(string issue in new[]{"ok","capture","missing","head","order","direction","skill","target","kind"})
                 Run(2,"queue-"+issue);

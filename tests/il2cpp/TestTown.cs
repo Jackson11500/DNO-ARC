@@ -344,6 +344,11 @@ static partial class TestCoopSession
             var b=new BuildingRecord{ObjectId=330,Orientation=1,Children=new[]{new BuildingChildState()},
                 State=new StateRecord{Id=57,X=17,Z=22,RotationW=1,Health=250}};
             Buildings.Add(57,b);
+            if(OpeningFarm)
+            {
+                PlaceFields(57,Enumerable.Range(0,5).Select(i=>new BuildPlacement{X=17+i,Z=25}).ToArray());
+                if(!Host)changes.Clear();
+            }
             if(Host)changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=b});
         }
         public bool IsSection(int prefab){return prefab==332;}
@@ -584,6 +589,15 @@ static partial class TestCoopSession
                         foreach(var chunk in GarrisonChunk.Split(frame))yield return new Packet{Kind=MessageKind.Garrison,Garrison=chunk};
                     }
                     continue;
+                }
+                if(initial && FarmFault=="field-wire" && p.FarmField!=null)
+                {
+                    // Only corrupt the wire copy. The frozen ECS stays at its original location.
+                    var f=p.FarmField;
+                    var b=f.Building;
+                    p.FarmField=new FarmFieldRecord{Farm=f.Farm,Slot=f.Slot,HasHealth=f.HasHealth,
+                        Building=new BuildingRecord{ObjectId=b.ObjectId,Children=b.Children,State=b.State}};
+                    p.FarmField.Building.State.Z+=.5f;
                 }
                 if(initial && BuildingFault=="wire" && p.Building!=null)
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},

@@ -18,6 +18,23 @@ namespace DnoCoop.Il2Cpp
             "navigations", "waveHolderSaveData"
         });
 
+        public sealed class FarmPose
+        {
+            public readonly int Parent;
+            public readonly float X,Z;
+            public FarmPose(int parent,float x,float z)
+            {
+                if(parent<=0 || float.IsNaN(x) || float.IsNaN(z) || Math.Abs(x)>10000 || Math.Abs(z)>10000)
+                    throw new InvalidDataException("Invalid farm field");
+                Parent=parent;X=x;Z=z;
+            }
+
+            internal bool Same(FarmPose other)
+            {
+                return other!=null && Parent==other.Parent && X==other.X && Z==other.Z;
+            }
+        }
+
         public struct Entity
         {
             public readonly int ReferenceId;
@@ -27,9 +44,10 @@ namespace DnoCoop.Il2Cpp
             public readonly int? SquadMask;
             public readonly bool? IsGhostCitizen;
             public readonly int? RootUnitId;
+            public readonly FarmPose Field;
 
             public Entity(int referenceId, string kind, int? objectId, bool? isEnemy = null,
-                int? squadMask = null, bool? isGhostCitizen = null, int? rootUnitId = null)
+                int? squadMask = null, bool? isGhostCitizen = null, int? rootUnitId = null, FarmPose field = null)
             {
                 ReferenceId = referenceId;
                 Kind = kind;
@@ -38,13 +56,14 @@ namespace DnoCoop.Il2Cpp
                 SquadMask = squadMask;
                 IsGhostCitizen = isGhostCitizen;
                 RootUnitId = rootUnitId;
+                Field = field;
             }
 
             internal bool Same(Entity other)
             {
                 return ReferenceId == other.ReferenceId && Kind == other.Kind && ObjectId == other.ObjectId &&
                     IsEnemy == other.IsEnemy && SquadMask == other.SquadMask &&
-                    IsGhostCitizen == other.IsGhostCitizen && RootUnitId == other.RootUnitId;
+                    IsGhostCitizen == other.IsGhostCitizen && RootUnitId == other.RootUnitId && (Field==null?other.Field==null:Field.Same(other.Field));
             }
         }
 
@@ -72,7 +91,8 @@ namespace DnoCoop.Il2Cpp
             foreach (var entity in references)
             {
                 if (ids.Count >= 500000 || entity.ReferenceId <= 0 || string.IsNullOrEmpty(entity.Kind) ||
-                    ids.ContainsKey(entity.ReferenceId))
+                    (entity.Kind=="farms")!=(entity.Field!=null) ||
+                    (entity.Field!=null && entity.ObjectId.GetValueOrDefault()<=0) || ids.ContainsKey(entity.ReferenceId))
                     throw new InvalidDataException("Invalid or duplicate native entity reference");
                 ids.Add(entity.ReferenceId, entity);
             }

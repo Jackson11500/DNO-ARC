@@ -110,6 +110,7 @@ static class TestWorldDirectory
         fields[15] = new object[] { Record(90, 0, 372, 1, 22, 2, true, 17, 0),
             Record(90, 0, 373, 1, 23, 2, false, 17, 42) };
         fields[16] = new object[] { Record(32, 0, 374, 1, 24, 29, true, 30, 23) };
+        fields[17] = new object[] { Record(5,0,383,1,33,2,new object[]{Float,Float},4,21) };
         fields[33] = new object[] { Record(6, 0, 25, 3, 375) };
         fields[34] = new object[] { Record(5, 0, 376, 1, 26) };
         fields[41] = new object[] { Record(4, 0, 8), Record(4, 0, 2), Record(4, 0, 8) };
@@ -128,6 +129,7 @@ static class TestWorldDirectory
                 new Entity(22, "units", 372, true, 0),
                 new Entity(23, "units", 373, false, 42),
                 new Entity(24, "citizens", 374, null, null, true, 23),
+                new Entity(33,"farms",383,field:new NativeSaveFacts.FarmPose(21,1,1)),
                 new Entity(25, "berryBushSaveData", 375),
                 new Entity(26, "corpsesSaveData", 376),
                 new Entity(27, "waveHolderSaveData", null),
@@ -140,8 +142,8 @@ static class TestWorldDirectory
         var bytes = Frame(fields);
         facts = WorldDirectory.Read(bytes);
         Array.Clear(bytes, 0, bytes.Length);
-        Check(facts.Same(expected), "all 12 entity groups, anonymous decorations, ordered pickups and perks");
-        foreach (int key in new[] { 13, 15, 16, 32, 33, 34, 41, 47, 55, 57, 60, 62, 63 })
+        Check(facts.Same(expected), "all 13 entity groups, anonymous decorations, ordered pickups and perks");
+        foreach (int key in new[] { 13, 15, 16, 17, 32, 33, 34, 41, 47, 55, 57, 60, 62, 63 })
         {
             var record = (object[])((object[])fields[key])[0];
             RejectKey(key, new object[] { record.Take(record.Length - 1).ToArray() }, "short record " + key);
@@ -202,6 +204,9 @@ static class TestWorldDirectory
         RejectKey(59, new object[] { false, true }, "extra health flag");
         RejectKey(80, new object[] { Float }, "float perk");
         RejectKey(80, Enumerable.Range(0, 129).Cast<object>().ToArray(), "129 perks");
+        RejectKey(17,new object[]{Record(5,0,383,1,8,2,new object[]{Float,Float},4,21)},"field aliases a tree");
+        RejectKey(17,new object[]{Record(5,0,383,1,33,2,new object[]{Float},4,21)},"short field position");
+        RejectKey(17,new object[]{Record(5,0,383,1,33,2,new object[]{Float,Float},4,0)},"zero farm parent");
         RejectKey(32, null, "missing entities");
         RejectKey(32, new object[0], "empty entities");
         RejectKey(32, new object[] { Record(4, 0, 0, 3, 9) }, "nonpositive tree reference");

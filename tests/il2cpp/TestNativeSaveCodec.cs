@@ -40,9 +40,9 @@ namespace DnoCoop.Il2Cpp
         static readonly List<string> Fields = new List<string> { "" };
         static readonly string[] Ids = { "treeSaveData", "berryBushSaveData", "resourcesSourcesSaveData", "buildings",
             "enemyCitizenInterestPointsSaveData", "enemyCitizensSaveData", "caravansSaveDataSaveData", "waveHolderSaveData",
-            "decorationsSaveData", "corpsesSaveData", "units", "citizens" };
+            "decorationsSaveData", "corpsesSaveData", "units", "citizens", "farms" };
         static readonly string[] Data = { "Tree", "BerryBush", "ResourceSources", "Building", "EnemyCitizenInterestPoint",
-            "EnemyCitizens", "Caravans", "WaveHolder", "Decorations", "Corpse", "Unit", "Citizen" };
+            "EnemyCitizens", "Caravans", "WaveHolder", "Decorations", "Corpse", "Unit", "Citizen", "Farm" };
 
         internal static void Reset(string fault)
         {
@@ -110,9 +110,11 @@ namespace DnoCoop.Il2Cpp
             else if (field.StartsWith("current")) shape = "Components.RawComponents.Current" + field.Substring(7);
             else switch (field)
             {
+                case "position": shape = "Unity.Mathematics.float2"; break;
+                case "x": case "y": shape = "System.Single"; break;
                 case "MaximumFileBytes": case "missionIndex": case "difficultyIndex": case "saveVersion":
                 case "mapSeed": case "value": case "objectId": case "referenceId": case "PrefabId":
-                case "squadIndexesMask": case "rootUnitReferecneId":
+                case "squadIndexesMask": case "rootUnitReferecneId": case "parentReferenceId":
                     shape = "System.Int32"; break;
                 case "activePerks": case "fogMapStatic": shape = "System.Int32[]"; break;
                 case "Magic": shape = "System.Byte[]"; break;
@@ -149,6 +151,7 @@ namespace DnoCoop.Il2Cpp
             public void Dispose() { Need(Value, "release twice"); Value = P.Zero; --Pins; }
         }
         internal static P Unbox(P obj) { return obj; }
+        internal static float Float(P value) { return (float)(int)value; }
         internal static int Int(P value) { return (int)value; }
         internal static bool Bool(P value) { return value != P.Zero; }
         static P Flag(bool value) { return (P)(value ? 1 : 0); }
@@ -219,6 +222,9 @@ namespace DnoCoop.Il2Cpp
                 case "value": return (P)(fault || (Fault == "source mutation" && Writes != 0) ? 42 : 25);
                 case "PrefabId": return (P)(fault ? 34 : 33);
                 case "objectId": return (P)(fault ? 31 : 30);
+                case "parentReferenceId":return (P)(fault?1:4);
+                case "x":return (P)(fault?9:8);
+                case "y":return (P)(fault?12:11);
                 case "isEnemy": case "isGhostCitizen": return Flag(!fault);
                 case "rootUnitReferecneId": return (P)(fault ? 12 : 11);
                 case "squadIndexesMask":
@@ -521,7 +527,9 @@ namespace DnoCoop.Il2Cpp
                 published.FogCells == 25 && published.Seed == 23 && published.Perks.SequenceEqual(new[] { 32, 43 }) &&
                 published.PickableCount == 1 && published.PickupPrefabs[0] == 33, "local world facts and ordered pickup prefabs");
             var ids = published.References;
-            Check(ids.Count == 11 && !ids.ContainsKey(0) && ids[801].Kind == "corpsesSaveData" && ids[801].ObjectId == 30 &&
+            Check(ids[13].Kind=="farms" && ids[13].Field.Parent==4 && ids[13].Field.X==8 && ids[13].Field.Z==11,
+                "farm owner and frozen plane coordinates");
+            Check(ids.Count == 12 && !ids.ContainsKey(0) && ids[801].Kind == "corpsesSaveData" && ids[801].ObjectId == 30 &&
                 ids[8].Kind == "waveHolderSaveData" && ids[8].ObjectId == null, "skip anonymous decorations and preserve wave IDs");
             Check(ids[11].Kind == "units" && ids[11].ReferenceId == 11 && ids[11].ObjectId == 30 &&
                 ids[11].SquadMask == 7 && ids[11].IsEnemy == true && ids[11].RootUnitId == null &&
@@ -530,8 +538,8 @@ namespace DnoCoop.Il2Cpp
             Encode("random");
             Check(published.Seed == 23, "random lobby seed retains the actual generated value");
             Encode("decorations");
-            Check(published.References.Count == 12 && published.References[9].Kind == "decorationsSaveData" &&
-                ids.Count == 11, "all twelve native identity groups, independent result per encode");
+            Check(published.References.Count == 13 && published.References[9].Kind == "decorationsSaveData" &&
+                ids.Count == 12, "all thirteen native identity groups, independent result per encode");
             var units = new[] { new NativeSaveFacts.Entity(7, "units", 77, false, 3) };
             int[] perks = { 1 }, pickups = { 2 };
             var managed = new NativeSaveFacts(7, 4, 5, 23, 25, false, perks, pickups, units);
@@ -549,7 +557,7 @@ namespace DnoCoop.Il2Cpp
                 "null read", "alias", "source mutation", "missionIndex", "difficultyIndex", "saveVersion", "mapSeed",
                 "sandboxOverrideSaveData", "waveUnitsHealthIncrease", "perks", "perk order", "fog", "value", "PrefabId",
                 "referenceId", "objectId", "source duplicate", "duplicate", "corpse", "directory length",
-                "unit squad", "building squad", "isEnemy", "isGhostCitizen", "rootUnitReferecneId",
+                "parentReferenceId", "x", "y", "unit squad", "building squad", "isEnemy", "isGhostCitizen", "rootUnitReferecneId",
                 "dispose error", "copy error" })
                 Reject(fault, false);
             Reject("large cap", false);
@@ -574,6 +582,11 @@ namespace DnoCoop.Il2Cpp
         static void Main(string[] args)
         {
             try { Test(args); }
+            catch(Exception error)
+            {
+                Console.Error.WriteLine("Codec fixture failed at {0} ({1}) {2}",Native.Fault,error.GetType().Name,error.Message);
+                throw;
+            }
             finally { Marshal.FreeHGlobal(Native.Scratch); }
         }
     }

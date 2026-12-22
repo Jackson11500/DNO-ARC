@@ -177,9 +177,16 @@ namespace DnoCoop.Il2Cpp
         {
             BoxShape(value);
             if(name=="get_IsCreated")return (P)1;
-            if(name=="Count")return (P)(Active.OpeningFault=="map-count" && Active.MapReads!=0?0:2);
+            if(name=="Count")return (P)(Active.OpeningFault=="map-count" && Active.MapReads!=0?0:Active.OpeningFarm?7:2);
             if(args.Length!=1)throw new Exception("key");
             int id=*(int*)args[0];
+            if(Active.OpeningFarm && id>=801 && id<=805)
+            {
+                if(name=="ContainsKey")return (P)(Active.FarmFault=="field-missing" && id==803?0:1);
+                if(name!="get_Item")throw new Exception("bad field key");
+                ++Active.MapReads;
+                return (P)(id-91);
+            }
             if(id!=42 && (id!=57 || !Active.OpeningBuilding))throw new Exception("unknown entity");
             if(name=="ContainsKey")return (P)(Active.OpeningFault=="missing"?0:1);
             if(name!="get_Item")throw new Exception("borrowed map changed");

@@ -18,9 +18,10 @@ namespace DnoCoop.Il2Cpp
             if(v==87 && name=="value")return Number(b.ObjectId);
             if(v==129 && name=="farm"){++Active.FieldReads;return (P)709;}
             if(v==709 && name=="m_RawData")
-                return (P)(long)(Active.BuildingToken(plot.Farm,334)^(Active.FarmFault=="farm-owner"?1UL<<32:0));
+                return (P)(long)(Active.BuildingToken(plot.Farm,Active.OpeningFarm?330:334)^(Active.FarmFault=="farm-owner"?1UL<<32:0));
             if(v!=14)throw new Exception("unexpected field component");
-            scalar=name=="x"?b.State.X:name=="y"?b.State.Y:b.State.Z+(Active.FarmFault=="farm-pose"?1:0);
+            scalar=name=="x"?b.State.X:name=="y"?b.State.Y:b.State.Z+(Active.FarmFault=="farm-pose" ||
+                Active.FarmFault=="field-host" || Active.FarmFault=="field-ready" && Active.FieldReads>5?1:0);
             return (P)17;
         }
 
@@ -40,12 +41,13 @@ static partial class TestCoopSession
     {
         public readonly Dictionary<ulong,FarmFieldRecord> FieldRows=new Dictionary<ulong,FarmFieldRecord>();
         public string FarmFault;
+        public bool OpeningFarm;
         public int FieldReads;
         ulong plotSerial=800;
 
         public int FarmFieldPrefab(int building,out int count)
         {
-            count=building==334?5:0;
+            count=building==334 || (OpeningFarm && building==330)?(FarmFault=="field-catalog"?4:5):0;
             return count==0?0:335;
         }
 
@@ -91,6 +93,47 @@ static partial class TestCoopSession
         for(int i=0;i<5;i++)plan.Fields[i]=new BuildPlacement{X=x+i,Z=5,Orientation=(byte)((i+facing)%4)};
         input.Preview=plan;
         return input;
+    }
+
+    static void OpenFarm(Driver[] d,CoopSession[] s,Action poll,string fault)
+    {
+        foreach(var p in d)
+        {
+            p.OpeningBuilding=p.OpeningFarm=p.TownTest=true;
+            p.Released=true;
+        }
+        var h=d[0];var g=d[1];
+        if(fault!="field-start")
+        {
+            int side=fault=="field-host" || fault=="field-wire"?0:1;
+            var observer=d[side];
+            observer.FarmFault=fault;
+            Action begin=()=>Wait(()=>s.All(v=>v.Running),poll);
+            if(fault=="field-catalog")Invalid(begin,fault);
+            else Abort(begin,observer,fault);
+            string log=File.ReadAllText(s[side].TracePath);
+            string reason=fault=="field-catalog"?"farm-catalog":fault=="field-wire"?"farm-layout":
+                fault=="field-missing"?"opening-missing":fault=="field-generation"?"opening-binding":"farm-entity";
+            Check(log.Contains(reason) && g.LocalSteps==0 && g.Displays==0 && g.TownWrites==0 &&
+                (fault!="field-ready" || log.Contains("\"phase\":\"ready\"")) &&
+                (fault!="field-catalog" || g.Loads==0) && (fault!="field-host" || !log.Contains("hello-sent")),
+                "no shared start with bad farm "+fault);
+            return;
+        }
+        Wait(()=>s.All(v=>v.Running),poll);
+        Check(g.MapReads==7 && d.All(p=>p.FieldReads==20 && p.FieldRows.Count==5 &&
+            p.ReadingBuilding==0 && p.Paused && p.Stock[1]==50),"frozen fields before Hello, Ready, baseline and display");
+        Click(g,g.Input("BuildingDestroyCommand",803),poll);
+        Wait(()=>d.All(p=>p.FieldRows.Count==0 && p.Stock[1]==65),poll);
+        Check(h.TownWrites==1 && g.TownWrites==0 && g.LocalSteps==0,
+            "original field resolves to shared parent after opening handles released");
+        foreach(var peer in s)
+        {
+            peer.Dispose();
+            var log=File.ReadAllText(peer.TracePath);
+            Check(log.Contains("frozen-fields-verified") && log.Contains("opening-entities-released"),
+                "farm opening and release trace");
+        }
     }
 
     static void FarmPlay(Driver[] d,CoopSession[] s,Action poll,string fault)

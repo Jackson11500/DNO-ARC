@@ -592,14 +592,15 @@ namespace DnoCoop.Il2Cpp
             foreach(var pair in facts.References)
             {
                 var item=pair.Value;
-                if(pair.Key<=0 || item.ReferenceId!=pair.Key || Array.IndexOf(Identities,item.Kind)<0 ||
+                if(pair.Key<=0 || item.ReferenceId!=pair.Key || (item.Kind!="farms" && Array.IndexOf(Identities,item.Kind)<0) ||
                     item.ObjectId.HasValue==(item.Kind=="waveHolderSaveData") ||
                     (item.Kind=="units" && (!item.IsEnemy.HasValue || !item.SquadMask.HasValue || item.ObjectId<=0)))
                     throw new InvalidDataException("Invalid native entity identity");
                 ids.Add(pair.Key,new Record {Kind=item.Kind,ObjectId=item.ObjectId});
             }
             foreach(var item in facts.References.Values)
-                if(item.Kind=="citizens" && item.IsGhostCitizen==true && item.RootUnitId>0)
+                if(item.Kind=="farms")Require(ids,item.Field.Parent,"buildings");
+                else if(item.Kind=="citizens" && item.IsGhostCitizen==true && item.RootUnitId>0)
                     Require(ids,item.RootUnitId.Value,"units","buildings");
             return ids;
         }

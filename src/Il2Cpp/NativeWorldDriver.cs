@@ -190,6 +190,29 @@ namespace DnoCoop.Il2Cpp
             Guard();
             if(buildings==null)throw new InvalidOperationException("Missing frozen buildings");
             var prefabs=new HashSet<int>();
+            var fieldCounts=new Dictionary<ulong,int>();
+            foreach(var item in facts.References.Values)
+            {
+                if(item.Kind!="farms")continue;
+                ulong root=(ulong)item.Field.Parent;
+                WorldTransfer.Building b;
+                int count,prior;
+                fieldCounts.TryGetValue(root,out prior);
+                if(!buildings.TryGetValue(root,out b) ||
+                    hooks.Game.FarmFieldPrefab(b.Prefab,out count)!=item.ObjectId ||
+                    count>FarmFieldRecord.MaxFieldsPerFarm || prior>=count ||
+                    !hooks.Game.KnownBuilding(item.ObjectId.Value))
+                    throw new InvalidDataException("Unknown opening farm");
+                fieldCounts[root]=prior+1;
+            }
+            foreach(var pair in buildings)
+            {
+                int expected,actual;
+                int kind=hooks.Game.FarmFieldPrefab(pair.Value.Prefab,out expected);
+                fieldCounts.TryGetValue(pair.Key,out actual);
+                if(expected!=actual || (kind==0)!=(expected==0))
+                    throw new InvalidDataException("Unknown opening farm");
+            }
             foreach(var b in buildings.Values)
                 if(prefabs.Add(b.Prefab) && !hooks.Game.KnownBuilding(b.Prefab))
                 {
@@ -205,7 +228,7 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidDataException("Frozen building differs from world");
             }
             Guard();
-            trace.Event("building-catalog-verified",new {count=buildings.Count,types=prefabs.Count});
+            trace.Event("building-catalog-verified",new {count=buildings.Count,types=prefabs.Count,farms=fieldCounts.Count});
         }
 
         internal Dictionary<ulong,WorldTransfer.Building> TakeBuildings()

@@ -12,10 +12,12 @@ using Node=DnoCoop.Il2Cpp.WorldContract.Node;
 static class TestSessionMap
 {
     internal static readonly int[] Explored={1,0,1,0};
-    internal static NativeSaveFacts Facts(bool building=false)
+    internal static NativeSaveFacts Facts(bool building=false,bool farm=false)
     {
         var list=new List<NativeSaveFacts.Entity>{new NativeSaveFacts.Entity(42,"units",17,false,1)};
         if(building)list.Add(new NativeSaveFacts.Entity(57,"buildings",330,null,0));
+        if(farm)for(int i=0;i<5;i++)list.Add(new NativeSaveFacts.Entity(801+i,"farms",335,
+            field:new NativeSaveFacts.FarmPose(57,17+i,25)));
         return new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],list);
     }
 
@@ -56,7 +58,7 @@ static class TestSessionMap
     {
         return Row(WorldContract.Root[rootKey].Type.Element);
     }
-    internal static object[] Root(int terrain=6144,bool building=false)
+    internal static object[] Root(int terrain=6144,bool building=false,bool farm=false)
     {
         var root=Row(WorldContract.Root);
         root[0]=14;root[1]=381;root[2]=-119;root[3]=5;
@@ -74,6 +76,18 @@ static class TestSessionMap
             var b=Entity(13);
             b[0]=330;b[1]=57;b[6]=new object[]{17f,22f};b[7]=1;b[8]=250f;
             root[13]=new object[]{b};
+        }
+        if(farm)
+        {
+            var rows=new object[5];
+            for(int i=0;i<rows.Length;i++)
+            {
+                var f=Entity(17);
+                f[0]=335;f[1]=801+i;f[2]=new object[]{17f+i,25f};
+                f[3]=new object[]{0f,0f,0f,1f};f[4]=57;
+                rows[i]=f;
+            }
+            root[17]=rows;
         }
         root[41]=new object[0];
         root[59]=new object[]{false};

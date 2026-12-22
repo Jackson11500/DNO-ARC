@@ -60,7 +60,7 @@ namespace DnoCoop.Il2Cpp
                 if(item.Kind=="farms")
                 {
                     Require(item.ObjectId.HasValue && initialFields.Count<FarmFieldRecord.MaxFields);
-                    initialFields.Add((ulong)item.ReferenceId,item.ObjectId.Value);
+                    initialFields.Add((ulong)item.ReferenceId,item);
                 }
                 if(item.Kind=="citizens" || item.Kind=="resourcesSourcesSaveData" || item.Kind=="farms")
                     saved.Add((ulong)item.ReferenceId,item.Kind);
@@ -116,6 +116,7 @@ namespace DnoCoop.Il2Cpp
                 if(token!=world.BuildingToken(id,prefab))Drift(phase,id,"replaced");
                 tokens[id]=token;
             }
+            CheckFrozenFields(phase);
             check();
             trace.Event("frozen-buildings-verified",new {phase,count=initial.Count});
         }

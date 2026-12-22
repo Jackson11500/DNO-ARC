@@ -144,6 +144,14 @@ BuildingUpgradeCommand 和 BuildingCancelUpgradeCommand 支持双方操作相同
 
 -Scenario farm 验证交叉建造、余额不足、暂停取消、受损、完工拆除、部分缺失及代次错误。对照 farm-publish、farm-apply，检查 farm-layout、farm-entity、farm-readback-failed。
 
+### 新地图已有田地
+
+新版 v112 新图第 17 项按 FarmSaveData 处理。原生采集和独立二进制读取都保留田地编号、预制体、父建筑编号和 float2 地面坐标。沿用整图格式验证、受限构造和重写比对。房主从采集映射、客机从导航载入回调复制对应实体。绑定和第一批 World 都要核对预制体目录、田地数量和原始编号。旧版 JSON 的身份规则没有改动。
+
+Hello、Ready 与首批数据前复核世界版本、完整本地实体代次、原生父对象和横向坐标。此时不猜测海拔，正式接收田地记录后再核对三维位置。第一版确认后释放开局对象，保留本局的稳定编号。通过 frozen-fields-verified、frozen-field-failed 查看阶段和编号。farm-catalog 表示开局目录或数量错误，farm-entity 表示原生回读不符，farm-layout 表示交接批次有误。-Scenario farm 另含原始地图田地和导航映射故障。
+
+仍须实测田地是否全部有独立正编号并出现在两端映射，目录数量与父引用是否稳定，原始旋转和 UI 槽位如何对应。不能用实体下标或最近地块补缺。
+
 ## 仍缺的原生适配
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。

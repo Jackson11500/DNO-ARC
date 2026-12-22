@@ -540,7 +540,7 @@ static class TestWorldSchemaCheck
         var resident=TestSessionMap.Entity(16);resident[0]=10;resident[1]=5;
         resident[4]=110;resident[5]=111;resident[29]=true;resident[30]=42;
         root[16]=new object[]{resident};
-        var farm=TestSessionMap.Entity(17);farm[4]=110;root[17]=new object[]{farm};
+        var farm=TestSessionMap.Entity(17);farm[0]=35;farm[1]=112;farm[4]=110;root[17]=new object[]{farm};
         var wall=TestSessionMap.Entity(35);wall[4]=110;wall[5]=111;root[35]=new object[]{wall};
         var train=TestSessionMap.Entity(39);train[0]=110;train[1]=17;train[2]=5;root[39]=new object[]{train};
         var pair=TestSessionMap.Entity(52);pair[1]=42;pair[2]=5;root[52]=new object[]{pair};
@@ -555,7 +555,7 @@ static class TestWorldSchemaCheck
     {
         byte[] frame=TestSessionMap.Frame(Related());
         var facts=WorldTransfer.Read(new Chunked(frame,false));
-        Assert(facts.References.Count==5 && facts.References[5].RootUnitId==42,"v112 forward and crew references");
+        Assert(facts.References.Count==6 && facts.References[112].Field.Parent==110 && facts.References[5].RootUnitId==42,"v112 forward and crew references");
         Assert(WorldTransfer.VerifiedPlain(new Chunked(frame,false),facts,TestSessionMap.Explored)
             .SequenceEqual(WorldEnvelope.Unpack(frame)),"frozen terrain and crew verified");
         RejectTransfer(()=>WorldTransfer.VerifiedPlain(new Chunked(frame,false),facts,new int[4]));

@@ -8,9 +8,9 @@ namespace DnoCoop.Il2Cpp
 {
     internal sealed partial class BattleUnits
     {
-        internal void VerifyField(ITownWorld map,FarmFieldRecord plot,ulong token,ulong parent)
+        internal void VerifyField(ITownWorld map,FarmFieldRecord plot,ulong token,ulong parent,bool planeOnly=false)
         {
-            battle.VerifyField(map,plot,token,parent);
+            battle.VerifyField(map,plot,token,parent,planeOnly);
         }
     }
 
@@ -26,7 +26,7 @@ namespace DnoCoop.Il2Cpp
 
         // Resolve the actual parent from the field. Both raw Entity values
         // are local to this World and must never be sent over the wire.
-        internal void VerifyField(ITownWorld map,FarmFieldRecord plot,ulong token,ulong parent)
+        internal void VerifyField(ITownWorld map,FarmFieldRecord plot,ulong token,ulong parent,bool planeOnly=false)
         {
             check();
             ulong id=plot.Building.State.Id;
@@ -64,7 +64,7 @@ namespace DnoCoop.Il2Cpp
                             !farmComponents.Has(m,r,Prefab) && farmComponents.Has(m,r,FarmComponent));
                         var s=plot.Building.State;
                         FarmCheck(N.Int(N.ExactObject(N.Field(prefab.Value,"value"),N.Class("System.Int32")))==plot.Building.ObjectId &&
-                            Read(pos.Value,"x")==s.X && Read(pos.Value,"y")==s.Y && Read(pos.Value,"z")==s.Z);
+                            Read(pos.Value,"x")==s.X && (planeOnly || Read(pos.Value,"y")==s.Y) && Read(pos.Value,"z")==s.Z);
                     }
                     check();
                     FarmCheck(!disposed && currentWorld()==owner && N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
@@ -86,7 +86,38 @@ namespace DnoCoop.Il2Cpp
 
         readonly Dictionary<ulong,FarmSlots> farms=new Dictionary<ulong,FarmSlots>();
         readonly Dictionary<ulong,FarmFieldRecord> plots=new Dictionary<ulong,FarmFieldRecord>();
-        readonly Dictionary<ulong,int> initialFields=new Dictionary<ulong,int>();
+        readonly Dictionary<ulong,NativeSaveFacts.Entity> initialFields=new Dictionary<ulong,NativeSaveFacts.Entity>();
+
+        void CheckFrozenFields(string phase)
+        {
+            if(initialFields.Count==0)return;
+            foreach(var pair in initialFields)
+            {
+                ulong id=pair.Key;
+                var item=pair.Value;
+                int prefab=item.ObjectId.Value;
+                var expected=item.Field;
+                ulong parent=(ulong)expected.Parent;
+                try
+                {
+                    ulong previous,token=world.BuildingToken(id,prefab);
+                    FarmRequire(token!=0 && tokens.ContainsKey(parent) &&
+                        (tokens.TryGetValue(id,out previous)?token==previous:phase=="hello"));
+                    opening.VerifyFieldBinding(id,token);
+                    var plot=new FarmFieldRecord{Farm=parent,Building=new BuildingRecord{ObjectId=prefab,
+                        State=new StateRecord{Id=id,X=expected.X,Z=expected.Z}}};
+                    units.VerifyField(world,plot,token,tokens[parent],true);
+                    opening.VerifyFieldBinding(id,token);
+                    tokens[id]=token;
+                }
+                catch
+                {
+                    trace.Event("frozen-field-failed",new {phase,id,parent});
+                    throw;
+                }
+            }
+            trace.Event("frozen-fields-verified",new {phase,count=initialFields.Count});
+        }
 
         static void FarmRequire(bool valid)
         {
@@ -192,8 +223,9 @@ namespace DnoCoop.Il2Cpp
                     FarmRequire(plots.Count<FarmFieldRecord.MaxFields && slots.Ids[plot.Slot]==0);
                     if(next==1)
                     {
-                        int prefab;
-                        FarmRequire(initialFields.TryGetValue(id,out prefab) && prefab==b.ObjectId);
+                        NativeSaveFacts.Entity expected;
+                        FarmRequire(initialFields.TryGetValue(id,out expected) && expected.ObjectId==b.ObjectId &&
+                            (ulong)expected.Field.Parent==plot.Farm && b.State.X==expected.Field.X && b.State.Z==expected.Field.Z);
                         initialFields.Remove(id);
                     }
                     Register(id,"farms",next);
@@ -239,7 +271,11 @@ namespace DnoCoop.Il2Cpp
                         var plot=p.FarmField;
                         ulong token=world.BuildingToken(id,plot.Building.ObjectId),old;
                         FarmRequire(token!=0 && Live(plot.Farm));
-                        if(tokens.TryGetValue(id,out old))FarmRequire(token==old);
+                        if(tokens.TryGetValue(id,out old))
+                        {
+                            FarmRequire(token==old);
+                            if(version==1)units.BindTownToken(token,id);
+                        }
                         else
                         {
                             units.BindTownToken(token,id);

@@ -317,6 +317,7 @@ namespace DnoCoop.Il2Cpp
                 wanted=new HashSet<int>();
                 SelectActors(wanted,"units",100000);
                 SelectActors(wanted,"buildings",BuildingRecord.MaxBuildings);
+                SelectActors(wanted,"farms",FarmFieldRecord.MaxFields);
             }
             int count = N.Int(N.ValueCall(map, "Count"));
             Require(count > 0 && count <= MaxReferences, "invalid mapping size");

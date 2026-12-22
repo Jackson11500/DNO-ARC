@@ -104,7 +104,7 @@ namespace DnoCoop.Il2Cpp
         internal void Add(int id,P entity)
         {
             Require(!closed && !sealedMap && owner==Thread.CurrentThread.ManagedThreadId &&
-                id>0 && entities.Count<100000+BuildingRecord.MaxBuildings &&
+                id>0 && entities.Count<100000+BuildingRecord.MaxBuildings+FarmFieldRecord.MaxFields &&
                 !entities.ContainsKey((ulong)id) && entity!=P.Zero);
             var temp=new N.Ref(N.ExactObject(entity,N.Class(Entity)));
             try
@@ -136,7 +136,7 @@ namespace DnoCoop.Il2Cpp
                 Require(count>=0 && count<=500000);
                 foreach(var item in facts.References.Values)
                 {
-                    if(item.Kind!="units" && item.Kind!="buildings")continue;
+                    if(item.Kind!="units" && item.Kind!="buildings" && item.Kind!="farms")continue;
                     int id=item.ReferenceId;
                     if(!N.Bool(N.ValueCall(mapping,"ContainsKey",(P)(&id))))
                         throw new InvalidOperationException("Missing loaded entity");
@@ -155,7 +155,7 @@ namespace DnoCoop.Il2Cpp
             check();
             int expected=0;
             foreach(var item in facts.References.Values)
-                if(item.Kind=="buildings" || item.Kind=="units")
+                if(item.Kind=="buildings" || item.Kind=="units" || item.Kind=="farms")
                 {
                     Require(entities.ContainsKey((ulong)item.ReferenceId));
                     ++expected;
@@ -165,6 +165,16 @@ namespace DnoCoop.Il2Cpp
             sealedMap=true;
             tokens.Clear();
             return expected;
+        }
+
+        internal void VerifyFieldBinding(ulong id,ulong token)
+        {
+            Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);
+            check();
+            Local local;
+            Require(entities.TryGetValue(id,out local) && local.Token==token);
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+                Verify(manager.Value,local.Entity.Value,token);
         }
 
         N.Ref Copy(P manager,P debug,P entity,string name)

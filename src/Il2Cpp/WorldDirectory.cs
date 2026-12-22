@@ -28,6 +28,7 @@ namespace DnoCoop.Il2Cpp
             {13,new Group("buildings",42,1,0,25)},
             {15,new Group("units",90,1,0,17)},
             {16,new Group("citizens",32,1,0)},
+            {17,new Group("farms",5,1,0)},
             {32,new Group("treeSaveData",4,0,3)},
             {33,new Group("berryBushSaveData",6,0,3)},
             {34,new Group("corpsesSaveData",5,1,0)},
@@ -54,7 +55,8 @@ namespace DnoCoop.Il2Cpp
             for (int i = 0; i < count; ++i)
             {
                 Width(input,3,group.Width);
-                int id = 0;
+                int id = 0, parent = 0;
+                float x=0,z=0;
                 int? obj = null, mask = null, root = null;
                 bool? enemy = null, ghost = null;
                 for (int field = 0; field < group.Width; ++field)
@@ -62,13 +64,21 @@ namespace DnoCoop.Il2Cpp
                     if (field == group.Reference) id = input.Integer(4);
                     else if (field == group.Object) obj = input.Integer(4);
                     else if (field == group.Mask) mask = input.Integer(4);
+                    else if (key == 17 && field == 2)
+                    {
+                        Width(input,4,2);
+                        x=input.Single(5);
+                        z=input.Single(5);
+                    }
+                    else if (key == 17 && field == 4) parent=input.Integer(4);
                     else if (key == 15 && field == 2) enemy = input.Boolean(4);
                     else if (key == 16 && field == 29) ghost = input.Boolean(4);
                     else if (key == 16 && field == 30) root = input.Integer(4);
                     else input.Skip(4);
                 }
                 if (key == 60 && id <= 0) continue;
-                entries.Add(new NativeSaveFacts.Entity(id,group.Name,obj,enemy,mask,ghost,root));
+                entries.Add(new NativeSaveFacts.Entity(id,group.Name,obj,enemy,mask,ghost,root,
+                    key==17?new NativeSaveFacts.FarmPose(parent,x,z):null));
             }
         }
 

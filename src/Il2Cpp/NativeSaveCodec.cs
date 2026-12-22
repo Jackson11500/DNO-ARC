@@ -115,7 +115,8 @@ namespace DnoCoop.Il2Cpp
             { "enemyCitizenInterestPointsSaveData", "Utility.EnemyCitizenInterestPointSaveData" },
             { "enemyCitizensSaveData", "Utility.EnemyCitizensSaveData" }, { "caravansSaveDataSaveData", "Utility.CaravansSaveData" },
             { "waveHolderSaveData", "Utility.WaveHolderSaveData" }, { "decorationsSaveData", "Utility.DecorationsSaveData" },
-            { "corpsesSaveData", "Utility.CorpseSaveData" }, { "units", "Utility.UnitSaveData" }, { "citizens", "Utility.CitizenSaveData" }
+            { "corpsesSaveData", "Utility.CorpseSaveData" }, { "units", "Utility.UnitSaveData" }, { "citizens", "Utility.CitizenSaveData" },
+            { "farms", "Utility.FarmSaveData" }
         };
 
         static void Require(bool value, string reason)
@@ -177,6 +178,10 @@ namespace DnoCoop.Il2Cpp
             Field(Save, "sandboxOverrideSaveData", "System.Nullable`1<ScriptableObjectDefinitions.ConfigOverrides.SandboxOverrideSaveData>");
             Field(Save, "pickableResourcesSaveData", "Utility.PickableResourcesSaveData[]");
             Field("Utility.PickableResourcesSaveData", "PrefabId", "System.Int32");
+            Field("Utility.FarmSaveData","position","Unity.Mathematics.float2");
+            Field("Utility.FarmSaveData","parentReferenceId","System.Int32");
+            Field("Unity.Mathematics.float2","x","System.Single");
+            Field("Unity.Mathematics.float2","y","System.Single");
             Field("Utility.UnitSaveData", "isEnemy", "System.Boolean");
             Field("Utility.UnitSaveData", "squadIndexesMask", "System.Int32");
             Field("Utility.BuildingSaveData", "squadIndexesMask", "System.Int32");
@@ -379,11 +384,19 @@ namespace DnoCoop.Il2Cpp
                     Require(id > 0, "invalid reference");
                     if (name == "corpsesSaveData") Require(missing.Remove((ulong)id), "unexpected corpse");
                     bool unit = name == "units", resident = name == "citizens";
+                    NativeSaveFacts.FarmPose farm=null;
+                    if(name=="farms")
+                    {
+                        using(var point=new N.Ref(N.ExactObject(N.Field(record,"position"),N.Class("Unity.Mathematics.float2"))))
+                            farm=new NativeSaveFacts.FarmPose(Number(record,"parentReferenceId"),
+                                N.Float(N.ExactObject(N.Field(point.Value,"x"),N.Class("System.Single"))),
+                                N.Float(N.ExactObject(N.Field(point.Value,"y"),N.Class("System.Single"))));
+                    }
                     yield return new NativeSaveFacts.Entity(id, name, objectId,
                         unit ? N.Bool(N.Field(record, "isEnemy")) : (bool?)null,
                         unit || name == "buildings" ? Number(record, "squadIndexesMask") : (int?)null,
                         resident ? N.Bool(N.Field(record, "isGhostCitizen")) : (bool?)null,
-                        resident ? Number(record, "rootUnitReferecneId") : (int?)null);
+                        resident ? Number(record, "rootUnitReferecneId") : (int?)null, farm);
                 }
             }
             Require(missing.Count == 0, "missing saved corpses");

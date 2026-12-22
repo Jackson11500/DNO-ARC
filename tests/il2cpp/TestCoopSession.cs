@@ -110,7 +110,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
-            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=709))return value;
+            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=714))return value;
             if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
@@ -144,6 +144,7 @@ namespace DnoCoop.Il2Cpp
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
+            if(name=="Exists" && args.Length==1 && (int)args[0]>=710 && (int)args[0]<=714)return (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)709)return (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)708)
                 return Active.ControlFault=="maintenance-gone"?IntPtr.Zero:(IntPtr)1;
@@ -173,6 +174,8 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v>=710 && v<=714 && name=="m_RawData")return (IntPtr)(long)((ulong)(v+91)+
+                (Active.Host?1000UL:2000UL)+(Active.FarmFault=="field-generation"?1UL<<32:0));
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
             if(Active.ReadingBuilding!=0 && Active.FieldRows.ContainsKey(Active.ReadingBuilding) &&
                 (v==708 || v==87 || v==129 || v==709 || v==14))return FarmRead(v,name);
@@ -282,6 +285,7 @@ namespace DnoCoop.Il2Cpp
                 version!=14 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
             actor(42,(IntPtr)701);
             if(Native.Active.OpeningBuilding)actor(57,(IntPtr)702);
+            if(Native.Active.OpeningFarm)for(int i=0;i<5;i++)actor(801+i,(IntPtr)(710+i));
             ++Open;
             return new NativeCapture();
         }
@@ -293,10 +297,10 @@ namespace DnoCoop.Il2Cpp
         internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts)
         {
             if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
-            var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding);
+            var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
             if(Native.Active.WrongTerrain)root[6]=new object[]{0};
             var bytes=TestSessionMap.Frame(root);
-            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding);
+            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
             WorldTransfer.Check(bytes,facts);
             return bytes;
         }
@@ -733,6 +737,8 @@ static partial class TestCoopSession
                     "no publication with invalid fog "+fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
+            {OpenFarm(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("entity-",StringComparison.Ordinal))
             {
                 foreach(var d in drivers)d.OpeningBuilding=true;
@@ -1555,6 +1561,8 @@ static partial class TestCoopSession
     {
         if(focus==null || focus=="farm")
         {
+            foreach(string name in new[]{"start","generation","host","ready","wire","catalog","missing"})
+                Run(2,"field-"+name);
             Run(3,"farm");
             foreach(string name in new[]{"missing","duplicate","rotate","owner","pose","removal"})Run(2,"farm-"+name);
         }

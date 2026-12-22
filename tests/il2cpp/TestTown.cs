@@ -222,7 +222,46 @@ static partial class TestCoopSession
         public NativeCommand LastEvent;
         public string CommandFault;
         NativeInput? current;
-        internal bool Confirming;
+        internal bool Confirming,CommandRetired;
+        internal int RetireCalls;
+        internal int EventCount()
+        {
+            var v=current.Value;
+            return 2+(v.Target==0?0:1)+(v.Ground==P.Zero?0:1)+(v.Direction==P.Zero?0:1)+
+                (v.Parameter==P.Zero?0:1)+(v.Modifiers==P.Zero?0:1)+(CommandFault=="extra"?1:0);
+        }
+        internal static void EventOwnership()
+        {
+            foreach(string fault in new[]{"ok","refused","retired","extra","ambiguous","view-tag","prefab",
+                "missing-tag","overload","version","recycled","ignored"})
+            {
+                var d=new Driver(true,true){Confirming=true,CurrentBoundary=RootBoundary.None,CommandFault=fault};
+                using(d.WorldBinding)
+                using(var reader=new NativeCommandReader(d.WorldBinding))
+                {
+                    d.current=d.Input("TimeControlCommand",0,102);
+                    var input=NativeCommand.AtDispatch(1,d.WorldSequence,0,(P)703,null,null,false);
+                    bool copied=false,result=false,failed=false;
+                    try
+                    {
+                        result=reader.ConsumeOwned(input,()=>{
+                            copied=true;
+                            if(fault=="version")++d.Version;
+                            if(fault=="recycled")d.DuplicateToken=d.CommandToken^(1UL<<32);
+                            return fault!="refused";
+                        },()=>{});
+                    }
+                    catch(InvalidOperationException){failed=true;}
+                    bool normal=fault=="ok" || fault=="refused";
+                    Check(failed==(!normal && fault!="retired") && result==(fault=="ok") &&
+                        copied==(normal || fault=="version" || fault=="recycled" || fault=="ignored") &&
+                        d.RetireCalls==(normal || fault=="ignored"?1:0) && d.CommandRetired==normal,
+                        "consume only exclusive command event "+fault);
+                    if(normal)Check(!reader.ConsumeOwned(input,()=>{throw new Exception("copied twice");},()=>{}) &&
+                        d.RetireCalls==1,"already consumed local event");
+                }
+            }
+        }
         internal bool Dispatching {get{return Confirming ? CurrentBoundary==RootBoundary.None :
             CurrentBoundary==RootBoundary.Simulation;}}
 
@@ -233,6 +272,7 @@ static partial class TestCoopSession
             Native.Active=this;
             current=value;
             Confirming=true;
+            CommandRetired=false;
             int applied=Applied,results=Results.Count,writes=TownWrites;
             try
             {
@@ -245,7 +285,7 @@ static partial class TestCoopSession
                     Launch.ConsumeConfirmed((P)90,value.Serial,value.TownRevision,(P)703,null,null,false)!=
                     NativeLaunch.Confirmation.Suppressed)throw new Exception("foreign or preview command");
                 return Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(P)703,value.Preview,
-                    value.Formation,value.ViewUpdate)==NativeLaunch.Confirmation.Queued;
+                    value.Formation,value.ViewUpdate,ownsEvent:true)==NativeLaunch.Confirmation.Queued;
             }
             finally
             {
@@ -291,7 +331,7 @@ static partial class TestCoopSession
                 k==95?CommandFault=="view-tag":k==94?CommandFault=="disabled":k==93?v.Target!=0:
                 k==60?v.Ground!=P.Zero:k==67?v.Direction!=P.Zero:k==61?v.Parameter!=P.Zero:
                 k==62?v.Modifiers!=P.Zero:k>=200 && k<200+NativeInput.Markers.Length && CommandFault!="unknown" &&
-                (v.MarkerClass==(P)k || (k==200 && CommandFault=="ambiguous"));
+                (v.MarkerClass==(P)k || (k==(v.MarkerClass==(P)200?201:200) && CommandFault=="ambiguous"));
             if(receiver==(P)2)return (P)(present?6401:6400);
             if(receiver!=(P)81 || !present || k>=200 || k==92)
                 throw new Exception("invalid command data read");

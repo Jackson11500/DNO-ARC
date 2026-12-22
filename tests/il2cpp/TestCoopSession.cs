@@ -124,7 +124,30 @@ namespace DnoCoop.Il2Cpp
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
-        {return type;}
+        {
+            if(name=="GetComponentCount" || name=="DestroyEntity")
+            {
+                if(type!=(IntPtr)2 || isStatic || result!=(name=="DestroyEntity"?"System.Void":"System.Int32") ||
+                    args.Length!=1 || args[0]!="Unity.Entities.Entity")
+                    throw new Exception("wrong event operation overload");
+                if(Active.CommandFault=="overload")throw new InvalidOperationException("unavailable operation");
+                return name=="DestroyEntity"?(IntPtr)970:(IntPtr)971;
+            }
+            return type;
+        }
+        internal static IntPtr LoadInvoke(IntPtr method,IntPtr manager,IntPtr entity)
+        {
+            var d=Active;
+            if(manager!=(IntPtr)2 || entity!=(IntPtr)703 || d.CommandRetired || d.InArray || d.InQuery ||
+                !d.Confirming || d.CurrentBoundary!=RootBoundary.None)
+                throw new Exception("event outside exclusive dispatch");
+            if(method==(IntPtr)971)return (IntPtr)d.EventCount();
+            if(method!=(IntPtr)970)throw new Exception("wrong event operation");
+            ++d.RetireCalls;
+            ++d.Version;
+            d.CommandRetired=d.CommandFault!="ignored";
+            return IntPtr.Zero;
+        }
         internal static IntPtr ExactObject(IntPtr value,IntPtr type)
         {
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
@@ -280,7 +303,7 @@ namespace DnoCoop.Il2Cpp
                 return Active.SpellFault=="ray-gone"?IntPtr.Zero:(IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)return Active.Missing ? IntPtr.Zero : (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)703)
-                return (IntPtr)(Active.CommandFault=="retired"?0:1);
+                return (IntPtr)(Active.CommandRetired || Active.CommandFault=="retired"?0:1);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)704)
                 return (IntPtr)(Active.CommandFault=="retired-target"?0:1);
             if(name=="get_Debug")return (IntPtr)81;
@@ -2591,7 +2614,7 @@ static partial class TestCoopSession
         if(focus==null || focus=="defense")
         {DefenseFailures();Run(2,"defense-drift");}
         if(focus==null || focus=="input")
-        {Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");}
+        {Driver.EventOwnership();Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");}
     }
 
     static void Main(string[] args)

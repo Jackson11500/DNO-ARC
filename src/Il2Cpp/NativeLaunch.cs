@@ -133,7 +133,7 @@ namespace DnoCoop.Il2Cpp
         internal enum Confirmation { Suppressed, Queued }
 
         internal Confirmation ConsumeConfirmed(IntPtr world,ulong serial,ulong displayed,IntPtr command,
-            BuildRequest preview,FormationPlan formation,bool viewUpdate)
+            BuildRequest preview,FormationPlan formation,bool viewUpdate,bool ownsEvent=false)
         {
             if(!Owner || busy || !installed || stopping || stopped || detached || failed ||
                 session==null || !session.Running || CurrentBoundary!=RootBoundary.None ||
@@ -145,7 +145,7 @@ namespace DnoCoop.Il2Cpp
                 if(world!=binding.Root.Value || !Armed(host,selected) || !OwnsWorld ||
                     (!host && !guest.Replica.FrozenAndBound))return Confirmation.Suppressed;
                 var input=NativeCommand.AtDispatch(serial,binding.Generation,displayed,command,preview,formation,false);
-                return session.QueueConfirmed(input)?Confirmation.Queued:Confirmation.Suppressed;
+                return session.QueueConfirmed(input,ownsEvent)?Confirmation.Queued:Confirmation.Suppressed;
             }
             catch(Exception error)
             {

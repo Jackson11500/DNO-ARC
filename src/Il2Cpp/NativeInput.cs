@@ -74,6 +74,61 @@ namespace DnoCoop.Il2Cpp
             return N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity)));
         }
 
+        // Only the final producer can transfer a completed, job-free event.
+        // Never infer ownership by scanning a live world's command query.
+        void CheckEvent(NativeCommand cmd,P m,P e,int revision,P count)
+        {
+            if(!world.Matches() || N.ValueCall(m,"get_World")!=world.Root.Value ||
+                revision!=N.Int(N.ValueCall(m,"get_Version")) || Token(e)!=cmd.Token || !Exists(m,e) ||
+                !components.Has(m,e,Tag) || components.Has(m,e,View) || components.Has(m,e,Prefab) ||
+                components.Has(m,e,Disabled))
+                throw new InvalidOperationException("Lost exclusive command entity");
+            int markers=0;
+            foreach(string key in NativeInput.Markers)
+                if(components.Has(m,e,NativeInput.Prefix+key))++markers;
+            int expected=2; // CommandDataTag and exactly one action.
+            if(components.Has(m,e,Target))++expected;
+            if(components.Has(m,e,Ground))++expected;
+            if(components.Has(m,e,Direction))++expected;
+            if(components.Has(m,e,Modifiers))++expected;
+            if(components.Has(m,e,Parameter))++expected;
+            if(markers!=1 || N.Int(N.LoadInvoke(count,N.Unbox(m),N.Unbox(e)))!=expected ||
+                revision!=N.Int(N.ValueCall(m,"get_Version")) || !world.Matches())
+                throw new InvalidOperationException("Unexpected command entity composition");
+        }
+
+        internal bool ConsumeOwned(NativeCommand cmd,Func<bool> copy,Action guard)
+        {
+            guard();
+            if(!cmd.ReadSelected || cmd.ViewUpdate || cmd.Entity==P.Zero || cmd.Token==0 ||
+                cmd.World!=world.Generation || !world.Matches())
+                throw new InvalidOperationException("Invalid command ownership");
+            P type=N.Class(Manager);
+            P count=N.ExactMethod(type,"GetComponentCount",false,"System.Int32",Entity);
+            P destroy=N.ExactMethod(type,"DestroyEntity",false,"System.Void",Entity);
+            using(var entity=new N.Ref(N.ExactObject(cmd.Entity,N.Class(Entity))))
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),type)))
+            {
+                P m=manager.Value,e=entity.Value;
+                int revision=N.Int(N.ValueCall(m,"get_Version"));
+                if(N.ValueCall(m,"get_World")!=world.Root.Value || Token(e)!=cmd.Token)
+                    throw new InvalidOperationException("Foreign command owner");
+                if(!Exists(m,e))return false; // Repeated delivery of a consumed event.
+                CheckEvent(cmd,m,e,revision,count);
+                bool queued=copy();
+                // All borrowed payloads and selection queries must have closed.
+                // Even a refused request must not fall through to native play.
+                guard();
+                CheckEvent(cmd,m,e,revision,count);
+                N.LoadInvoke(destroy,N.Unbox(m),N.Unbox(e));
+                guard();
+                if(!world.Matches() || N.ValueCall(m,"get_World")!=world.Root.Value ||
+                    Token(e)!=cmd.Token || Exists(m,e))
+                    throw new InvalidOperationException("Command retirement unconfirmed");
+                return queued;
+            }
+        }
+
         internal bool Read(NativeCommand cmd,Func<ulong,ulong> resolve,Func<NativeInput,bool> submit,out string reason)
         {
             reason="stale-command";

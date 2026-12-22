@@ -334,6 +334,8 @@ if($Members){
         'DNO.Main|Components.GateState|field|opened||System.Boolean',
         'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|toOpen||System.Boolean',
         'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|time||System.Single',
+        'Unity.Entities|Unity.Entities.EntityManager|method|GetComponentCount|1|System.Int32|Unity.Entities.Entity entity',
+        'Unity.Entities|Unity.Entities.EntityManager|method|DestroyEntity|1|System.Void|Unity.Entities.Entity entity',
         'DNO.Main|Components.Commands.CommandGroundPositionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandGroundDirectionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandParameterData|field|parameter||System.Int32',
@@ -409,7 +411,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 28$') -or !($lines -match '^Checks passed 20$')){
+    if(!($lines -match '^Guest checks passed 29$') -or !($lines -match '^Checks passed 21$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -552,6 +554,14 @@ if($ProcessPair) {
         }
         $ui=@($rows|Where-Object action -eq 'ui-command')
         $confirmed=@($rows|Where-Object action -eq 'ui-confirm')
+        $retired=@($rows|Where-Object action -eq 'ui-command-retired')
+        if(($retired.data.Serial -join ',') -ne ($confirmed.data.Serial -join ',') -or
+            @($rows|Where-Object action -eq 'ui-retire-failed').Count){throw "Missing $role command retirement"}
+        for($i=0;$i -lt $confirmed.Count;$i++){
+            if($confirmed[$i].line -ge $retired[$i].line -or
+                ($confirmed[$i].data.queued -and $retired[$i].line -ge $ui[$i].line) -or
+                $retired[$i].data.accepted -ne $confirmed[$i].data.queued){throw "Wrong $role retirement order"}
+        }
         $accepted=@($ui|Where-Object {$_.data.accepted})
         if($confirmed.Count -ne $ui.Count -or @($ui|Where-Object {!$_.data.deferred}).Count -or
             ($confirmed.data.Serial -join ',') -ne ($ui.data.Serial -join ',') -or

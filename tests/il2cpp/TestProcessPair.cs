@@ -60,6 +60,7 @@ static partial class TestCoopSession
             Click(d,d.Input("BuildingDestroyCommand",152),tick);
         }
         Wait(()=>d.UiRevision==5,tick);
+        Check(d.RetireCalls==4 && d.CommandRetired,"three confirmed actions and one refused replay consumed");
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
             d.Stock[1]==50 && d.Stock[2]==8 && d.Spent[1]==60 && d.Income[1]==60 &&
             d.Spent[2]==4 && d.Income[2]==4 && d.TownWrites==(d.Host?4:0) &&

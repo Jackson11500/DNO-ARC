@@ -637,13 +637,40 @@ namespace DnoCoop.Il2Cpp
 
         // The original command entity may disappear before the next ECS
         // boundary. Resolve it now and retain only the translated values.
-        internal bool QueueConfirmed(NativeCommand input)
+        internal bool QueueConfirmed(NativeCommand input,bool ownsEvent=false)
         {
             if(Thread.CurrentThread.ManagedThreadId!=owner || busy || !Running ||
                 !input.ReadSelected || driver.CurrentBoundary!=RootBoundary.None)return false;
             busy=true;
-            try { return ReadInput(input,true); }
-            catch(Exception error) { trace.Failure(error); throw; }
+            try
+            {
+                if(!ownsEvent)return ReadInput(input,true);
+                CheckInputSource(true);
+                if(inputReader==null)inputReader=new NativeCommandReader(driver.WorldBinding);
+                var elapsed=System.Diagnostics.Stopwatch.StartNew();
+                bool copied=false;
+                bool accepted=inputReader.ConsumeOwned(input,()=>{
+                    copied=true;
+                    return ReadInput(input,true);
+                },()=>{
+                    CheckInputSource(true);
+                    if(units.LocalId(input.Token)!=0)
+                        throw new InvalidOperationException("Command aliases a mapped actor");
+                });
+                if(copied && trace.Sample(accepted?28:29))trace.Event("ui-command-retired",
+                    new {input.Serial,accepted,ms=elapsed.ElapsedMilliseconds});
+                return accepted;
+            }
+            catch(Exception error)
+            {
+                if(ownsEvent)
+                {
+                    controls.Clear();
+                    trace.Event("ui-retire-failed",new {input.Serial});
+                }
+                trace.Failure(error);
+                throw;
+            }
             finally { busy=false; }
         }
 

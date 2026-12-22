@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[16];
+        readonly int[] samples=new int[17];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -177,6 +177,7 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid paused actor": reason="pause-actor";break;
                     case "Pause acknowledgement timeout": reason="pause-timeout";break;
                     case "Town balance mismatch": reason="stock-mismatch";break;
+                    case "Building control mismatch": reason="building-control-mismatch";break;
                     case "Invalid town revision": reason="town-revision";break;
                     case "Ambiguous town settlement": reason="town-settlement";break;
                     case "Town delivery timeout": reason="town-timeout";break;

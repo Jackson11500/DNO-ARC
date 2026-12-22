@@ -25,6 +25,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static P PingField(int id,string field)
         {
+            if(id==601 && field=="globalAutoRepairOn" && Active.Host)
+                return (P)(((Active.ControlFlags[0]&128)!=0 ^ Active.ControlFault=="maintenance-global")?6401:6400);
             if(id==601 && field=="cellSize")return Number(2);
             if(id==601 && field=="playableMapCellSize")return Number(Active.BadBounds?-1:80);
             if(id==602)

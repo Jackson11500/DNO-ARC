@@ -90,7 +90,7 @@ namespace DnoCoop.Il2Cpp
                 // Command tags may have no storage. Read their type, never a
                 // component payload or an assumed offset for a zero-size tag.
                 P marker=P.Zero;
-                bool globalSpell=false;
+                bool independent=false;
                 if(components.Has(m,e,View)){reason="preview";return false;}
                 reason="ambiguous-command";
                 foreach(string key in NativeInput.Markers)
@@ -99,7 +99,8 @@ namespace DnoCoop.Il2Cpp
                     if(!components.Has(m,e,name))continue;
                     if(marker!=P.Zero)return false;
                     marker=N.Class(name);
-                    globalSpell=key.StartsWith("SpellCommands.",StringComparison.Ordinal);
+                    independent=key.StartsWith("SpellCommands.",StringComparison.Ordinal) ||
+                        key=="GateAllOpenCloseCommand" || key=="AutoRepairGlobalCommand";
                 }
                 if(marker==P.Zero){reason="unknown-command";return false;}
                 using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
@@ -110,10 +111,10 @@ namespace DnoCoop.Il2Cpp
                 using(var target=Optional(m,debug.Value,e,Target))
                 {
                     reason="stale-selection";
-                    // Ground spells do not consume any unit selection. A
-                    // retired unrelated soldier cannot retarget or block one.
-                    var selected=globalSpell?null:cmd.SelectionTokens;
-                    if(!globalSpell && cmd.ReadSelected)
+                    // Global actions and ground spells do not consume the
+                    // current selection or require an unrelated unit to live.
+                    var selected=independent?null:cmd.SelectionTokens;
+                    if(!independent && cmd.ReadSelected)
                     {
                         if(selected!=null)return false;
                         if(selection==null)selection=new NativeSelection();
@@ -187,6 +188,8 @@ namespace DnoCoop.Il2Cpp
             "WorkersDistributionLimitChangeCommand","WorkersRadiusChangeCommand","WorkLinkSetCommand",
             "BuildingConstructionPauseCommand","BuildingQueueUpCommand","ResourceRestrictionCommand",
             "MarketDealCommand","ToggleMarketDealRepeatStateCommand",
+            "BuildingRepairCommand","BuildingAutoRepairCommand","AutoRepairGlobalCommand",
+            "GateToggleCommand","GateAllOpenCloseCommand",
             "UnitTrainerFlagSetCommand","UnitTrainCommand","UnitTrainCancelCommand",
             "ResearchCommands.RunResearchCommand","ResearchCommands.CloseResearchCommand",
             "BuildingCommands.TowerSwitchPlaceCommand","UnitCommands.UnitToTowerCommand",
@@ -338,6 +341,11 @@ namespace DnoCoop.Il2Cpp
                 case "SpellCommands.SpellCastCommand":
                 case "SpellCommands.SpellTargetMoveCommand":
                 case "SpellCommands.SpellCancelCommand":return SpellInput(key,input);
+                case "GateToggleCommand":return MaintenanceInput(input,c,BuildingAction.Gate);
+                case "GateAllOpenCloseCommand":return MaintenanceInput(input,c,BuildingAction.AllGates);
+                case "BuildingRepairCommand":return MaintenanceInput(input,c,BuildingAction.Repair);
+                case "BuildingAutoRepairCommand":return MaintenanceInput(input,c,BuildingAction.AutoRepair);
+                case "AutoRepairGlobalCommand":return MaintenanceInput(input,c,BuildingAction.GlobalAutoRepair);
                 case "MarketDealCommand":return MarketInput(c,input,false);
                 case "ToggleMarketDealRepeatStateCommand":return MarketInput(c,input,true);
                 case "ConstructionCommands.ConstructionBuildCommand":

@@ -159,6 +159,8 @@ namespace DnoCoop.Il2Cpp
             if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
             check();
             if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            if(order.Operation==Operation.ManageBuilding && MaintenanceAction(order.Management.Action))
+                return MaintenanceOrder(order,slot);
             if(order.Operation==Operation.GlobalSpell)return SpellOrder(order,slot);
             if(order.Operation==Operation.Pickup)return Pickup(order,slot);
             if(order.Operation==Operation.Trade || order.Operation==Operation.SetMarketRepeat)return MarketOrder(order,slot);
@@ -362,6 +364,7 @@ namespace DnoCoop.Il2Cpp
                     tokens.Remove(id);
                     cells.Remove(id);
                     buildingFlags.Remove(id);
+                    gates.Remove(id);
                     facing.Remove(id);
                     trainers.Remove(id);
                     management.Remove(id);
@@ -381,6 +384,8 @@ namespace DnoCoop.Il2Cpp
                 else Require(buildings.ContainsKey(id) && buildings[id]==prefab && Live(id) &&
                     facing[id]==p.Building.Orientation);
                 buildingFlags[id]=p.Building.Flags;
+                if((p.Building.Gate.Flags&GatePresent)!=0)gates[id]=p.Building.Gate;
+                else gates.Remove(id);
                 if(world.IsSection(prefab))
                 {
                     var b=p.Building;
@@ -447,6 +452,7 @@ namespace DnoCoop.Il2Cpp
             check();
             revision=stock.Version;
             SpellTrace(changes);
+            ControlTrace(changes);
             if(revision==1){initial=null;opening=null;}
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
@@ -456,7 +462,7 @@ namespace DnoCoop.Il2Cpp
                     trainers=trainers.Count, wood=stock.Values[5], stone=stock.Values[9], money=stock.Values[17] });
         }
 
-        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0)
+        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null)
         {
             check();
             ulong next=checked(revision+1);
@@ -464,6 +470,9 @@ namespace DnoCoop.Il2Cpp
             foreach(var p in world.CaptureTown(baseline,next))
             {
                 Require(p!=null && IsTown(p) && p.Kind!=MessageKind.Resources && outbound.Count<Limit-1);
+                if(p.Kind==MessageKind.BuildingManagement && p.Management!=null && p.Management.Building==0 &&
+                    NativeTown.GlobalRepair()!=((p.Management.Flags&GlobalRepairOn)!=0))
+                    throw new InvalidOperationException("Building control mismatch");
                 if(p.Kind==MessageKind.GlobalSpellState)
                 {
                     Require(p.GlobalSpell!=null);
@@ -477,7 +486,8 @@ namespace DnoCoop.Il2Cpp
             var stock=native.Stock(next,null);
             var end=Protocol.Encode(new Packet{Kind=MessageKind.Resources,Epoch=epoch,Resources=stock},6);
             var updates=changes.ToArray();
-            if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
+            if(controlChanges!=null)MaintenanceSettlement(settlement,updates,controlChanges);
+            else if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
             else if(settlement!=null)CheckSettlement(settlement,updates);
             Accept(updates,stock);
             outbound.Enqueue(end);

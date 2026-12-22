@@ -8,9 +8,9 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、建筑维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -117,6 +117,14 @@
 房主在既有可靠出生流程读取原生 Summoned 标记，保持该实体整段生命周期的解散限制。退场时先清标记也不能返还居民。客机只接收出生、状态和一次终止删除，不启动计时。初次生成和到期仍由房主的原版系统通过 CollectChanges 报告，不根据施法请求自行生成单位或猜测寿命。
 
 -Scenario summon 从客机暂停施法开始，另一名客机恢复，房主报告出生。三人轮流指挥同一支部队，清除标记后再尝试解散，最后核对共享库存、人口、到期删除和旧指令。查看房主 summon-born、summon-retired 及两端 spawn、retire。当前只覆盖符合原有无乘员、无父实体步兵约束的新增单位。真实预制体和原生生成时序待测。
+
+## 城门、维修和自动维修
+
+GateToggleCommand、GateAllOpenCloseCommand、BuildingRepairCommand、BuildingAutoRepairCommand 和 AutoRepairGlobalCommand 都从原版确认事件进入。单门按正在前往的状态取反，多选在全部已开启时关闭，否则统一开启。全图开关按 GateParameterType 的 Open 和 Close 取值。全局操作不依赖当前选择。请求携带绝对目标，两个客机同时开门只执行一次。不同玩家可交叉操作同一建筑。全图开门只作用于本阵营已建成的城门。
+
+暂按 GateVisualState.Flags 的 1、2、4、8 位值表示存在、已开、移动中和正打开。BuildingManagementRecord.Flags 的 32、64 是单栋维修和自动维修，128 用于全局自动维修。房主从 CommonState.globalAutoRepairOn 核对原版开关。维修核对原版此次立即收取或实际可退的报价，后续消耗继续由房主模拟。更新缺项、方向错误或账目不符会终止交接。两端比对 building-control、gate-publish、gate-apply、management-publish 和 management-apply，失败查 building-control-mismatch。
+
+-Scenario maintenance 覆盖同时开门、旧选择、跨玩家撤销、余额不足、暂停、多选及异常回执。合成报价与动画标志只验证联机契约，游戏的操作参数、原版执行器、价格、动画时序和显示仍待实测。
 
 ## 仍缺的原生适配
 

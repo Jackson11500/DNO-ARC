@@ -28,6 +28,7 @@ namespace DnoCoop.Il2Cpp
         bool PickupPending(ulong id,ulong token);
         bool KnownBuilding(int prefab);
         bool IsSection(int prefab);
+        bool SharedGate(ulong id,int prefab);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);
         CommandResult ExecuteTown(CommandEnvelope order,byte player);
         IEnumerable<Packet> CaptureTown(bool initial,ulong version);
@@ -148,7 +149,8 @@ namespace DnoCoop.Il2Cpp
                     }
                 }
             }
-            if(alreadySet && request.Operation==Operation.SetMarketRepeat)
+            if(alreadySet && (request.Operation==Operation.SetMarketRepeat ||
+                request.Operation==Operation.ManageBuilding))
                 return new CommandResult{Code=ResultCode.Committed,Applied=1};
             var before=new int[Names.Length];
             var after=new int[Names.Length];

@@ -18,6 +18,7 @@ namespace DnoCoop.Il2Cpp
         internal static int EnumInt(string type,string name)
         {
             if(type=="UnityEngine.KeyCode" && name=="J")return 106;
+            if(type=="Utility.EnumsStorage.GateParameterType")return name=="Open"?30:31;
             if(type==NativeBattle.SkillType)return 1<<((int)(HumanSkill)Enum.Parse(typeof(HumanSkill),name)+3);
             if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
             return name=="Defend"?10:name=="DefendPriority"?11:name=="Stop"?2:name=="Hold"?3:-1;
@@ -359,6 +360,15 @@ static partial class TestCoopSession
             ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
+            if(ControlOrder(c))
+            {
+                if(c.Management.Action==BuildingAction.Repair)
+                {
+                    Quote[1]=c.Management.Value==1?RepairCost:1;
+                    price=new Native.Ref((P)50);
+                }
+                return ResultCode.Committed;
+            }
             if(c.Operation==Operation.GlobalSpell)
             {
                 if(c.Spell.Action!=SpellAction.Cast)return ResultCode.Committed;
@@ -439,6 +449,7 @@ static partial class TestCoopSession
             if(!Host || !TownTest)throw new Exception("non-host execution");
             ++TownWrites;
             var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
+            if(ControlOrder(c))return ExecuteControl(c);
             if(c.Operation==Operation.GlobalSpell)return ApplySpell(c,player);
             if(c.Operation==Operation.Pickup)
             {
@@ -610,7 +621,7 @@ static partial class TestCoopSession
                     ++Residents;
                     if(p.Spawn.State.Id==525){++People;++Dismissals;}
                 }
-                else if(p.Management!=null){Workers=p.Management.Workers.Length;WorkPoint=p.Management.ResourceSource;}
+                else if(p.Management!=null){Workers=p.Management.Workers.Length;WorkPoint=p.Management.ResourceSource;ControlFlags[p.Management.Building]=p.Management.Flags;}
                 else if(p.Training!=null)
                 {
                     if(p.Training.Building==999)SecondQueue=p.Training;

@@ -896,6 +896,8 @@ static partial class TestCoopSession
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault!=null && fault.StartsWith("maintenance",StringComparison.Ordinal))
+            {MaintenancePlay(drivers,sessions,poll,fault);return;}
             if(fault=="summon"){SummonPlay(drivers,sessions,poll);return;}
             if(fault=="fogview")
             {
@@ -1532,6 +1534,8 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="maintenance")
+        {Run(3,"maintenance");Run(2,"maintenance-missing");Run(2,"maintenance-gate");Run(2,"maintenance-global");}
         if(focus==null || focus=="summon")Run(3,"summon");
         if(focus==null || focus=="spells")
         {

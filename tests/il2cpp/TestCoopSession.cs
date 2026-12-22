@@ -653,6 +653,7 @@ namespace DnoCoop.Il2Cpp
             if(!guard() || container!=(IntPtr)3 || menu!=Native.Active.Menu || Native.Active.Received==null)
                 throw new Exception("unfenced replica load");
             ++Native.Active.Loads;
+            if(Native.Active.LoaderFault=="submitted-fault")throw new InvalidOperationException("owned native request");
         }
         internal static bool ReleaseAfterUnload(IntPtr menu){return menu==(IntPtr)200;}
     }
@@ -922,6 +923,7 @@ static partial class TestCoopSession
                     case "kind":orders[1].TargetKind=SavedOrderTarget.PickableOrdinal;break;
                 }
             }
+            if(LoaderFault=="prepare-fault")throw new InvalidOperationException("unsubmitted guest map");
             Received=path;
             if(OpeningSpellFault=="payload")baseline.Spells.Summons=new[]{new SavedSummon{Count=1}};
             if(FogFault=="guest-mutate")baseline.Explored[0]^=1;
@@ -2634,6 +2636,8 @@ static partial class TestCoopSession
                 Run(2,"running-"+role+"-retired");
                 Run(2,"running-"+role+"-changed");
             }
+            Run(2,"schedule-guest-prepare-fault");
+            Run(2,"schedule-guest-submitted-fault");
             Run(2,"running-host-unloading");
             Run(2,"running-guest-missing");
             Run(2,"running-guest-drift");

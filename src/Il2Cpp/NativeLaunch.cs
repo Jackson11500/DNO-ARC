@@ -298,7 +298,7 @@ namespace DnoCoop.Il2Cpp
             get
             {
                 if(!Owner || !stopped || session==null || session.WorldSubmitted ||
-                    SimulatedSteps!=0 || (!host && Replica.Sequence!=0) ||
+                    SimulatedSteps!=0 || (!host && Replica.Sequence!=0 && Replica.Sequence!=binding.Generation) ||
                     game.WorldBinding!=binding || game.Menu!=menu ||
                     !NativeLoad.IdleMenu(menu,origin,binding.RawSequence))return false;
                 if(!reportedIdle){reportedIdle=true;Report("cancelled-in-menu");}

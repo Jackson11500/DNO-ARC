@@ -365,11 +365,69 @@ static partial class TestCoopSession
             "claim failure cannot open a world or leak its transport "+fault);
     }
 
+    // Drive one real guest schedule while the other side supplies a
+    // complete authenticated map on its ordinary fenced test boundaries.
+    static void GuestTransferFailure(bool submitted,Driver[] drivers,Room[] rooms,string dir,SessionManifest identity)
+    {
+        var host=drivers[0];
+        var guest=drivers[1];
+        host.Tick=host.LocalSteps=0;
+        host.Released=true;
+        guest.LoaderFault=submitted?"submitted-fault":"prepare-fault";
+        Native.Active=host;
+        using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
+        {
+            var launch=guest.Schedule(rooms[1]);
+            var loop=RootDispatch.Active;
+            Check(launch.Poll(1,false) && launch.ReadyToAttach,"install isolated guest before transfer");
+            var target=launch.Attach(dir,identity);
+            Wait(()=>launch.Faulted,()=>{
+                Native.Active=host;
+                host.CurrentBoundary=RootBoundary.Initialization;
+                source.BeforeInitialization();
+                host.CurrentBoundary=RootBoundary.Simulation;
+                source.Boundary();
+                Native.Active=guest;
+                loop.Frame();
+            });
+            Check(guest.Validated>0 && guest.Replica.Sequence==guest.Generation &&
+                target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
+                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==0,
+                "guest failure at native submission boundary "+submitted);
+            guest.MenuBusy=true;
+            Check(launch.Poll(2,true),"hold guest during failed transfer");
+            loop.Frame();
+            Check(launch.Poll(3,false) && !loop.Closing && !launch.CanRelease &&
+                (submitted || guest.World.UnloadSteps==0),"never unload an unrelated scene");
+            guest.MenuBusy=false;
+            loop.Frame();
+            if(submitted)
+            {
+                Check(launch.Poll(4,false) && !launch.CanRelease && !loop.Closing &&
+                    guest.World.UnloadSteps>0,"empty menu cannot release a submitted request");
+                guest.Unloaded=true;
+                guest.World.Removed=guest.Generation;
+                loop.Frame();
+            }
+            Check(launch.Poll(5,false) && launch.CanRelease && loop.Closing &&
+                (submitted || !guest.Unloaded && guest.World.UnloadSteps==0),
+                "only unsubmitted guest cancels through original idle menu");
+            Check(!launch.Poll(6,false) && loop.Simulations==0 && RootDispatch.Active==null &&
+                guest.Stopped==1 && guest.World.Starts==0,"failed guest transfer releases schedule once");
+            Native.Active=host;
+        }
+    }
+
     static void ScheduledFailure(string fault,Driver[] drivers,Room[] rooms,string dir,SessionManifest identity)
     {
         bool host=fault.StartsWith("schedule-host-",StringComparison.Ordinal);
         var d=drivers[host?0:1];
         var room=rooms[host?0:1];
+        if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault")
+        {
+            GuestTransferFailure(fault=="schedule-guest-submitted-fault",drivers,rooms,dir,identity);
+            return;
+        }
         drivers[host?1:0].Stop();
         Native.Active=d;
         if(fault=="schedule-guest-identity")

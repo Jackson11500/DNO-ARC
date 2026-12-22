@@ -479,7 +479,6 @@ namespace DnoCoop.Il2Cpp
             if(host || baseline==null || facts==null || !replica.IsolatedAtBoundary)
                 throw new InvalidOperationException("Unprotected world load");
             P menu=Preflight();
-            submitted=true;
             trace.FrozenTick=tick;
             if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
             trace.Mark("materialize-verified-map");
@@ -505,7 +504,11 @@ namespace DnoCoop.Il2Cpp
                 frozenQueues.Verify(baseline.Commands,facts.PickableCount);
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
                 trace.Mark("native-load");
-                NativeLoad.Begin(menu,container.Value,selected.Freeze(),Isolated);
+                // The local rebuild above creates no native load request.
+                // From this call on even an exception may leave one alive.
+                var approved=selected.Freeze();
+                submitted=true;
+                NativeLoad.Begin(menu,container.Value,approved,Isolated);
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
             }
         }
@@ -590,6 +593,9 @@ namespace DnoCoop.Il2Cpp
                 if(binding!=null && (binding!=hooks.WorldBinding || binding.Root.Value==P.Zero ||
                     binding.Generation!=replica.Sequence))
                     throw new InvalidOperationException("Lost original replica binding during unload");
+                // An isolated guest can reject the pair before the loader
+                // ever owns it. Do not drive the unloader against a busy menu.
+                if(!submitted && replica.Sequence!=0 && !hooks.CanRelease)return false;
                 if(!replica.UnloadStep())return false;
                 ReleaseBinding();
             }

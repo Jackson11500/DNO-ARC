@@ -146,7 +146,8 @@ static partial class TestCoopSession
             Wait(()=>session.TimeState.Version==4 && !d.Paused && d.EnemyHp==75,tick);
             if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),"guest acknowledges damage through second pause");
             Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
-            Check(launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&
+            Check((host?d.TransformWrites==0:d.TransformSetters==1 && d.TransformWrites>0 && !d.TransformReady) &&
+                launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&
                 RootDispatch.Active.Simulations==(int)d.LocalSteps && (host? d.Applied==1 && d.LocalSteps==launch.CompletedTick :
                 d.Applied==0 && d.LocalSteps==0),"host applied damage once at tick "+launch.CompletedTick);
             if(host)

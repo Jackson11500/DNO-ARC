@@ -20,6 +20,7 @@ namespace DnoCoop.Il2Cpp
     // The actual CLR closes and invokes these overloads. This verifies
     // overload selection, boxing and the transaction, not IL2CPP AOT code.
     struct Entity { internal Type Type; }
+    struct DisplayTransform { internal float X,Scale; }
     struct LoadData { internal Wrapper Value; }
     struct LoadSceneData { internal int Index, Mode; }
     sealed class Wrapper { internal P Save; }
@@ -29,6 +30,15 @@ namespace DnoCoop.Il2Cpp
         public void SetComponentData<T>(int system, T data) { throw new Exception("SystemHandle overload"); }
         public void SetComponentData<T>(Entity entity, T data)
         {
+            if(typeof(T)==typeof(DisplayTransform))
+            {
+                var copy=(DisplayTransform)(object)data;
+                if(entity.Type!=typeof(T) || copy.X!=14.5f || copy.Scale!=.25f ||
+                    Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe transform write");
+                Native.Events+="t";
+                if(Native.Fault=="transform invoke")throw new InvalidDataException("setter failure");
+                return;
+            }
             if (entity.Type != typeof(T) || Native.State != 4 || !Native.Fenced)
                 throw new Exception("Unexpected ECS target or time");
             if (typeof(T) == typeof(LoadData))
@@ -82,6 +92,15 @@ namespace DnoCoop.Il2Cpp
             return (P)(objects.Count - 1);
         }
         static object Get(P value) { return objects[(int)value]; }
+        internal static void VerifyTransform(Action guard)
+        {
+            using(var setter=NativeLoad.TransformSetter())
+            {
+                P entity=Box(new Entity{Type=typeof(DisplayTransform)});
+                P transform=Box(new DisplayTransform{X=14.5f,Scale=.25f});
+                NativeLoad.WriteTransform(setter,Manager,entity,transform,guard);
+            }
+        }
         internal static void Reset(string fault)
         {
             if (Pins != 0 || Entities.Count != 0) throw new Exception("Leaked fixture state");
@@ -120,6 +139,7 @@ namespace DnoCoop.Il2Cpp
             {
                 case "Unity.Entities.EntityManager": return Box(typeof(FakeManager));
                 case "Unity.Entities.Entity": return Box(typeof(Entity));
+                case "Unity.Transforms.LocalTransform": return Box(typeof(DisplayTransform));
                 case Raw + "LoadData": return Box(typeof(LoadData));
                 case Raw + "LoadSceneData": return Box(typeof(LoadSceneData));
                 case "System.Void": return Box(typeof(void));
@@ -446,6 +466,25 @@ namespace DnoCoop.Il2Cpp
             NativeLoad.Inspect(s => message = s);
             Check(message.Contains("matched") && Native.Mutations == 0 && !Native.Fenced && Native.Pins == 0, "read-only inspection");
             if (args.Length != 0) Native.Verify(args[0]);
+            foreach(string fault in new[]{"ok","AOT","transform invoke","before","after"})
+            {
+                Native.Reset(fault);
+                Native.Fenced=true;
+                bool success=false;
+                int fences=0;
+                try
+                {
+                    Native.VerifyTransform(()=>{
+                        ++fences;
+                        if(fault=="before" || fault=="after" && fences==2)throw new InvalidDataException("lost guest guard");
+                    });
+                    success=true;
+                }
+                catch(InvalidDataException){}
+                Check(success==(fault=="ok") && Native.Events==(fault=="before" || fault=="AOT"?"":"t") &&
+                    fences==(fault=="AOT"?0:fault=="before" || fault=="transform invoke"?1:2) &&
+                    Native.Pins==0 && Native.Mutations==0 && Native.Entities.Count==0,"exact transform setter and guard "+fault);
+            }
             foreach (string fault in new[] { "catalog", "rejoin", "thread", "game", "editor", "ABI", "AOT", "world",
                 "version", "map", "difficulty", "embedded", "sandbox", "grid", "seed", "preset", "growth", "perks",
                 "index", "reference", "changed", "Components.RawComponents.LoadData", "Components.RawComponents.LoadSceneData",

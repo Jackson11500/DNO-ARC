@@ -88,9 +88,9 @@ namespace DnoCoop.Il2Cpp
         // Resolve the public generic Entity overload in the game's runtime.
         // SystemHandle has the same arity. Require a single exact definition,
         // then check the closed parameters before any structural change.
-        static P Setter(Contract contract)
+        static P Setter(P methods)
         {
-            P methods = contract.Keep(N.Call(N.TypeOf(Manager), "GetMethods")), found = P.Zero;
+            P found = P.Zero;
             int length = Count(methods, 4096);
             for (int i = 0; i < length; ++i)
             {
@@ -118,6 +118,31 @@ namespace DnoCoop.Il2Cpp
                 N.Call(At(parameters, 0), "get_ParameterType") == N.TypeOf(Entity) &&
                 N.Call(At(parameters, 1), "get_ParameterType") == arg, "unavailable setter for " + type);
             return closed;
+        }
+
+        const string Transform="Unity.Transforms.LocalTransform";
+
+        // Share the exact Entity overload resolver with the scene loader,
+        // without acquiring any loading state or creating a new entity.
+        internal static N.Ref TransformSetter()
+        {
+            N.ValueClass(N.Class(Transform));
+            using(var methods=new N.Ref(N.Call(N.TypeOf(Manager),"GetMethods")))
+            using(var setter=new N.Ref(Setter(methods.Value)))
+                return new N.Ref(Close(setter.Value,Transform));
+        }
+
+        internal static void WriteTransform(N.Ref setter,P manager,P entity,P transform,Action fence)
+        {
+            N.ExactObject(manager,N.Class(Manager));
+            N.ExactObject(entity,N.Class(Entity));
+            N.ExactObject(transform,N.Class(Transform));
+            using(var args=N.PinnedArray("System.Object",new[]{entity,transform}))
+            {
+                fence();
+                N.Call(setter.Value,"Invoke",manager,args.Value);
+                fence();
+            }
         }
 
         sealed class Contract : IDisposable
@@ -175,7 +200,8 @@ namespace DnoCoop.Il2Cpp
                 destroy = N.ExactMethod(manager, "DestroyEntity", false, "System.Void", Entity);
                 try
                 {
-                    P setter = Keep(Setter(this));
+                    P methods = Keep(N.Call(N.TypeOf(Manager), "GetMethods"));
+                    P setter = Keep(Setter(methods));
                     loadSetter = Keep(Close(setter, Load));
                     sceneSetter = Keep(Close(setter, Scene));
                 }

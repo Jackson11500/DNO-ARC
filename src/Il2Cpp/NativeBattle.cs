@@ -60,11 +60,13 @@ namespace DnoCoop.Il2Cpp
             Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
             Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
+        N.Ref transformSetter;
         bool disposed;
 
         public void Dispose()
         {
             disposed=true;
+            if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
             if(rayComponents!=null)rayComponents.Dispose();
             if(buildingComponents!=null)buildingComponents.Dispose();
@@ -127,6 +129,20 @@ namespace DnoCoop.Il2Cpp
                     N.ReadUInt64(N.Field(Value,"m_RawData"))!=token)
                     throw new InvalidOperationException("Stale combat component");
                 return N.Bool(N.ValueCall(manager.Value,"Exists",N.Unbox(Value)));
+            }
+
+            void DisplayFence()
+            {
+                battle.check();
+                if(battle.host || battle.disposed || !Current() || !Has(Transform))
+                    throw new InvalidOperationException("Stale combat component");
+            }
+
+            internal void SetTransform(P component)
+            {
+                DisplayFence();
+                if(battle.transformSetter==null)battle.transformSetter=NativeLoad.TransformSetter();
+                NativeLoad.WriteTransform(battle.transformSetter,manager.Value,Value,component,DisplayFence);
             }
 
             internal bool Has(string name)
@@ -234,8 +250,21 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        // Mutate only a local copy. Preserve Scale, and leave Health, AI and
-        // death processing untouched. Presentation consumes the copy now.
+        // Only the existing root's LocalTransform may be changed. Re-read
+        // position, orientation and untouched scale before visual effects.
+        static void VerifyTransform(Actor actor,StateRecord state,float scale)
+        {
+            using(var transform=actor.Copy(Transform))
+            using(var position=Field(transform.Value,"Position",Vector))
+            using(var rotation=Field(transform.Value,"Rotation",Quaternion))
+            using(var v=Field(rotation.Value,"value",Rotation))
+                if(Read(position.Value,"x")!=state.X || Read(position.Value,"y")!=state.Y ||
+                    Read(position.Value,"z")!=state.Z || Read(v.Value,"x")!=state.RotationX ||
+                    Read(v.Value,"y")!=state.RotationY || Read(v.Value,"z")!=state.RotationZ ||
+                    Read(v.Value,"w")!=state.RotationW || Read(transform.Value,"Scale")!=scale)
+                    throw new InvalidOperationException("Replica transform readback mismatch");
+        }
+
         internal void Display(StateRecord state,ulong token)
         {
             if(host) throw new InvalidOperationException("Host cannot apply replica transform");
@@ -245,6 +274,7 @@ namespace DnoCoop.Il2Cpp
             using(var rotation=Field(transform.Value,"Rotation",Quaternion))
             using(var v=Field(rotation.Value,"value",Rotation))
             {
+                float scale=Read(transform.Value,"Scale");
                 N.PutFloat(position.Value,"x",state.X);
                 N.PutFloat(position.Value,"y",state.Y);
                 N.PutFloat(position.Value,"z",state.Z);
@@ -255,9 +285,11 @@ namespace DnoCoop.Il2Cpp
                 N.PutValue(rotation.Value,"value",v.Value);
                 N.PutValue(transform.Value,"Rotation",rotation.Value);
                 N.PutValue(transform.Value,"Position",position.Value);
+                actor.SetTransform(transform.Value);
+                VerifyTransform(actor,state,scale);
                 check();
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
-                world.DisplayUnit(state,token,transform.Value);
+                world.DisplayUnit(state,token);
                 if(!actor.Current())throw new InvalidOperationException("Stale combat component");
             }
         }

@@ -214,6 +214,18 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==13 && name=="Scale")
+            {
+                scalar=Active.TransformReady && Active.TransformFault=="scale"?1f:.25f;
+                return (IntPtr)17;
+            }
+            if(Active.TransformReady && (v==14 || v==16) && "xyzw".Contains(name))
+            {
+                int index=(v==14?0:3)+"xyzw".IndexOf(name);
+                scalar=Active.ShownPose[index];
+                if(index==0 && Active.TransformFault=="position" || index==6 && Active.TransformFault=="rotation")++scalar;
+                return (IntPtr)17;
+            }
             if(v>=810 && v<=815)return MoveField(v,name);
             if(v==19 || v>=800 && v<=803)
             {
@@ -296,7 +308,7 @@ namespace DnoCoop.Il2Cpp
         internal static void PutFloat(IntPtr obj,string name,float value)
         {
             if(Active.Host || (obj!=(IntPtr)14 && obj!=(IntPtr)16))throw new Exception("unsafe component write");
-            if(obj==(IntPtr)14 && name=="x")Active.ShownX=value;
+            Active.NextPose[(obj==(IntPtr)14?0:3)+"xyzw".IndexOf(name)]=value;
             ++Active.Writes;
         }
         internal static void PutValue(IntPtr obj,string name,IntPtr value)
@@ -377,6 +389,27 @@ namespace DnoCoop.Il2Cpp
     }
     internal static class NativeLoad
     {
+        internal static Native.Ref TransformSetter()
+        {
+            if(Native.Active.Host || ++Native.Active.TransformSetters!=1)throw new Exception("invalid transform method lifetime");
+            return new Native.Ref((IntPtr)889);
+        }
+        internal static void WriteTransform(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
+        {
+            var d=Native.Active;
+            if(setter.Value!=(IntPtr)889 || manager!=(IntPtr)2 || entity!=(IntPtr)11 || value!=(IntPtr)13 ||
+                d.Host || d.CurrentBoundary!=RootBoundary.Simulation || !d.Replica.FrozenAndBound ||
+                !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || d.Writes!=10 || d.TransformReady)
+                throw new Exception("unsafe transform invocation");
+            if(d.TransformFault=="before")++d.Version;
+            fence();
+            ++d.TransformWrites;
+            d.ShownPose=(float[])d.NextPose.Clone();
+            d.TransformReady=true;
+            if(d.TransformFault=="after")++d.Version;
+            if(d.TransformFault=="gone")d.Missing=true;
+            fence();
+        }
         internal static void Begin(IntPtr menu,IntPtr container,LobbySelection selected,Func<bool> guard)
         {
             if(!guard() || container!=(IntPtr)3 || menu!=Native.Active.Menu || Native.Active.Received==null)
@@ -622,7 +655,10 @@ static partial class TestCoopSession
         }
         public ulong Subject;
         public int Writes,Built;
-        public float ShownX;
+        internal string TransformFault;
+        internal bool TransformReady;
+        internal float[] NextPose=new float[7],ShownPose;
+        internal int TransformSetters,TransformWrites;
         public bool Missing,BadRaw,Hidden,Full,HideAfterPrepare,BadBox;
         public string CombatFault;
         public Native.Ref ReadUnitEntity(ulong id,ulong generation)
@@ -773,10 +809,12 @@ static partial class TestCoopSession
         }
         public ulong UnitGeneration(ulong id) { return !Bound ? 0UL : id==42 ? Friendly : id==71 && Enemy ? EnemyToken :
             id==420 && Recruit ? (Host?1700UL:1900UL) : 0UL; }
-        public void DisplayUnit(StateRecord record,ulong generation,IntPtr transform)
+        public void DisplayUnit(StateRecord record,ulong generation)
         {
-            if(transform!=(IntPtr)13 || Writes!=10 || ShownX!=record.X)throw new Exception("incomplete transform");
+            if(!TransformReady || Writes!=10 || !ShownPose.SequenceEqual(new[]{record.X,record.Y,record.Z,
+                record.RotationX,record.RotationY,record.RotationZ,record.RotationW}))throw new Exception("incomplete transform");
             Writes=0;
+            TransformReady=false;
             if(Host || !Bound || !Released || generation!=UnitGeneration(record.Id) || generation==0)
                 throw new Exception("state authority");
             if(record.Id==71){EnemySamples++;EnemyHp=record.Health;return;}
@@ -1168,13 +1206,41 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
-                Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins && drivers[0].PagePins<=1 &&
+                Native.Pins-Native.ComponentPins==2*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters) && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
                 Native.ComponentPins<=7+players*(18+NativeBattle.SkillComponents.Length),
                 "one world and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault!=null && fault.StartsWith("pose-",StringComparison.Ordinal))
+            {
+                string issue=fault.Substring(5);
+                var h=drivers[0];var g=drivers[1];
+                int shown=g.Displayed,prior=g.TransformWrites;
+                g.TransformFault=issue;
+                h.Position=29;h.Hp=55;h.Sample=1;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before position update");
+                if(issue=="ok")
+                {
+                    Wait(()=>g.Position==29 && g.Hp==55,poll);
+                    h.Position=83;h.Sample=2;
+                    Wait(()=>g.Position==83,poll);
+                    Check(h.TransformSetters==0 && g.TransformSetters==1 && g.TransformWrites>=prior+2 &&
+                        g.TransformWrites==g.Displayed && g.LocalSteps==0 && !g.TransformReady,
+                        "one cached setter writes each native position once and preserves scale");
+                }
+                else
+                {
+                    Abort(()=>Wait(()=>g.Displayed>shown,poll),g,fault);
+                    string log=File.ReadAllText(sessions[1].TracePath);
+                    bool stale=issue=="before" || issue=="after" || issue=="gone";
+                    Check(log.Contains("transform-failed") && log.Contains(stale?"stale-combat-entity":"transform-readback") &&
+                        g.TransformWrites==prior+(issue=="before"?0:1) && g.Displayed==shown && g.LocalSteps==0 &&
+                        h.TransformWrites==0,"failed transform does not publish a new display "+fault);
+                }
+                return;
+            }
             if(fault!=null && fault.StartsWith("farm",StringComparison.Ordinal))
             {FarmPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("seat-",StringComparison.Ordinal))
@@ -1855,6 +1921,9 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="pose")
+            foreach(string issue in new[]{"ok","before","after","gone","position","rotation","scale"})
+                Run(2,"pose-"+issue);
         if(focus==null || focus=="stock" || focus=="hud")
             foreach(string issue in new[]{"shape","overlap","ignored","capacity","wrong"})Run(2,"hud-"+issue);
         if(focus==null || focus=="stock")

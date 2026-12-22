@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 pose、queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -63,6 +63,12 @@ WorldTransfer 按 v112 键 50 逐条解析组号、地点、目标引用、指�
 原版 H 键走 UnitSwitchStateCommand。按 UnitStateCommandType 的枚举名称区分最近、最强、停止和坚守。优先级只在确认时展开塔内人员，与直接选中的部队去重。旧面板、空塔、无可用单位和预览事件不得产生操作。多人可以交叉改变同一支部队的偏好。
 
 房主读取 UnitSearchFilterState，执行后核对实际值。初始及变更状态沿可靠 World 通道按单位发送 Defense 记录，版本从 1 连续递增。观察 `defense-commit`、`defense-publish`、`defense-apply`。客机只更新显示。当前假定原版操作在同一回调内可回读。若实机延迟生效，须在对应系统执行后再核对，不可提前回成功。仍需验证塔内父子关系、无筛选组件的兵种和原版按钮显示。
+
+## 客机单位的位置和朝向
+
+客机按本地完整代次找到实体，在模拟已隔离的边界复制现有 LocalTransform。保留 Scale，填入房主传来的位置和四元数。与场景载入器共用 SetComponentData 的精确 Entity 重载选择，排除同参数数量的 SystemHandle 重载。仅在本局内缓存闭合方法。调用前后复核原实体、世界与版本，重新读取全部七个数值及原缩放后才允许显示回调。
+
+观察客机首次 transform-applied，故障查 transform-failed、transform-readback 和 stale-combat-entity。-Scenario pose 包含连续显示、代次漂移、写后实体消失、位置、旋转与缩放错误。TestNativeLoad.ps1 通过真实 CLR 反射调用替代重载。游戏中泛型预编译是否可用、变换系统是否刷新、插值和动画仍待验证。
 
 ## 移动、攻击移动和巡逻
 

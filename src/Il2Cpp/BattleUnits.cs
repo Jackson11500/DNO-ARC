@@ -13,7 +13,8 @@ namespace DnoCoop.Il2Cpp
         // verifies the token and reads components with this world's manager.
         Native.Ref ReadUnitEntity(ulong id,ulong generation);
         IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice);
-        void DisplayUnit(StateRecord state,ulong generation,IntPtr localTransform);
+        // Called after the isolated transform setter and readback.
+        void DisplayUnit(StateRecord state,ulong generation);
         // Presentation only. Never run the guest's target search or damage jobs.
         void DisplayDefense(DefensePreferenceRecord state,ulong generation);
         // Host simulation time must remain fixed during manual pause.
@@ -577,7 +578,13 @@ namespace DnoCoop.Il2Cpp
                 (units[state.Id].Enemy && (state.Flags & 4)==0))
                 throw new InvalidOperationException("Unsafe unit presentation");
             check();
-            battle.Display(state,generation);
+            try {battle.Display(state,generation);}
+            catch
+            {
+                if(Trace!=null)Trace.Event("transform-failed",new {state.Id,state.Version});
+                throw;
+            }
+            if(Displayed==0 && Trace!=null)Trace.Event("transform-applied",new {state.Id,state.Version});
             ++Displayed;
             RecordHealth(units[state.Id],state.Health);
         }

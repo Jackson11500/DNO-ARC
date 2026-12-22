@@ -140,6 +140,7 @@ namespace DnoCoop.Il2Cpp
                     case "Unknown native defense state": reason="defense-state";break;
                     case "Invalid defense revision": reason="defense-revision";break;
                     case "Defense readback mismatch": reason="defense-readback";break;
+                    case "Replica transform readback mismatch": reason="transform-readback";break;
                     case "Invalid combat unit root": reason="combat-root";break;
                     case "Unexpected command component type":
                     case "Unexpected command target type": reason="input-component-type";break;

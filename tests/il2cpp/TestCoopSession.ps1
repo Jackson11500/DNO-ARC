@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -435,6 +435,10 @@ if($ProcessPair) {
             throw "Unverified $role frozen visibility"
         }
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
+        $pose=@($rows|Where-Object action -eq 'transform-applied')
+        if(($role -eq 'guest' -and $pose.Count -ne 1) -or ($role -eq 'host' -and $pose.Count -ne 0)){
+            throw "Unexpected $role transform writes"
+        }
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
         $directory=@($rows|Where-Object action -eq 'world-directory')

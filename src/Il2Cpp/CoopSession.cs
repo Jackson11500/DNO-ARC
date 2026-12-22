@@ -651,7 +651,7 @@ namespace DnoCoop.Il2Cpp
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,gameplay,CheckOwnership,
                 ()=>native.Handle,native.Index) {
                     Trace=trace,
-                    CanInstantiate=()=>!host && busy && Linked && driver.CurrentBoundary==RootBoundary.Simulation &&
+                    CanChangeReplicaUnits=()=>!host && busy && Linked && driver.CurrentBoundary==RootBoundary.Simulation &&
                         driver.WorldBinding==game.WorldBinding && replica.IsolatedAtBoundary && replica.FrozenAndBound &&
                         replica.PartyStarted && driver.SimulatedSteps==0
                 };

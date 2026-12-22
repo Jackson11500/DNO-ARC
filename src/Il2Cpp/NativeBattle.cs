@@ -22,10 +22,68 @@ namespace DnoCoop.Il2Cpp
 
         readonly NativeOpening.Index opening;
 
-        N.Ref UnitBox(ulong id,ulong token)
+        // Copy only the Entity returned by the local Instantiate. Like the
+        // opening index, keep value-type pages, not a GC handle per soldier.
+        // Birth IDs are never reused, and the session caps all units at 100k.
+        const int PageSize=256;
+        readonly List<N.Ref> spawned=new List<N.Ref>();
+        readonly Dictionary<ulong,int> spawnSlots=new Dictionary<ulong,int>();
+        int allocated;
+
+        internal unsafe void RememberSpawn(ulong id,P entity)
+        {
+            check();
+            if(host || disposed || id==0 || opening==null || opening.UnitToken(id)!=0 ||
+                spawnSlots.ContainsKey(id) || allocated>=BattleUnits.Limit)
+                throw new InvalidOperationException("Invalid replica unit index");
+            N.ExactObject(entity,N.Class(Entity));
+            int offset=allocated%PageSize;
+            if(offset==0)
+            {
+                var array=N.NewRecordArray(N.Class(Entity),PageSize);
+                spawned.Add(array);
+                if(N.BoxShape(array.Value)!=Entity+"[]" || N.Int(N.Call(array.Value,"get_Length"))!=PageSize)
+                    throw new InvalidOperationException("Invalid replica unit index");
+            }
+            N.Call(spawned[allocated/PageSize].Value,"SetValueImpl",entity,(P)(&offset));
+            spawnSlots.Add(id,allocated++);
+            check();
+        }
+
+        internal void RemoveReplica(ulong id,ulong token,int prefab,bool enemy,Func<bool> isolated)
+        {
+            check();
+            if(host || disposed || isolated==null || !isolated())
+                throw new InvalidOperationException("Lost replica retirement boundary");
+            using(var actor=new Actor(this,id,token))
+            using(var actual=actor.Copy(SpawnPrefab))
+            {
+                if(N.Int(N.ExactObject(N.Field(actual.Value,"value"),N.Class("System.Int32")))!=prefab ||
+                    actor.Has(Enemy)!=enemy || !actor.Current() || !isolated())
+                    throw new InvalidOperationException("Invalid replica retirement root");
+                // Do not run death jobs, or attempt a second removal if the
+                // original presentation callback fails to unregister the unit.
+                world.RemoveVisual(id,token,actor.Value);
+            }
+            check();
+            if(!isolated())throw new InvalidOperationException("Lost replica retirement boundary");
+            if(world.UnitGeneration(id)!=0)throw new InvalidOperationException("Retired unit still bound");
+            if(!spawnSlots.Remove(id) && (opening==null || opening.UnitToken(id)!=token))
+                throw new InvalidOperationException("Invalid replica unit index");
+        }
+
+        unsafe N.Ref UnitBox(ulong id,ulong token)
         {
             var box=opening==null?null:opening.Find(id,token,"units");
-            return box??world.ReadUnitEntity(id,token);
+            if(box!=null)return box;
+            if(host)return world.ReadUnitEntity(id,token);
+            int slot;
+            if(!spawnSlots.TryGetValue(id,out slot))throw new InvalidOperationException("Invalid replica unit index");
+            int offset=slot%PageSize;
+            P value=N.Call(spawned[slot/PageSize].Value,"GetValueImpl",(P)(&offset));
+            // Actor.Current checks the full local token, manager and Exists
+            // before reading even the first component from this box.
+            return new N.Ref(N.ExactObject(value,N.Class(Entity)));
         }
 
         N.Ref BuildingBox(ITownWorld map,ulong id,ulong token,bool field=false)
@@ -81,6 +139,9 @@ namespace DnoCoop.Il2Cpp
         public void Dispose()
         {
             disposed=true;
+            foreach(var page in spawned)page.Dispose();
+            spawned.Clear();
+            spawnSlots.Clear();
             foreach(var held in crewEntities.Values)held.Entity.Dispose();
             crewEntities.Clear();
             if(timeSetter!=null){timeSetter.Dispose();timeSetter=null;}

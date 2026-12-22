@@ -256,6 +256,39 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal static Ref NewRecordArray(P type,int length)
+        {
+            var d=Active;
+            if(type!=(P)11 || length!=256 || d.Host || d.SpawnItems!=null ||
+                !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0)throw new Exception("unsafe spawn array");
+            d.SpawnItems=new ulong[length];
+            return new Ref((P)2970);
+        }
+
+        internal static unsafe P SpawnCall(string name,P[] args)
+        {
+            var d=Active;
+            if(d.Host || !d.Replica.FrozenAndBound || !d.Replica.IsolatedAtBoundary ||
+                d.CurrentBoundary!=RootBoundary.Simulation || d.LocalSteps!=0)
+                throw new Exception("unfenced spawn array");
+            if(name=="get_Length")return (P)d.SpawnItems.Length;
+            if(name=="SetValueImpl" && args.Length==2 && args[0]==(P)2962)
+            {
+                int index=*(int*)args[1];
+                if(d.SpawnItems[index]!=0)throw new Exception("reused replica slot");
+                d.SpawnItems[index]=ReadUInt64(Field(args[0],"m_RawData"));
+                return P.Zero;
+            }
+            if(name!="GetValueImpl" || args.Length!=1)throw new Exception("unexpected spawn access");
+            ++d.SpawnReads;
+            ulong token=d.SpawnItems[*(int*)args[0]];
+            if(token==805 && d.Enemy)d.Subject=71;
+            else if(token==1900 && d.Recruit)d.Subject=420;
+            else throw new Exception("unregistered or retired replica");
+            if(d.BirthFault=="swapped")d.Subject=42;
+            return (P)11;
+        }
+
         internal static Ref PinnedArray(string type,P[] items)
         {
             if(type!="Unity.Entities.Entity" || Active.IndexItems!=null)throw new Exception("unexpected array");
@@ -309,6 +342,7 @@ namespace DnoCoop.Il2Cpp
             if(p==(P)188)return SubgroupIterator;
             if((int)p>=181 && (int)p<=184)return LayoutShapes[(int)p-181];
             if(p==(P)983)return Active.CatalogFault=="shape"?"System.Int32":PrefabTable;
+            if(p==(P)2970)return Active.BirthFault=="array"?"System.Int32[]":"Unity.Entities.Entity[]";
             if(p==(P)850)return Active.IndexFault=="shape"?"System.UInt64[]":"Unity.Entities.Entity[]";
             if(p==(P)681 || p==(P)682)return Active.FogFault=="shape"?"System.Int32[]":GridType;
             if(p!=(P)700 || Active.Host || Active.CurrentBoundary!=RootBoundary.Initialization)
@@ -737,6 +771,8 @@ static partial class TestCoopSession
         internal int BindingReads;
         internal string OpeningFault,IndexFault,VisualFault;
         internal int BarReads;
+        internal ulong[] SpawnItems;
+        internal int SpawnReads;
         internal P[] IndexItems;
         internal bool OpeningCrew,CrewAccess,CrewStarted,CrewInspection,ReportDriver;
         internal int CrewReads;

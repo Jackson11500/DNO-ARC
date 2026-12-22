@@ -365,6 +365,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(value==(IntPtr)894 && name=="get_World")
                 return Active.PopulationFault=="foreign"?(IntPtr)99:Active.Pointer;
+            if(value==(IntPtr)2970)return SpawnCall(name,args);
             if(value==(IntPtr)850)return IndexCall(name,args);
             if((int)value>=720 && (int)value<=740)return BufferCall((int)value,name,args);
             if((int)value>=690 && (int)value<=692)return FogObject(value,name);
@@ -1464,6 +1465,7 @@ static partial class TestCoopSession
         public string CombatFault;
         public Native.Ref ReadUnitEntity(ulong id,ulong generation)
         {
+            if(!Host)throw new Exception("replica lost its local entity index");
             if(IndexItems!=null && id==42)throw new Exception("opening unit used external adapter");
             if(generation!=UnitGeneration(id) || (!Host && (!Replica.FrozenAndBound ||
                 !Replica.IsolatedAtBoundary || LocalSteps!=0)))throw new Exception("unit entity outside authority");
@@ -1673,8 +1675,14 @@ static partial class TestCoopSession
                 throw new Exception("unexpected visual");
             Enemy=true;Births++;EnemyHp=125; // local prefab before applying the authoritative birth
         }
-        public void RemoveVisual(ulong id,ulong generation)
+        internal int RemovalRequests;
+        public void RemoveVisual(ulong id,ulong generation,IntPtr local)
         {
+            if(Host || !Replica.IsolatedAtBoundary || LocalSteps!=0 || CurrentBoundary!=RootBoundary.Simulation ||
+                local!=(IntPtr)11 || Subject!=id || UnitGeneration(id)!=generation)
+                throw new Exception("wrong replica root at retirement");
+            ++RemovalRequests;
+            if(BirthFault=="retained")return;
             if(!Host && id==42 && OpeningCrew && generation==Friendly)
             {
                 if(CrewShown!=0 || Dismissals!=(CombatLoss?0:1))throw new Exception("vehicle retired before crew release");
@@ -2369,16 +2377,34 @@ static partial class TestCoopSession
                 int slot=fault.Contains("host")?0:1;
                 var problem=drivers[slot];
                 string issue=fault.Split('-')[2];
-                bool creation=issue=="template" || issue=="instantiate" || issue=="alias" || issue=="outside";
+                bool creation=issue=="template" || issue=="instantiate" || issue=="alias" || issue=="outside" || issue=="array";
                 if(creation)g.LiveBars=true;
                 problem.BirthFault=issue;
                 h.Born=true;
                 Abort(()=>Wait(()=>g.EnemySamples>0,poll),problem,fault);
                 var log=File.ReadAllText(sessions[slot].TracePath);
                 Check(log.Contains(creation?"spawn-create-failed":issue=="pose"?"transform-failed":"spawn-native-mismatch") &&
+                    (issue!="swapped" || g.SpawnReads==1 && log.Contains("stale-combat-entity") &&
+                        g.TransformWrites==g.Displayed && !g.TransformReady) &&
                     !log.Contains("spawn-ack-queued") && g.BirthPoses==0 && g.LocalSteps==0 &&
                     (slot==0 || creation?!g.Enemy:g.Enemy) &&
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
+                return;
+            }
+            if(fault=="retire-bound" || fault=="retire-wrong")
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.Born=true;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before retirement");
+                Wait(()=>g.EnemySamples>0,poll);
+                bool retained=fault=="retire-bound";
+                g.BirthFault=retained?"retained":"wrong";
+                h.Dead=true;
+                Abort(()=>Wait(()=>g.Removals>0,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(log.Contains("unit-retire-failed") && log.Contains(retained?"unit-retire-bound":"unit-retire-root") &&
+                    g.RemovalRequests==(retained?1:0) && g.Removals==0 && g.LocalSteps==0,
+                    "no wrong or repeated removal "+fault);
                 return;
             }
             if(fault!=null && fault.StartsWith("unitfog-",StringComparison.Ordinal))
@@ -3286,6 +3312,11 @@ static partial class TestCoopSession
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
+        if(focus=="birth" || focus==null)
+        {
+            Run(2,"retire-bound");
+            Run(2,"retire-wrong");
+        }
         if(focus=="birth")
         {
             Run(2,"late");
@@ -3293,7 +3324,7 @@ static partial class TestCoopSession
         }
         if(focus==null || focus=="pose" || focus=="birth")
             foreach(string issue in new[]{"host-wrong","host-side","guest-missing","guest-wrong","guest-side","guest-pose",
-                "guest-template","guest-instantiate","guest-alias","guest-outside"})
+                "guest-template","guest-instantiate","guest-alias","guest-outside","guest-swapped","guest-array"})
                 Run(2,"birth-"+issue);
         if(focus==null || focus=="pose")
             foreach(string issue in new[]{"ok","missing","range","absent","ignored","drift"})

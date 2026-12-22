@@ -9,7 +9,7 @@ namespace DnoCoop.Il2Cpp
     internal interface IBattleWorld
     {
         ulong UnitGeneration(ulong id);
-        // Transfer an owned box of the locally registered Entity. The session
+        // Host births only. Transfer an owned box of the local Entity. The session
         // verifies the token and reads components with this world's manager.
         Native.Ref ReadUnitEntity(ulong id,ulong generation);
         // Host only. Return the registered local citizen box, never the
@@ -44,14 +44,17 @@ namespace DnoCoop.Il2Cpp
         // Borrow an already instantiated local entity. Only register its
         // identity here. The caller owns all initial presentation writes.
         void RegisterInfantry(SpawnRecord spawn,IntPtr local);
-        void RemoveVisual(ulong id, ulong generation);
+        // Retire only this verified local root and drop its UI binding.
+        // The box is borrowed for the duration of this call.
+        void RemoveVisual(ulong id,ulong generation,IntPtr local);
     }
 
     // Reliable p103 lifetimes around replaceable motion. One instance per
     // sealed generation. Receive only queues decoded values, never ECS writes.
     internal sealed partial class BattleUnits : IUnitMotionWorld, IDisposable
     {
-        const int Limit = 100000, Backlog = 4096, Burst = 64;
+        internal const int Limit = 100000;
+        const int Backlog = 4096, Burst = 64;
         sealed class Binding
         {
             internal ulong Id, Token;
@@ -94,7 +97,7 @@ namespace DnoCoop.Il2Cpp
         bool collecting;
         internal long Births, Retirements, Acks, Captured, Displayed, BarUpdates, HealthDrops, HealthGains;
         internal SessionTrace Trace;
-        internal Func<bool> CanInstantiate;
+        internal Func<bool> CanChangeReplicaUnits;
         bool loggedFog;
         void AppliedFog(StateRecord state,bool birth)
         {
@@ -319,13 +322,15 @@ namespace DnoCoop.Il2Cpp
                 var owner=map.WorldBinding;
                 Action guard=()=>{
                     check();
-                    if(CanInstantiate==null || !CanInstantiate() || owner==null || owner!=map.WorldBinding || !owner.Matches() || currentWorld()!=owner.Root.Value)
+                    if(CanChangeReplicaUnits==null || !CanChangeReplicaUnits() || owner==null || owner!=map.WorldBinding || !owner.Matches() || currentWorld()!=owner.Root.Value)
                         throw new InvalidOperationException("Lost replica spawn boundary");
                 };
                 ulong local=NativePrefabs.CreateUnit(owner,prefab,enemy,guard,entity=>{
                     ulong candidate=Native.ReadUInt64(Native.Field(entity,"m_RawData"));
                     if(localIds.ContainsKey(candidate) || world.UnitGeneration(high)!=0)
                         throw new InvalidOperationException("Duplicate spawn binding");
+                    battle.RememberSpawn(high,entity);
+                    guard();
                     world.RegisterInfantry(value,entity);
                 },Trace);
                 if(world.UnitGeneration(high)!=local)throw new InvalidOperationException("Unregistered replica unit");
@@ -597,10 +602,15 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidDataException("Invalid replica retirement");
             CheckRetirement(item.Id);
             item.Retired=true;
-            check();
-            world.RemoveVisual(item.Id,item.Token);
-            check();
-            if (world.UnitGeneration(item.Id)!=0) throw new InvalidOperationException("Retired unit still bound");
+            try
+            {
+                battle.RemoveReplica(item.Id,item.Token,item.ObjectId,item.Enemy,CanChangeReplicaUnits);
+            }
+            catch(Exception ex)
+            {
+                if(Trace!=null)Trace.Event("unit-retire-failed",new {item.Id,item.ObjectId,item.Enemy,error=ex.GetType().Name});
+                throw;
+            }
             ++Retirements;
             Changed("retire",item);
         }

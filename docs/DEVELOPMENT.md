@@ -206,7 +206,9 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 客机载入地图后在唯一的 ApplyBaseline 调用内按映射核对原版位置、生命值、阵营、禁用与血条存在状态。只在这些内容一致时恢复尚未同步的 underAttackTimerEnd 和血条填充量，回读成功再登记。普通边界在此期间保持关闭，不能借此递归运行模拟。replica-display-bound 记录总数及实际写入数量，replica-display-failed 给出失败阶段。双进程测试以客机初始显示为零覆盖恢复，调度用例覆盖写入不生效、生命值改变和代次漂移。真实组件与写入时机待验证。
 
-客机仅在本局已启动、模拟组边界隔离有效且本地步数为零时，从本地 PrefabsMapSingleton 查出生单位。完成作业后核对模板，释放查询后调用 EntityManager.Instantiate。登记前再次检查世界、类型、阵营、代次与模板标记。血条非空时需确认根和新血条在副本 LinkedEntityGroup 各出现一次，不能沿用模板血条。RegisterInfantry 只借用新实体完成登记。失败记录 spawn-create-failed 和阶段，交给原版卸载，避免销毁身份不明的实体。双进程核对 spawn-instantiated 早于可见性、位置和确认。模拟模板包含独立血条，真实模板层级、复制后的初始状态及安全退场仍待验证。
+客机仅在本局已启动、模拟组边界隔离有效且本地步数为零时，从本地 PrefabsMapSingleton 查出生单位。完成作业后核对模板，释放查询后调用 EntityManager.Instantiate。登记前再次检查世界、类型、阵营、代次与模板标记。血条非空时需确认根和新血条在副本 LinkedEntityGroup 各出现一次，不能沿用模板血条。登记前把新实体直接复制到本局 Entity[]，每页 256 个。RegisterInfantry 只借用新实体完成登记。失败记录 spawn-create-failed 和阶段，交给原版卸载，避免销毁身份不明的实体。双进程核对 spawn-instantiated 早于可见性、位置和确认。模拟模板包含独立血条，真实模板层级、复制后的初始状态及安全退场仍待验证。
+
+原有单位由开局索引解析，新增单位按递增编号查本机创建时保存的实体。客机不再通过 ReadUnitEntity 另取实体，每次访问仍校验本地完整代次、EntityManager 和世界。可靠退场在同样的隔离边界二次核对模板与阵营。RemoveVisual 仅借用这次检查的原实体，须同时注销本机显示登记。退场成功后撤销新单位索引，本局不复用槽位。会话退出统一释放数组。日志 unit-retire-failed 配合 unit-retire-root、unit-retire-bound 或 unit-retire-boundary 定位原因，误绑、未解除登记都停止，避免重试误删。-Scenario birth 覆盖错误数组、错绑、退场模板改变与解绑失败。真实销毁及关联显示物的处理还依赖游戏端实现，尚无大规模跨页实测。
 
 出生、移动、暂停共用客机单位生命值写入。NativeBattle 仅在模拟隔离有效时操作本局已核验的单位根，使用房主的绝对值替换本机 Components.Health 副本的 currentHealth 并写回。回读时同时核对 underAttackTimerEnd 未变，不启动伤害、治疗或死亡处理。没有血条时仍要同步生命值。相同值不重复写入，零生命值也需等房主的可靠退场消息。DisplayUnit 不负责结算或代填生命值。
 

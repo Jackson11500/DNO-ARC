@@ -184,6 +184,10 @@ namespace DnoCoop.Il2Cpp
                     case "Opening queue mismatch": reason="opening-queue";break;
                     case "Opening display changed": reason="opening-display";break;
                     case "Invalid native health bar": reason=stage=="copy-baseline"?"opening-bar":"unit-bar";break;
+                    case "Lost replica retirement boundary": reason="unit-retire-boundary";break;
+                    case "Invalid replica retirement root": reason="unit-retire-root";break;
+                    case "Retired unit still bound": reason="unit-retire-bound";break;
+                    case "Invalid replica unit index": reason="unit-index";break;
                     case "Missing replica unit health": reason="unit-health-missing";break;
                     case "Invalid replica unit health": reason="unit-health-invalid";break;
                     case "Replica unit health readback mismatch": reason="unit-health-readback";break;

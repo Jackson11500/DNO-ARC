@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[14];
+        readonly int[] samples=new int[15];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -199,6 +199,8 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid replica lifecycle transition": reason="replica-transition";break;
                     case "Selection changed": reason="selection-drift";break;
                     case "Pickup queue mismatch": reason="pickup-queue";break;
+                    case "Ray entity mismatch": reason="ray-entity";break;
+                    case "Invalid spell visual": reason="spell-visual";break;
                     case "Spell settlement mismatch": reason="spell-settle";break;
                     case "Market quote mismatch": reason="market-quote";break;
                     case "Market settlement mismatch": reason="market-settle";break;

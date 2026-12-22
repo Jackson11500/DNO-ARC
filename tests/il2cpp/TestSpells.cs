@@ -9,6 +9,21 @@ namespace DnoCoop.Il2Cpp
 {
     internal static partial class Native
     {
+        internal static P RayField(int v,string name)
+        {
+            var state=Active.Magic;
+            var pose=Active.Effects[state.Ray];
+            string issue=Active.SpellFault;
+            if(v==707 && name=="m_RawData")
+                return (P)(long)(Active.SpellVisualToken(state.Ray,pose.ObjectId)^(issue=="ray-generation"?1UL<<32:0));
+            if(v==87 && name=="value")return Number(pose.ObjectId+(issue=="ray-wrong"?1:0));
+            if(v==14)scalar=name=="x"?pose.X:name=="z"?pose.Z:pose.Y+(issue=="ray-pose"?1:0);
+            else if(v==122 && name=="isFixed")return (P)((state.Fixed^(issue=="ray-fixed"))?6401:6400);
+            else if(v==122 && name=="timeToEnd")scalar=state.Remaining+(issue=="ray-timer"?1:0);
+            else throw new Exception("unknown ray field");
+            return (P)17;
+        }
+
         internal static P SpellField(int v,string name)
         {
             if(v==601 && name=="activeSpellType")return (P)624;
@@ -34,6 +49,60 @@ static partial class TestCoopSession
         public int SpellWrites,SpellCost=2,SummonSize=3;
         public ulong RaySerial=780;
         public SpellRequest LastSpell;
+
+        public readonly System.Collections.Generic.Dictionary<ulong,SpellVisualRecord> Effects=
+            new System.Collections.Generic.Dictionary<ulong,SpellVisualRecord>();
+        public int EffectChanges,EffectDeletes;
+
+        public bool KnownSpellVisual(int prefab,int source,bool alternate,bool ray)
+        {
+            return SpellFault!="view-catalog" && source==0 && !alternate && (ray?prefab==900:prefab==901);
+        }
+
+        public ulong SpellVisualToken(ulong id,int prefab)
+        {
+            SpellVisualRecord current;
+            if(!Effects.TryGetValue(id,out current))return SpellFault=="view-ghost"?4444UL:0;
+            if(prefab!=0 && current.ObjectId!=prefab)return 0;
+            return id+(Host?40000UL:50000UL)+(SpellFault=="view-rebound" && EffectChanges>1?1UL<<32:0);
+        }
+
+        public bool RayRead;
+        public int RayReads;
+        public Native.Ref ReadRayEntity(ulong id,ulong token)
+        {
+            if(RayRead || Magic.Ray!=id || token!=SpellVisualToken(id,900) || CurrentBoundary!=RootBoundary.Simulation ||
+                (!Host && (!Replica.IsolatedAtBoundary || LocalSteps!=0)))throw new Exception("unsafe ray binding");
+            ++RayReads;
+            RayRead=true;
+            return new Native.Ref((P)707);
+        }
+
+        public void ShowSpell(Packet p)
+        {
+            if(p.Kind==MessageKind.SpellVisualDelete)
+            {
+                ++EffectDeletes;
+                Effects.Remove(p.Id);
+            }
+            else
+            {
+                ++EffectChanges;
+                Effects[p.SpellVisual.Id]=p.SpellVisual;
+            }
+            if(Host)changes.Add(p);
+        }
+
+        public void SpellObject(ulong id,bool spawn,bool ray,float x,float z)
+        {
+            var view=new SpellVisualRecord{Id=id,ObjectId=ray?900:901,X=x,Y=2,Z=z,Qw=1,Sx=1,Sy=1,Sz=1};
+            ShowSpell(new Packet{Kind=spawn?MessageKind.SpellVisual:MessageKind.SpellVisualState,SpellVisual=view});
+        }
+
+        public void EndSpell(ulong id)
+        {
+            ShowSpell(new Packet{Kind=MessageKind.SpellVisualDelete,Id=id});
+        }
 
         public void SpellUpdate()
         {
@@ -65,6 +134,15 @@ static partial class TestCoopSession
                     Magic.Fixed=LastSpell.Action==SpellAction.FixRay;
                 }
             }
+            if(LastSpell.Spell!=HumanSpell.DeathRay)
+                SpellObject((ulong)(800+SpellWrites),true,false,LastSpell.X,LastSpell.Z);
+            else if(LastSpell.Action==SpellAction.CancelRay)EndSpell(LastSpell.Ray);
+            else if(SpellFault!="view-missing")
+            {
+                SpellObject(Magic.Ray,LastSpell.Action==SpellAction.Cast,true,
+                    Magic.X+(SpellFault=="view-offset"?1:0),Magic.Z);
+                if(SpellFault=="view-duplicate")SpellObject(Magic.Ray,true,true,Magic.X,Magic.Z);
+            }
             if(SpellFault=="spell-wrong")Magic.X++;
             if(SpellFault!="spell-missing")SpellUpdate();
             return new CommandResult{Code=ResultCode.Committed,Applied=1};
@@ -84,6 +162,48 @@ static partial class TestCoopSession
         Wait(()=>d.All(p=>p.Magic!=null && p.Stock[5]==12),poll);
         Check(d.All(p=>p.Magic.SummonCount==3 && p.Magic.HealValue==35 && p.Magic.RegenerationTime==6 &&
             p.Magic.RayDamage==12 && p.Magic.RayExplosion==25),"authoritative spell settings delivered");
+        if(fault.StartsWith("ray-",StringComparison.Ordinal))
+        {
+            int slot=fault=="ray-fixed" || fault=="ray-timer" || fault=="ray-parent" || fault=="ray-generation"?0:1;
+            var peer=d[slot];
+            peer.SpellFault=fault;
+            guest.NextInput=guest.Input(cast,0,0,3,4);
+            Abort(()=>Wait(()=>peer.Stopped>0,poll),peer,fault);
+            string rows=File.ReadAllText(s[slot].TracePath);
+            Check(guest.LocalSteps==0 && guest.SpellWrites==0 && !peer.RayRead && peer.RayReads==1 &&
+                rows.Contains("ray-entity") && rows.Contains("ray-readback-failed") &&
+                !rows.Contains("spell-commit") && !rows.Contains(slot==0?"effect-publish":"effect-apply") &&
+                (slot==1 || guest.Effects.Count==0),
+                "readback prevents further ray settlement "+fault);
+            return;
+        }
+        if(fault.StartsWith("view-",StringComparison.Ordinal))
+        {
+            bool local=fault=="view-catalog" || fault=="view-ghost" || fault=="view-rebound";
+            var peer=local?guest:h;
+            int slot=local?1:0;
+            peer.SpellFault=fault;
+            if(fault=="view-rebound" || fault=="view-ghost")
+            {
+                Click(guest,guest.Input(cast,0,0,3,4),poll);
+                Wait(()=>guest.Effects.Count==1,poll);
+                h.NextInput=h.Input(fault=="view-ghost"?cancel:move,0,0,9,5);
+            }
+            else if(fault=="view-reused")
+            {
+                h.SpellObject(916,true,false,3,4);
+                Wait(()=>guest.Effects.Count==1,poll);
+                h.EndSpell(916);
+                Wait(()=>guest.Effects.Count==0,poll);
+                h.SpellObject(916,true,false,3,4);
+            }
+            else guest.NextInput=guest.Input(cast,0,0,3,4);
+            Abort(()=>Wait(()=>peer.Stopped>0,poll),peer,fault);
+            Check(guest.LocalSteps==0 && guest.SpellWrites==0 && File.ReadAllText(s[slot].TracePath).Contains("spell-visual") &&
+                (fault=="view-ghost" || fault=="view-rebound" || guest.Effects.Count==0) &&
+                (!local || fault!="view-catalog" || guest.EffectChanges==0),"no unverified spell presentation "+fault);
+            return;
+        }
         if(fault!="spells")
         {
             h.SpellFault=fault;
@@ -117,6 +237,8 @@ static partial class TestCoopSession
         Wait(()=>d.All(p=>p.Magic.X==5 && p.Magic.Z==9 && !p.Magic.Fixed),poll);
         Click(h,h.Input(cast,0,0,6,10),poll);
         Wait(()=>d.All(p=>p.Magic.Fixed && p.Magic.X==6 && p.Magic.Z==10),poll);
+        Check(d.All(p=>p.Effects[781].X==6 && p.Effects[781].Z==10 && p.EffectChanges==3 && p.RayReads==3 && !p.RayRead),
+            "one visual follows guest cast, teammate aim and host confirmation");
         NoClick(guest,guest.Input(move),poll,"fixed ray ignores targeting movement");
         Click(ally,ally.Input(cancel),poll);
         Wait(()=>d.All(p=>p.Magic.Ray==0 && p.Stock[5]==10),poll);
@@ -139,6 +261,11 @@ static partial class TestCoopSession
             Check(h.LastSpell.Spell==spell && h.LastSpell.X==15 && h.LastSpell.Z==20 &&
                 h.LastSpell.Action==SpellAction.Cast,"ground cast with army selected "+spell);
         }
+        Check(d.All(p=>p.EffectDeletes==2 && p.Effects.Count==3 &&
+            p.Effects.Values.All(v=>v.X==15 && v.Z==20 && v.ObjectId==901)),
+            "both rays retired and three ordinary casts visible");
+        foreach(ulong id in h.Effects.Keys.ToArray())h.EndSpell(id);
+        Wait(()=>d.All(p=>p.Effects.Count==0 && p.EffectDeletes==5),poll);
         h.SummonSize=4;
         h.SpellUpdate();
         Wait(()=>d.All(p=>p.Magic.SummonCount==4),poll);
@@ -146,6 +273,8 @@ static partial class TestCoopSession
             d.All(p=>p.Stock[5]==2 && p.Spent[5]==10),"shared spell costs and research settings, no guest execution");
         foreach(var session in s)session.Dispose();
         Check(File.ReadAllText(s[0].TracePath).Contains("spell-commit") &&
-            s.Skip(1).All(g=>File.ReadAllText(g.TracePath).Contains("spell-apply")),"spell diagnostics collected on both sides");
+            File.ReadAllText(s[0].TracePath).Contains("effect-publish") &&
+            s.Skip(1).All(g=>File.ReadAllText(g.TracePath).Contains("spell-apply") &&
+                File.ReadAllText(g.TracePath).Contains("effect-apply")),"spell diagnostics collected on both sides");
     }
 }

@@ -20,6 +20,11 @@ namespace DnoCoop.Il2Cpp
         // A zero prefab asks whether any binding still exists after removal.
         ulong PickableToken(ulong id,int prefab);
         bool KnownPickable(int prefab,byte kind);
+        // Resolve the local display catalog and the exact generation of a
+        // spell object. Zero prefab queries a just-retired local binding.
+        bool KnownSpellVisual(int prefab,int projectileSource,bool alternate,bool ray);
+        ulong SpellVisualToken(ulong id,int prefab);
+        Native.Ref ReadRayEntity(ulong id,ulong token);
         bool PickupPending(ulong id,ulong token);
         bool KnownBuilding(int prefab);
         bool IsSection(int prefab);

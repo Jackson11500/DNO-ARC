@@ -563,6 +563,7 @@ static partial class TestCoopSession
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
                         State=p.Building.State};
                 if(p.Pickable!=null)p.Pickable.Version=version;
+                else if(p.SpellVisual!=null)p.SpellVisual.Version=version;
                 else if(p.GlobalSpell!=null)p.GlobalSpell.Version=version;
                 else if(p.Market!=null)p.Market.Version=version;
                 else if(p.Building!=null)p.Building.State.Version=version;
@@ -600,6 +601,7 @@ static partial class TestCoopSession
                 }
                 else if(p.Kind==MessageKind.PickableDelete){Drop=null;++Gone;}
                 else if(p.Pickable!=null)Drop=p.Pickable;
+                else if(p.SpellVisual!=null || p.Kind==MessageKind.SpellVisualDelete)ShowSpell(p);
                 else if(p.GlobalSpell!=null)Magic=p.GlobalSpell;
                 else if(p.Market!=null)Exchange=p.Market;
                 else if(p.ResourceSource!=null)SourceRemaining=p.ResourceSource.Amount;

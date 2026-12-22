@@ -177,6 +177,8 @@ if($Members){
         'UnityEngine.UI|UnityEngine.EventSystems.EventSystem|static method|get_current|0|UnityEngine.EventSystems.EventSystem',
         'UnityEngine.UI|UnityEngine.EventSystems.EventSystem|method|get_currentSelectedGameObject|0|UnityEngine.GameObject',
         'UnityEngine.UIModule|UnityEngine.Canvas|method|get_renderMode|0|UnityEngine.RenderMode',
+        'DNO.Main|Components.RawComponents.DeathRay|field|timeToEnd||System.Single',
+        'DNO.Main|Components.RawComponents.DeathRay|field|isFixed||System.Boolean',
         'DNO.Main|Systems.GameStateSystems.GameState|field|SpellsSettingSingleton||Components.SingletonComponents.SpellsSettingSingleton',
         'DNO.Main|Systems.GameStateSystems.CommonState|field|activeSpellType||Utility.EnumsStorage.SpellType',
         'DNO.Main|Utility.EnumsStorage.SpellType|field|value__||System.Byte',

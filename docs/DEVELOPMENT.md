@@ -104,6 +104,14 @@
 
 -Scenario spells 覆盖三人交叉操作、原版标签与枚举、资源不足、迟到取消、错误扣费和回执异常。测试使用替身报价与执行器。普通法术的扣费和状态回读不能证明实际伤害、治疗、召唤或特效生效。仍缺真实执行器、施法及结束时序、施法目标显示和场景对象绑定。
 
+### 法术特效及原生射线回读
+
+同一城镇版本的 SpellVisual、SpellVisualState 和 SpellVisualDelete 按可靠 World 批次处理，库存记录结束该版本。特效编号与单位、建筑和掉落共用保留表，删除后不回收。两端先查本地特效目录，核对弹道来源、预制体和时间，禁止同版重复变更或向已删除对象补发更新。客机只创建显示对象，不触发原版伤害和计时。游戏侧需提供 KnownSpellVisual、SpellVisualToken、ReadRayEntity 和 PresentTown 的真实绑定。
+
+暂定 DeathRay 的稳定编号就是持续特效编号。开始、控制和取消时全局状态和持续特效必须在同一版一致。原生射线暂限没有父节点的根对象，两端按本地实体完整代次回读 ObjectId 和 LocalTransform.Position，房主另读 DeathRay.isFixed 和 timeToEnd。当前按后者是剩余时间、根位置等于目标点处理。真实时间单位、根位置含义、加载时已有特效、发射物和退出时序仍待测。与实测不符时保留门禁并按真实语义改适配。
+
+成功交接后对照 effect-publish、effect-apply 和 spell-commit。目录、生命周期或编号冲突查看 spell-visual。射线原生回读失败查看 ray-readback-failed、ray-entity 和当时的城镇版本。-Scenario spells 包含交叉控制、移除、非法复用、计时和坐标漂移，以及实体失效或替换。
+
 ## 仍缺的原生适配
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。

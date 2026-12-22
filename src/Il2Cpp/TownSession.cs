@@ -393,7 +393,9 @@ namespace DnoCoop.Il2Cpp
                 }
             }
             if(next==1)Require(buildings.Count==initial.Count);
+            ulong previousRay=spells==null?0:spells.Ray;
             ValidateProduction(changes,next);
+            CheckEffects(changes,previousRay);
             ValidateGarrison(changes,next);
         }
 
@@ -419,6 +421,7 @@ namespace DnoCoop.Il2Cpp
                     if(p.Kind==MessageKind.BuildingSpawn)units.BindTownToken(token,id);
                     tokens[id]=token;
                 }
+                else if(SpellVisualKind(p.Kind))VerifyEffect(p);
                 else if(p.Kind==MessageKind.Pickable || p.Kind==MessageKind.PickableDelete)VerifyDrop(p);
                 else if(p.Kind==MessageKind.ResourceSource)
                 {
@@ -432,8 +435,18 @@ namespace DnoCoop.Il2Cpp
                         tokens.Add(id,token);
                     }
                 }
+            if(spells!=null && spells.Ray!=0 && (spells.Version==stock.Version || effects[spells.Ray].Version==stock.Version))
+            {
+                try {units.VerifyRay(world,effects[spells.Ray],spells,tokens[spells.Ray]);}
+                catch
+                {
+                    trace.Event("ray-readback-failed",new {revision=stock.Version,spells.Ray,spells.Fixed});
+                    throw;
+                }
+            }
             check();
             revision=stock.Version;
+            SpellTrace(changes);
             if(revision==1){initial=null;opening=null;}
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;

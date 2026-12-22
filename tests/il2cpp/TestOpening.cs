@@ -152,6 +152,8 @@ namespace DnoCoop.Il2Cpp
             switch(name)
             {
                 case "value":return Class(type)==(P)93?"Unity.Entities.Entity":Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
+                case "timeToEnd":return "System.Single";
+                case "isFixed":return "System.Boolean";
                 case "m_RawData":return "System.UInt64";
                 case "currentHealth":return "System.Single";
                 case "Position":return "Unity.Mathematics.float3";
@@ -185,6 +187,16 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)707 && method==receiver)
+            {
+                int kind=(int)component-1000;
+                if(!Active.RayRead || (kind==122 && !Active.Host))throw new Exception("guest reading ray simulation");
+                bool present=kind==87 || kind==13 || kind==122 || (kind==85 && Active.SpellFault=="ray-parent");
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver!=(P)81 || !present)throw new Exception("wrong ray component");
+                if(kind==13 && Active.SpellFault=="ray-drift")++Active.Version;
+                return (P)kind;
+            }
             if(entity==(P)11 && method==receiver)
             {
                 int type=(int)component-1000;

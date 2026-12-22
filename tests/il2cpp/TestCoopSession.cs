@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || id==122 || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -39,6 +39,7 @@ namespace DnoCoop.Il2Cpp
             public void Dispose()
             {
                 if(Value==IntPtr.Zero)throw new Exception("double release");
+                if(Value==(IntPtr)707)Active.RayRead=false;
                 Value=IntPtr.Zero;
                 --Pins;
                 if(component)--ComponentPins;
@@ -79,6 +80,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.Vector3")return (IntPtr)603;
             if(type=="DNO.Input.PlayerDevices")return (IntPtr)604;
             if(type=="Components.Skills.Healer")return (IntPtr)109;
+            if(type=="Components.RawComponents.DeathRay")return (IntPtr)122;
             if(type=="Components.PickableResource")return (IntPtr)119;
             if(type==NativeBattle.SkillType)return (IntPtr)120;
             if(type=="Utility.EnumsStorage.UnitSkillAddType")return (IntPtr)121;
@@ -99,7 +101,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
-            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=706))return value;
+            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=707))return value;
             if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
@@ -133,6 +135,8 @@ namespace DnoCoop.Il2Cpp
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)707)
+                return Active.SpellFault=="ray-gone"?IntPtr.Zero:(IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)11)return Active.Missing ? IntPtr.Zero : (IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)703)
                 return (IntPtr)(Active.CommandFault=="retired"?0:1);
@@ -158,6 +162,7 @@ namespace DnoCoop.Il2Cpp
         {
             int v=(int)value;
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
+            if(Active.RayRead && (v==707 || v==87 || v==122 || v==14))return RayField(v,name);
             if(v==624 || v==626 || v==601 && name=="activeSpellType")return SpellField(v,name);
             if(v>=620 && v<=622)return MarketField(v,name);
             if(v>=110 && v<=121)return SkillField(v,name);
@@ -918,7 +923,8 @@ static partial class TestCoopSession
                     "corrupt display stops before resuming");
                 return;
             }
-            if(fault!=null && fault.StartsWith("spell",StringComparison.Ordinal))
+            if(fault!=null && (fault.StartsWith("spell",StringComparison.Ordinal) ||
+                fault.StartsWith("view-",StringComparison.Ordinal) || fault.StartsWith("ray-",StringComparison.Ordinal)))
             {SpellPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("selection",StringComparison.Ordinal))
             {SelectionPlay(drivers,sessions,poll,fault);return;}
@@ -1512,7 +1518,13 @@ static partial class TestCoopSession
     static void CommandScenarios(string focus)
     {
         if(focus==null || focus=="spells")
-        {Run(3,"spells");Run(2,"spell-price");Run(2,"spell-missing");Run(2,"spell-wrong");}
+        {
+            Run(3,"spells");Run(2,"spell-price");Run(2,"spell-missing");Run(2,"spell-wrong");
+            foreach(string issue in new[]{"pose","timer","fixed","parent","wrong","gone","generation","drift"})
+                Run(2,"ray-"+issue);
+            foreach(string issue in new[]{"catalog","ghost","rebound","missing","offset","duplicate","reused"})
+                Run(2,"view-"+issue);
+        }
         if(focus==null || focus=="selection")
         {Run(3,"selection");Run(2,"selection-length");Run(2,"selection-revision");}
         if(focus==null || focus=="pickup")

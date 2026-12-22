@@ -56,6 +56,170 @@ namespace DnoCoop.Il2Cpp
         }
     }
 
+    // Per-match managed endpoints for local IL2CPP interceptors. The installer
+    // must inspect the actual installed methods and report the live input
+    // filter. Resolving metadata alone cannot satisfy this contract.
+    internal sealed class NativeLocalHooks
+    {
+        internal delegate bool InspectInstalled(out NativeSites installed);
+        readonly InspectInstalled inspect;
+        readonly Func<bool> drain;
+        readonly NativeWorldBinding binding;
+        readonly ulong generation;
+        readonly P origin;
+        readonly bool host;
+        readonly int thread=Thread.CurrentThread.ManagedThreadId;
+        readonly NativeProducerSlot[] slots=new NativeProducerSlot[8];
+        readonly Delegate[] targets=new Delegate[8];
+        int count,inside;
+        bool armed,closing,closed,inspecting,draining;
+
+        internal NativeLocalHooks(bool host,NativeWorldBinding binding,InspectInstalled inspect,Func<bool> drain)
+        {
+            if(binding==null || inspect==null || drain==null || !binding.Matches() ||
+                binding.Generation==0 || binding.Root.Value==P.Zero)
+                throw new InvalidOperationException("Missing local hook installation");
+            this.host=host;
+            this.binding=binding;
+            this.inspect=inspect;
+            this.drain=drain;
+            generation=binding.Generation;
+            origin=binding.Root.Value;
+        }
+
+        bool Owner {get{return thread==Thread.CurrentThread.ManagedThreadId;}}
+        internal bool For(bool role,NativeWorldBinding world)
+        {
+            return Owner && !closing && role==host && binding==world && count==0;
+        }
+
+        internal NativeProducerState Read()
+        {
+            if(!Owner || inspecting)throw new InvalidOperationException("Invalid local hook inspection");
+            var state=new NativeProducerState{Schema=NativeProducers.Schema};
+            if(closed)return state;
+            inspecting=true;
+            try {state.InputFiltered=inspect(out state.Sites)?1:0;}
+            finally {inspecting=false;}
+            state.RunGame=slots[0];state.Managed=slots[1];state.Unmanaged=slots[2];state.Pickables=slots[3];
+            state.Mapped=slots[4];state.Prepared=slots[5];state.Finished=slots[6];state.Confirm=slots[7];
+            return state;
+        }
+
+        // Accept only the rooted managed entry itself. Never turn an address
+        // from a slot, installation snapshot or packet into a delegate.
+        internal void Subscribe(NativeProducerSlot slot,Delegate target)
+        {
+            int i=(int)slot.Point;
+            if(!Owner || armed || closing || inspecting || target==null || !binding.Matches() ||
+                slot.Generation!=generation || slot.World!=origin || (uint)i>=8 ||
+                i!=(host?7:count) || !slots[i].Empty || target.GetInvocationList().Length!=1 ||
+                slot.Address!=Marshal.GetFunctionPointerForDelegate(target))
+                throw new InvalidOperationException("Invalid local hook attachment");
+            var state=Read();
+            var sites=state.Sites;
+            int size=0;
+            P method;
+            Type signature=typeof(NativeCallbacks.Dispatch);
+            switch(slot.Point)
+            {
+                case NativeHookPoint.BeforeRunGame:method=sites.RunGame;break;
+                case NativeHookPoint.BeforeManaged:method=sites.Managed;break;
+                case NativeHookPoint.BeforeUnmanaged:
+                    method=sites.Unmanaged;size=sites.HandleBytes;signature=typeof(NativeCallbacks.Update);break;
+                case NativeHookPoint.BeforePickables:method=sites.Pickables;break;
+                case NativeHookPoint.AfterNavigations:
+                    method=sites.Mapped;size=sites.MapBytes;signature=typeof(NativeCallbacks.Mapping);break;
+                case NativeHookPoint.AfterPrepare:method=sites.Prepared;break;
+                case NativeHookPoint.AfterWorldLoaded:method=sites.Finished;break;
+                case NativeHookPoint.Confirm:
+                    method=sites.Input;size=sites.EntityBytes;signature=typeof(NativeCallbacks.Command);break;
+                default:throw new InvalidOperationException("Unknown local hook");
+            }
+            if(state.InputFiltered!=1 || method==P.Zero || slot.Method!=method || slot.ArgumentBytes!=size ||
+                target.GetType()!=signature || closing || !binding.Matches())
+                throw new InvalidOperationException("Local hook site changed");
+            slots[i]=slot;
+            targets[i]=target;
+            ++count;
+        }
+
+        internal void Activate(NativeSites expected)
+        {
+            if(!Owner || armed || closing || inspecting || count!=(host?1:8))
+                throw new InvalidOperationException("Incomplete local hooks");
+            var state=Read();
+            if(!expected.Same(state.Sites) || state.InputFiltered!=1 || !binding.Matches())
+                throw new InvalidOperationException("Local hook site changed");
+            armed=true;
+        }
+
+        // The installer retains this instance, never a bare recipient. A
+        // stale or foreign event cannot even inspect the borrowed argument.
+        Delegate Entry(NativeHookPoint point,ulong id,P world,P method)
+        {
+            int i=(int)point;
+            if(!Owner || !armed || inspecting || closing || id!=generation || world!=origin ||
+                method==P.Zero || (uint)i>=8 || method!=slots[i].Method)return null;
+            return targets[i];
+        }
+
+        internal int Dispatch(NativeHookPoint point,ulong id,P world,P method,P instance)
+        {
+            var call=Entry(point,id,world,method) as NativeCallbacks.Dispatch;
+            if(call==null)return 0;
+            ++inside;
+            try {return call(id,world,method,instance);}
+            finally {--inside;}
+        }
+
+        internal int Update(ulong id,P world,P method,P handle,int bytes)
+        {
+            var call=Entry(NativeHookPoint.BeforeUnmanaged,id,world,method) as NativeCallbacks.Update;
+            if(call==null)return 0;
+            ++inside;
+            try {return call(id,world,method,handle,bytes);}
+            finally {--inside;}
+        }
+
+        internal int Mapped(ulong id,P world,P method,P loader,P map,int bytes)
+        {
+            var call=Entry(NativeHookPoint.AfterNavigations,id,world,method) as NativeCallbacks.Mapping;
+            if(call==null)return 0;
+            ++inside;
+            try {return call(id,world,method,loader,map,bytes);}
+            finally {--inside;}
+        }
+
+        // The return value is only a queue receipt. Always suppress the
+        // original local game command, even on rejection or during shutdown.
+        internal int Confirm(ulong id,P world,P method,P producer,P entity,int bytes)
+        {
+            var call=Entry(NativeHookPoint.Confirm,id,world,method) as NativeCallbacks.Command;
+            if(call==null)return 0;
+            ++inside;
+            try {return call(id,world,method,producer,entity,bytes);}
+            finally {--inside;}
+        }
+
+        internal bool Disconnect(ulong id,P world)
+        {
+            if(!Owner || inspecting || draining || id!=generation || world!=origin)
+                throw new InvalidOperationException("Foreign local hook removal");
+            if(closed)return true;
+            armed=false;
+            closing=true;
+            if(inside!=0)return false;
+            draining=true;
+            try {if(!drain())return false;}
+            finally {draining=false;}
+            Array.Clear(targets,0,targets.Length);
+            Array.Clear(slots,0,slots.Length);
+            closed=true;
+            return true;
+        }
+    }
+
     // Only trusted installation code in this process supplies these typed
     // operations. Never construct a delegate from a returned address.
     internal sealed class NativeProducers
@@ -70,6 +234,13 @@ namespace DnoCoop.Il2Cpp
         internal delegate int Detach(int schema,ulong generation,P world);
 
         readonly int thread=Thread.CurrentThread.ManagedThreadId;
+        internal readonly NativeLocalHooks Local;
+        internal NativeProducers(NativeLocalHooks local)
+        {
+            if(local==null || P.Size!=8)throw new InvalidOperationException("Unsupported local hooks");
+            Local=local;
+        }
+
         readonly Inspect inspect;
         readonly Attach attach;
         readonly Detach detach;
@@ -94,6 +265,7 @@ namespace DnoCoop.Il2Cpp
         internal NativeProducerState Read()
         {
             CheckThread();
+            if(Local!=null)return Local.Read();
             NativeProducerState state;
             if(inspect(Schema,StateBytes,out state)!=1 || state.Schema!=Schema ||
                 (state.InputFiltered!=0 && state.InputFiltered!=1))
@@ -101,9 +273,10 @@ namespace DnoCoop.Il2Cpp
             return state;
         }
 
-        internal void Subscribe(NativeProducerSlot slot)
+        internal void Subscribe(NativeProducerSlot slot,Delegate target)
         {
             CheckThread();
+            if(Local!=null){Local.Subscribe(slot,target);return;}
             var request=slot;
             if(slot.World==P.Zero || slot.Generation==0 || slot.Method==P.Zero || slot.Address==P.Zero ||
                 slot.ArgumentBytes<0 || (uint)slot.Point>(uint)NativeHookPoint.Confirm ||
@@ -115,6 +288,7 @@ namespace DnoCoop.Il2Cpp
         {
             CheckThread();
             if(generation==0 || world==P.Zero)throw new InvalidOperationException("Missing producer owner");
+            if(Local!=null)return Local.Disconnect(generation,world);
             int status=detach(Schema,generation,world);
             if(status!=0 && status!=1)throw new InvalidOperationException("Native producer detach failed");
             return status==1;

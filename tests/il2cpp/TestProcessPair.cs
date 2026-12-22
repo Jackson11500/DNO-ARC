@@ -167,7 +167,7 @@ static partial class TestCoopSession
             if(host)d.HudScene=true;
             d.Released=true;
             Wait(()=>session.Running,tick);
-            Check(d.Installs==(host?1:8) && d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==0 && d.Applied==0 &&
+            Check(d.SourceCount==(host?1:8) && d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==0 && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
                 (host || launch.Game.ReplicaHooks.BoundActors==d.OpeningActors &&
                     d.World.BoundActors==null && d.World.Baselines==0 && d.BindingReads==3) &&
@@ -301,7 +301,7 @@ static partial class TestCoopSession
             try
             {
                 Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null &&
-                    d.ReadHook(NativeHookPoint.Confirm).Empty && d.DrainBlocked &&
+                    d.ReadHook(NativeHookPoint.Confirm).Empty && d.DrainBlocked && d.CheckAfterHooks() &&
                     d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !Directory.Exists(transfer),
                     "released private transfer and all world handles");
             }
@@ -317,9 +317,44 @@ static partial class TestCoopSession
             Path.GetFileName(session.TracePath));
     }
 
+    static void CheckUnusedLocal(bool host,string path,NativeBuild build)
+    {
+        // Cancel before Start. No frame hook or generation has been handed
+        // to the game. The inspector and input filter still need to drain.
+        var abandoned=NativeMapWorld.Prepare(host,Native.Active.Menu,path,build,null);
+        var d=Native.Active;
+        d.Match=abandoned;
+        d.HoldDrain=true;
+        if(!abandoned.Poll(0,false,true) || d.WorldBinding.Root.Value!=d.Pointer || d.Stopped!=1 ||
+            !d.DrainBlocked || d.DrainAttempts!=1 || abandoned.Poll(1,false,true) || !abandoned.Closed ||
+            d.StopRequests!=1 || d.DrainAttempts!=2 || Native.Pins!=0 || d.Started!=0 || d.Loads!=0)
+            throw new Exception("unclaimed room released before hooks");
+
+        // Failure after acquisition but before a match exists. A second
+        // open must not overlap the first unacknowledged detach.
+        Driver.FailLocalSetup=true;
+        try
+        {
+            DeniedSchedule(()=>NativeMapWorld.Prepare(host,Native.Active.Menu,path,build,null),
+                "no launch with an unfiltered local installer");
+            d=Native.Active;
+            if(d.DrainAttempts!=1 || d.Stopped!=1 || !d.DrainBlocked || d.WorldBinding.Root.Value!=d.Pointer)
+                throw new Exception("failed setup lost world");
+            d.HoldDrain=true;
+            DeniedSchedule(()=>NativeMapWorld.Prepare(host,d.Menu,path,build,null),"no overlap during local release");
+            if(Native.Active!=d || d.DrainAttempts!=2 || !NativeMapWorld.DrainFailedPreparation(null) ||
+                d.DrainAttempts!=3 || d.StopRequests!=1 || Native.Pins!=0 || !NativeMapWorld.DrainFailedPreparation(null))
+                throw new Exception("unexpected failed setup retry");
+        }
+        finally {Driver.FailLocalSetup=false;}
+    }
+
     internal static void ProcessPair(string[] args)
     {
         Console.WriteLine("Runtime "+Environment.Version);
+#if LOCAL_HOOKS
+        Driver.UseLocalHooks=true;
+#endif
         bool host=args.Length==0;
         int port=0;
         if(host)
@@ -339,9 +374,15 @@ static partial class TestCoopSession
             driver.ParallelHud=!host;
             NativeMapWorld.Register(AcquireGame);
             DeniedSchedule(()=>NativeMapWorld.Register(AcquireGame),"one local game integration per process");
+            if(Driver.UseLocalHooks)
+            {
+                CheckUnusedLocal(host,path,id);
+                driver=Native.Active=new Driver(host,false,host?0UL:1UL<<40){ParallelHud=!host};
+            }
             var prepared=NativeMapWorld.Prepare(host,driver.Menu,path,id,Console.WriteLine);
             driver=Native.Active;
             driver.Match=prepared;
+            driver.CheckBeforeHooks();
             if(driver.CodecChecks!=1 || driver.LoadChecks!=(host?0:1) || driver.CaptureChecks!=(host?1:0))
                 throw new Exception("missing role-specific contract verification");
             driver.Match.Configure(room,(map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,

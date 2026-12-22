@@ -1317,6 +1317,7 @@ static partial class TestCoopSession
     }
     internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeGameplay,IVisibilityWorld
     {
+        internal static bool FailLocalSetup=false;
         internal bool MenuChanged,SwapOnConnect,IgnoreActors;
         internal int ActorRegistrations,UnitLookups,BuildingLookups;
         IOpeningActors actors;
@@ -3834,6 +3835,12 @@ static partial class TestCoopSession
         if(old.Host!=host || old.RawSequence!=binding.RawSequence || !binding.Matches())
             throw new Exception("foreign installer");
         var driver=new Driver(host,true,old.RawSequence,binding){ParallelHud=old.ParallelHud};
+        if(Driver.FailLocalSetup)
+        {
+            driver.HoldDrain=true;
+            if(host)driver.LostFilter=true;
+            else driver.World.InputFiltered=false;
+        }
         driver.CodecChecks=old.CodecChecks;
         driver.LoadChecks=old.LoadChecks;
         driver.CaptureChecks=old.CaptureChecks;

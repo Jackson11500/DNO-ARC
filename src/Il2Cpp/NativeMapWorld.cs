@@ -17,6 +17,39 @@ namespace DnoCoop.Il2Cpp
         internal delegate NativeGamePort Acquire(bool host,NativeWorldBinding binding);
         static Acquire source;
         static int opening;
+        static NativeGamePort pending;
+        static bool draining,reportedWait;
+
+        // A failed preparation has no NativeMatch for the regular poller.
+        // Retain the original binding until the installer has really detached.
+        internal static bool DrainFailedPreparation(Action<string> log)
+        {
+            var port=pending;
+            if(port==null)return true;
+            if(draining)return false;
+            draining=true;
+            string error=null;
+            try
+            {
+                if(port.StopUnclaimed())
+                {
+                    port.WorldBinding.Dispose();
+                    pending=null;
+                    reportedWait=false;
+                    if(log!=null)log("Room adapter stage=failed-setup-released generation="+port.WorldBinding.Generation);
+                    return true;
+                }
+            }
+            catch(Exception ex){error=ex.GetType().Name;}
+            finally {draining=false;}
+            if(!reportedWait && log!=null)
+            {
+                reportedWait=true;
+                log("Room adapter stage=failed-setup-draining generation="+port.WorldBinding.Generation+
+                    (error==null?"":" error="+error));
+            }
+            return false;
+        }
 
         // Only a local installer can register. Never select a provider from a
         // remote handshake, a command line switch or a user-supplied file.
@@ -37,6 +70,7 @@ namespace DnoCoop.Il2Cpp
             Require(Interlocked.CompareExchange(ref opening,1,0)==0);
             try
             {
+                Require(DrainFailedPreparation(log));
                 Require(menu!=P.Zero && !string.IsNullOrEmpty(directory) && Path.IsPathFullyQualified(directory) && build!=null);
                 NativeSaveCodec.Contract();
                 if(host)NativeCapture.VerifyContract();
@@ -62,8 +96,12 @@ namespace DnoCoop.Il2Cpp
                 }
                 catch
                 {
-                    try {if(port!=null)port.Stop();}
-                    finally {binding.Dispose();}
+                    if(port==null)binding.Dispose();
+                    else
+                    {
+                        pending=port;
+                        DrainFailedPreparation(log);
+                    }
                     throw;
                 }
             }
@@ -343,7 +381,11 @@ namespace DnoCoop.Il2Cpp
             Require(Owner);
             if(stopped)return;
             stopping=true;
-            port.Stop();
+            if(launch==null)
+            {
+                if(!port.StopUnclaimed())throw new InvalidOperationException("Pending menu hook release");
+            }
+            else port.Stop();
             stopped=true;
         }
     }

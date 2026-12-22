@@ -77,6 +77,8 @@ namespace DnoCoop.Il2Cpp
                     NativeLaunch.Confirmation.Queued?1:0;
             }
 
+            internal void Subscribe(){hooks.producers.Subscribe(Slot,ingress);}
+
             internal bool BelongsTo(NativeGameHooks group,NativeHookPoint point)
             {
                 return hooks==group && point==Point && Owner==group.launch;
@@ -238,14 +240,16 @@ namespace DnoCoop.Il2Cpp
             Require(owned[(int)point]==null && listener.Method==method &&
                 listener.ArgumentBytes==size && listener.Target==entry);
             owned[(int)point]=listener;
-            producers.Subscribe(listener.Slot);
+            listener.Subscribe();
             Require(listener.Slot.Same(Inspect().At(point)));
         }
 
         internal void Activate(NativeLaunch owner)
         {
             Require(!live && !closing && owner==launch && owner.Callbacks.Table.Same(Snapshot()));
+            if(producers.Local!=null)producers.Local.Activate(owner.Callbacks.Table.Sites);
             live=true;
+            if(producers.Local!=null)owner.Report("local-producers-ready");
             owner.Report("producers-bound");
         }
 

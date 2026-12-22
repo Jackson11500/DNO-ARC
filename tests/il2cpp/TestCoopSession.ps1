@@ -1,11 +1,15 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
     [ValidateSet('frames','birth','construction','crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
-    [string]$Scenario)
+    [string]$Scenario, [switch]$LocalHooks)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 . (Join-Path $repo 'build\Il2CppReferences.ps1')
 $out=Join-Path $repo 'artifacts\il2cpp-session'
 if ($ProcessPair) { $out+='-pair' }
+if ($LocalHooks) {
+    if (!$ProcessPair) { throw 'LocalHooks requires ProcessPair' }
+    $out+='-local'
+}
 if (([int][bool]$Handoff + [int][bool]$ProcessPair + [int][bool]$Commands + [int][bool]$Scenario) -gt 1) { throw 'Select one session test mode' }
 if ($Commands) { $out+='-commands' }
 if ($Scenario) {
@@ -18,6 +22,7 @@ $program=Join-Path $out 'TestCoopSession.exe'
 $opts=@('/noconfig','/nostdlib','/nologo','/optimize+','/langversion:5','/unsafe','/codepage:65001','/platform:x64','/main:TestCoopSession',"/out:$program")
 if ($ProcessPair) {
     $opts=$opts -replace '^/main:TestCoopSession$','/main:TestProcessPair'
+    if($LocalHooks){$opts+='/define:LOCAL_HOOKS'}
     $opts+=Join-Path $PSScriptRoot TestProcessPair.cs
 }
 $opts+=@(Get-Il2CppReferences|ForEach-Object {'/r:'+$_})
@@ -517,7 +522,9 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 34$') -or !($lines -match '^Checks passed 28$')){
+    $guestChecks=if($LocalHooks){38}else{34}
+    $hostChecks=if($LocalHooks){32}else{28}
+    if(!($lines -match "^Guest checks passed ${guestChecks}$") -or !($lines -match "^Checks passed ${hostChecks}$")){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -562,7 +569,10 @@ if($ProcessPair) {
         if($role -eq 'host'){$hostSelection=$selection}
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
-        $expected=@('producers-bound','registered','attached')
+        $expected=@()
+        if($LocalHooks){$expected+='local-producers-ready'}
+        $expected+=@('producers-bound','registered','attached')
+        $lastStartup=$expected.Count-1
         if($role -eq 'host'){$expected+=@('host-hold-simulation','scene-wait-ui','scenes-bound')}
         $expected+=$middle
         if($role -eq 'host'){$expected+=@('host-hud-refresh','host-hud-disabled','host-hud-refresh')}
@@ -575,7 +585,9 @@ if($ProcessPair) {
             'guest-hud-disabled','guest-hud-refresh')}
         $expected+=@('producer-enter-Confirm','original-input-queued','stopping')
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}
-        $expected+=@('menu-return-wait','menu-return-verified','producers-released','detached')
+        $expected+=@('menu-return-wait','menu-return-verified')
+        if($LocalHooks){$expected+='callbacks-draining'}
+        $expected+=@('producers-released','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
         $elapsed=0L
         for($i=0;$i -lt $expected.Count;$i++){
@@ -584,7 +596,7 @@ if($ProcessPair) {
                 throw "Missing or invalid $role launch stage $i"
             }
             if($i -eq 0){$binding=$Matches[1]}
-            if(!$binding.StartsWith($selection+' ') -or $binding -cne $Matches[1] -or ($i -le 2 -and [uint64]$Matches[2] -ne 0) -or
+            if(!$binding.StartsWith($selection+' ') -or $binding -cne $Matches[1] -or ($i -le $lastStartup -and [uint64]$Matches[2] -ne 0) -or
                 [long]$Matches[3] -lt $elapsed){throw "Inconsistent $role launch timing or binding"}
             $elapsed=[long]$Matches[3]
         }

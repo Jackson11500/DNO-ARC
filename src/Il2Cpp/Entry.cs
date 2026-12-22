@@ -188,6 +188,11 @@ namespace Doorstop
                     verified = true;
                     Log("Unity main thread verified");
                 }
+                if(!NativeMapWorld.DrainFailedPreparation(Log))
+                {
+                    nextSearch=clock.ElapsedMilliseconds+250;
+                    return;
+                }
                 bool playing=N.Bool(N.Static("UnityEngine.Application","get_isPlaying"));
                 if(match!=null)
                 {

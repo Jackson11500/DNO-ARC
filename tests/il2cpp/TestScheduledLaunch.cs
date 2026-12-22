@@ -860,13 +860,65 @@ static partial class TestCoopSession
         // registration, signature checks, dispatch, readback and retirement.
         readonly NativeProducerSlot[] sources=new NativeProducerSlot[8];
         bool Connected {get{return Launch!=null && Launch.Game is NativeMapWorld;}}
-        public NativeProducerSlot ReadHook(NativeHookPoint point){return sources[(int)point];}
+        internal static bool UseLocalHooks=false;
+        NativeLocalHooks local;
+        internal int SourceCount
+        {
+            get
+            {
+                if(local==null)return Installs;
+                var state=local.Read();
+                return Enumerable.Range(0,8).Count(i=>!state.At((NativeHookPoint)i).Empty);
+            }
+        }
+        public NativeProducerSlot ReadHook(NativeHookPoint point)
+        {
+            return local==null?sources[(int)point]:local.Read().At(point);
+        }
+
+        bool ObserveSites(out NativeSites sites)
+        {
+            Native.Active=this;
+            if(Match!=null && Match.Launch!=null && Launch==null)BindLaunch(Match.Launch,true);
+            sites=ReadSites();
+            return InputIntercepted;
+        }
+
+        bool LocalDrain()
+        {
+            DrainBlocked=local.Confirm(Generation,Pointer,(IntPtr)972,(IntPtr)(Host?972:12),(IntPtr)1,8)==0;
+            return Disconnect(Match==null?null:Match.Launch);
+        }
+
+        internal void CheckBeforeHooks()
+        {
+            if(!UseLocalHooks)return;
+            if(local==null || SourceCount!=0 || local.For(!Host,WorldBinding) ||
+                local.Confirm(Generation,Pointer,(IntPtr)972,(IntPtr)972,(IntPtr)1,8)!=0 ||
+                local.Dispatch(NativeHookPoint.BeforeRunGame,Generation,Pointer,(IntPtr)2905,(IntPtr)9)!=0)
+                throw new Exception("premature local hooks");
+            DeniedSchedule(()=>local.Activate(ReadSites()),"no activation before local subscriptions");
+            DeniedSchedule(()=>local.Disconnect(Generation+1,Pointer),"no foreign local hook release");
+        }
+
+        internal bool CheckAfterHooks()
+        {
+            return !UseLocalHooks || local!=null && SourceCount==0 && DrainAttempts==2 &&
+                Installs==0 && NativeConfirms>0 && (Host || NativeMaps==1) &&
+                local.Confirm(Generation,Pointer,(IntPtr)972,(IntPtr)972,(IntPtr)1,8)==0 &&
+                local.Mapped(Generation,Pointer,(IntPtr)2902,(IntPtr)9,(IntPtr)1,8)==0;
+        }
         NativeProducers producers;
         readonly Delegate[] exports=new Delegate[5];
         internal string GameStateIssue;
         internal int HeldReceipts,StopRequests;
         internal NativeGamePort CreateGamePort()
         {
+            if(UseLocalHooks)
+            {
+                local=new NativeLocalHooks(Host,WorldBinding,ObserveSites,LocalDrain);
+                producers=new NativeProducers(local);
+            }
             exports[3]=new NativeGamePort.Inspect(GameState);
             exports[4]=new NativeGamePort.Control(Control);
             return new NativeGamePort(Host,WorldBinding,this,Producers,
@@ -1030,6 +1082,7 @@ static partial class TestCoopSession
         readonly Delegate[] calls=new Delegate[8];
         internal Delegate TestNativeDelivery(NativeHookPoint point)
         {
+            if(local!=null)throw new Exception("local producer escaped to synthetic ABI");
             var listener=ReadHook(point);
             if(listener.Empty || listener.World!=Pointer || listener.Generation!=Generation ||
                 listener.Point!=point || listener.Address==IntPtr.Zero)
@@ -1056,6 +1109,7 @@ static partial class TestCoopSession
 
         bool CallSite(NativeHookPoint point,IntPtr world,IntPtr method,IntPtr instance,IntPtr address)
         {
+            if(local!=null)return local.Dispatch(point,Generation,world,method,instance)==1;
             var call=Connected?(NativeCallbacks.Dispatch)TestNativeDelivery(point):Dispatch(address);
             return call(Generation,world,method,instance)==1;
         }
@@ -1070,7 +1124,8 @@ static partial class TestCoopSession
         internal unsafe bool Unmanaged(IntPtr world,IntPtr handle)
         {
             long value=(long)handle;
-            var call=Connected?(NativeCallbacks.Update)TestNativeDelivery(NativeHookPoint.BeforeUnmanaged):
+            var call=local!=null?new NativeCallbacks.Update(local.Update):
+                Connected?(NativeCallbacks.Update)TestNativeDelivery(NativeHookPoint.BeforeUnmanaged):
                 (NativeCallbacks.Update)Marshal.GetDelegateForFunctionPointer(callbacks.Unmanaged,typeof(NativeCallbacks.Update));
             if(call(Generation,world,callbacks.Sites.Managed,IntPtr.Zero,0)!=0)throw new Exception("wrong system site");
             return call(Generation,world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long))==1;
@@ -1080,7 +1135,8 @@ static partial class TestCoopSession
         {
             long entity=703;
             var site=callbacks.Sites.Input;
-            var call=Connected?(NativeCallbacks.Command)TestNativeDelivery(NativeHookPoint.Confirm):
+            var call=local!=null?new NativeCallbacks.Command(local.Confirm):
+                Connected?(NativeCallbacks.Command)TestNativeDelivery(NativeHookPoint.Confirm):
                 (NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
             if(call(Generation+1,Pointer,site,producer,IntPtr.Zero,0)!=0 ||
                 call(Generation,(IntPtr)90,site,producer,IntPtr.Zero,0)!=0 ||
@@ -1098,7 +1154,8 @@ static partial class TestCoopSession
         {
             long mapping=(long)map;
             var site=callbacks.Sites.Mapped;
-            var call=Connected?(NativeCallbacks.Mapping)TestNativeDelivery(NativeHookPoint.AfterNavigations):
+            var call=local!=null?new NativeCallbacks.Mapping(local.Mapped):
+                Connected?(NativeCallbacks.Mapping)TestNativeDelivery(NativeHookPoint.AfterNavigations):
                 (NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
             if(call(Generation+1,Pointer,site,loader,IntPtr.Zero,0)!=0 || call(Generation,(IntPtr)90,site,loader,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,callbacks.Sites.Prepared,loader,IntPtr.Zero,0)!=0 ||
@@ -1348,9 +1405,10 @@ static partial class TestCoopSession
         {
             if(Host || Stopped!=1 || World.UnloadSteps!=1 || !World.State[14] || LocalSteps!=0 ||
                 !Launch.ClosingSubmittedGuest || UnloadUpdates>1 || UnloadMarkers!=1-UnloadUpdates ||
-                Launch.BeforeReplicaUnmanaged(Pointer,system) || Launch.BeforeReplicaManaged(Pointer,(IntPtr)956) ||
-                Launch.BeforeReplicaRunGame(Pointer,(IntPtr)956) || !Launch.BeforeReplicaManaged(Pointer,system) ||
-                Launch.BeforeReplicaManaged(Pointer,(IntPtr)971))
+                Unmanaged(Pointer,(IntPtr)8) || Managed(Pointer,(IntPtr)956) ||
+                CallSite(NativeHookPoint.BeforeRunGame,Pointer,callbacks.Sites.RunGame,(IntPtr)956,callbacks.RunGame) ||
+                !Managed(Pointer,system) ||
+                Managed(Pointer,(IntPtr)971))
                 throw new Exception("unsafe native unload step");
             UnloadMarkers=0;
             ++UnloadUpdates;
@@ -1360,6 +1418,7 @@ static partial class TestCoopSession
         {
             Native.Active=this;
             var loop=RootDispatch.Active;
+            if(local!=null)HoldDrain=true;
             if(NativeConfirms==0 || NativeMaps!=(Host?0:1) || QueueJobs!=(Host?3:0) || SelectedForJob!=null ||
                 RestoredSelections!=QueueJobs || (Host?ProjectionWrites==0:ProjectionWrites!=0) || !Scheduled(true))return false;
             int before=loop.Simulations;
@@ -1387,8 +1446,15 @@ static partial class TestCoopSession
             loop.Frame();
             if(!Scheduled(false) || Native.Pins==0)return false;
             loop.Frame();
+            if(local!=null)
+            {
+                if(!Scheduled(false) || RootDispatch.Active!=null || Native.Pins==0 || DrainAttempts!=1 ||
+                    !DrainBlocked || SourceCount!=(Host?1:8) ||
+                    local.Confirm(Generation,Pointer,(IntPtr)972,(IntPtr)972,(IntPtr)1,8)!=0 ||
+                    local.Dispatch(NativeHookPoint.BeforeManaged,Generation,Pointer,(IntPtr)957,(IntPtr)12)!=0)return false;
+            }
             return !Scheduled(false) && before==loop.Simulations && RootDispatch.Active==null &&
-                Stopped==1 && Native.Pins==0 && !Scheduled(true) && DrainAttempts==1 &&
+                Stopped==1 && Native.Pins==0 && !Scheduled(true) && DrainAttempts==(local==null?1:2) &&
                 callbacks.Same(default(NativeCallbackTable)) &&
                 (Host || (World.UnmanagedWrites==4 && World.State[9] && World.State[10] && World.State[8] && World.State[4] && World.State[2] &&
                     !World.State[5] && World.Writes.Count(h=>h==4)==2 && World.Writes.Count(h=>h==8)==2));

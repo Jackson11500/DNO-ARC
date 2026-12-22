@@ -48,7 +48,11 @@ NativeCallbacks 在 Unity 主线程为每次交接建立一张进程内回调表
 
 ConstructionBuildCommand 只在最终确认时用本机 ConstructionSystem 的 Single 模式、_buildingObjectId 和 _constructionEntity 的 ObjectId、Orientation 构造请求，另读原事件的地面位置。忽略与建造无关的旧选择。免费、延迟取消、已销毁或类型不符的预览、缺少位置或特殊布局不按普通请求提交。房主和客机均由房主进程按原规则报价和结算。日志 placement-captured 只记录确认序号、城镇版本、帧号、建筑编号和方向。placement-unavailable 表示预览不适用，placement-contract 和 placement-changed 表示原版结构或所属关系异常。-ProcessPair 对照双方预览、交叉拆除、费用与返还。该路径假设原版确认点存在有效的预览实体和上述组件。尚未证实客机隔离后原版能维护预览，也未接入真实游戏的确认拦截和建造执行。
 
-NativeMapWorld.Connect 通过 NativeGameHooks 为每个原版来源构造一个本局专用 Listener。客机依次绑定 RunGame 前、托管更新前、非托管更新前、资源载入前、导航完成后、系统准备后、世界载入完成后、确认输入。房主只绑定确认输入。游戏端只接收本机原生值。NativeGamePort.Producers 提供同一组 Cdecl Inspect、Attach、Detach 函数。Listener 留在本模块内，直至原版回调全部退出。Inspect 一次回读已安装的原版方法、实际实参尺寸、输入拦截状态和各个调用点的订阅值。不从收到的地址构造委托。每次订阅后回读八个位置，对照原方法、本地参数大小、本局代次及回调。任何丢失、串位或安装失败在 hook-install-failed- 后标出出错的位置。未全部就绪不转发。
+本地托管接入可以从 NativeLocalHooks 创建 NativeProducers。原版安装代码负责持有本局 NativeLocalHooks，提供独立的 InspectInstalled 与排空确认。InspectInstalled 回读真正接管的入口及其参数尺寸，并返回实际输入拦截状态。不能仅靠 NativeSites.Resolve 通过这项核验。房主仅订阅 Confirm，客机按顺序订阅八处，核对本机世界、代次、方法、委托类型、字节数和地址。完成全部回读才记录 local-producers-ready。回调仅转发给同一线程、本局、同一原始方法的受保护委托，无需从地址反向构造调用。Confirm 返回值只表示是否已排队，两种结果都要阻止本地执行。
+
+TestCoopSession.ps1 -ProcessPair -LocalHooks 使用正式本地转发，独立输出至 artifacts/il2cpp-session-pair-local。未带 -LocalHooks 时继续验证原有 C 调用约定。两个测试都使用合成的原版现场，不能证明游戏已经接管。新路径覆盖提前激活、错误代次、回调撤销仍在等待时的迟到操作、开局前取消与缺少输入拦截时失败。未能构造 NativeMatch 的一次失败由 NativeMapWorld.DrainFailedPreparation 保留本局绑定，主线程定时复查，退出确认前禁止重开。查 failed-setup-draining 与 failed-setup-released。已接管的会话仍使用原本的 callbacks-draining。
+
+NativeMapWorld.Connect 通过 NativeGameHooks 为每个原版来源构造一个本局专用 Listener。客机依次绑定 RunGame 前、托管更新前、非托管更新前、资源载入前、导航完成后、系统准备后、世界载入完成后、确认输入。房主只绑定确认输入。外部原生接入只接收本机原生值。该模式下 NativeGamePort.Producers 提供同一组 Cdecl Inspect、Attach、Detach 函数。Listener 留在本模块内，直至原版回调全部退出。Inspect 一次回读已安装的原版方法、实际实参尺寸、输入拦截状态和各个调用点的订阅值。不从收到的地址构造委托。每次订阅后回读八个位置，对照原方法、本地参数大小、本局代次及回调。任何丢失、串位或安装失败在 hook-install-failed- 后标出出错的位置。未全部就绪不转发。
 
 NativeProducers 只接受受信任的本机安装代码提供的有类型函数。仅支持 x64 和版本 1，按 8 字节对齐。Inspect(int schema, int bytes, out NativeProducerState state) 接收 408 字节结构，首两个 int 为版本和输入拦截状态，其后为 NativeSites 和按 NativeHookPoint 顺序排列的八个订阅值。Attach(int schema, int bytes, ref NativeProducerSlot slot) 接收 40 字节结构，依次为本局代次、世界、方法、本模块提供的受保护入口、实参字节数、位置编号。只能复制该值，未订阅位置全部为零。前两个操作成功返回 1。Detach(int schema, ulong generation, IntPtr world) 只撤销匹配的本局，尚有调用返回 0，排空返回 1，回读全空后才可释放。撤销完成后禁止调用旧地址。此协议只在本进程使用。合成来源通过 Cdecl 调用验证双向传参，实际游戏调用点仍待安装。
 

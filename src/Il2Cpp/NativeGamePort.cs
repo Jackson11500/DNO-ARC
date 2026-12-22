@@ -81,7 +81,8 @@ namespace DnoCoop.Il2Cpp
             NativeProducers producers,Inspect inspect,Control control)
         {
             if(binding==null || battlefield==null || battlefield.WorldBinding!=binding || !binding.Matches() ||
-                producers==null || inspect==null || control==null || Marshal.SizeOf(typeof(NativeGameState))!=StateBytes)
+                producers==null || producers.Local!=null && !producers.Local.For(host,binding) ||
+                inspect==null || control==null || Marshal.SizeOf(typeof(NativeGameState))!=StateBytes)
                 throw new InvalidOperationException("Invalid game port");
             this.host=host;
             WorldBinding=binding;
@@ -186,6 +187,14 @@ namespace DnoCoop.Il2Cpp
                 if(!reportedWait){reportedWait=true;Report("stop-wait");}
                 throw new InvalidOperationException("Game stop not confirmed");
             }
+        }
+
+        // No launch owns these endpoints if the player leaves the menu
+        // or setup fails before the first callback can be installed.
+        internal bool StopUnclaimed()
+        {
+            Stop();
+            return Producers.Local==null || Producers.Local.Disconnect(WorldBinding.Generation,origin);
         }
 
         internal void RequestUnload()

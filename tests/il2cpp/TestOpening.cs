@@ -182,6 +182,11 @@ namespace DnoCoop.Il2Cpp
 
         internal static string FieldShape(string type,string name)
         {
+            if(type=="Systems.FightSystems.UnitCommandSystem" && name=="_formationUtility")return DestType;
+            if(type=="Systems.FightSystems.UnitCommandSystem/QueueCommandJob" && name=="FormationUtility")return DestType+"/Reader";
+            if(type==DestType && name=="_initializeData")return DestType+"/InitializeData";
+            if(type==DestType && name=="CurrentSettings")return DestType+"/Settings";
+            if(type==DestType+"/Settings" && name=="targetPosition")return "Unity.Mathematics.float2";
             if(type==LayoutComponent && name=="Container")return LayoutData;
             if((type=="Systems.GameStateSystems.GameState" || type=="Systems.FightSystems.UnitCommandSystem/QueueCommandJob")
                 && name=="RayState")return "Unity.Collections.NativeReference`1<Systems.GameStateSystems.RayState>";

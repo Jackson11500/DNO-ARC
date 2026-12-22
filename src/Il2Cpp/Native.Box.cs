@@ -191,6 +191,31 @@ namespace DnoCoop.Il2Cpp
             throw new MissingMethodException(Name(klass), name + "(" + string.Join(",", args) + ") -> " + result);
         }
 
+        // NativeReference.Equals can compare the pointed-to values. Check
+        // storage identity via the declared pointer field instead. Do not
+        // dereference or publish the pointer, including in diagnostics.
+        static P FormationTarget(P utility)
+        {
+            const string type="Utility.NativeContainers.NativeFormationUtility";
+            ExactObject(utility,Class(type));
+            using(var target=new Ref(Field(utility,"_targetData")))
+            {
+                if(BoxShape(target.Value)!="Unity.Collections.NativeReference`1<"+type+"/TargetData>")
+                    throw new InvalidOperationException("Unexpected formation storage");
+                P field=Need(il2cpp_class_get_field_from_name(ObjectClass(target.Value),"m_Data"),"formation storage");
+                if((il2cpp_field_get_flags(field)&16)!=0 || ShapeOf(il2cpp_field_get_type(field))!="System.Void*")
+                    throw new InvalidOperationException("Unexpected formation reference");
+                P value;
+                il2cpp_field_get_value(target.Value,field,out value);
+                return Need(value,"formation data");
+            }
+        }
+
+        internal static bool SameFormationTarget(P left,P right)
+        {
+            return FormationTarget(left)==FormationTarget(right);
+        }
+
         internal static P ParameterClass(P method, uint index)
         {
             if (index >= il2cpp_method_get_param_count(Need(method, "method"))) throw new ArgumentOutOfRangeException("index");

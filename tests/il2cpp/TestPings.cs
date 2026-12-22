@@ -15,6 +15,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P StaticField(string type,string member)
         {
+            if(type=="Unity.Collections.Allocator" && member=="TempJob")return (P)2804;
             if(type=="Utility.Constants" && member=="GameWorldSceneIndex")return (P)2;
             if(type=="Utility.Constants" && member=="GameUISceneIndex")return (P)3;
             if(type=="Utility.Constants" && member=="GameWorldLoaderSceneIndex")return (P)4;

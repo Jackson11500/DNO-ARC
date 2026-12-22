@@ -51,6 +51,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Class(string type)
         {
+            int di=Array.IndexOf(DestNames,type);
+            if(di>=0)return (IntPtr)(2800+di);
             if(type=="Utility.EnumsStorage.SpellType")return (IntPtr)624;
             if(type=="Components.SingletonComponents.SpellsSettingSingleton")return (IntPtr)626;
             if(type=="Systems.GameStateSystems.GameStateUpdateHandler")return (IntPtr)894;
@@ -191,6 +193,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ExactObject(IntPtr value,IntPtr type)
         {
+            if(type==(IntPtr)2800 && value==(IntPtr)2806 || type==(IntPtr)63 && value==(IntPtr)2807 ||
+                type==(IntPtr)680 && (value==(IntPtr)2809 || value==(IntPtr)2810))return value;
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)11 && (int)value>=940 && (int)value<=942)return value;
@@ -281,6 +285,7 @@ namespace DnoCoop.Il2Cpp
                     ++Active.Contexts;
                     return (IntPtr)992;
                 }
+                if(name=="ProcessFormations" || name=="ScheduleParallelPrepareFormationJob")return DestinationCall(value,name,args);
                 if(name=="ScheduleParallelQueueCommandJob")return Active.QueueJob(args);
                 throw new Exception("unexpected native queue call");
             }
@@ -359,6 +364,11 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=2800 && (int)value<=2810 || value==(IntPtr)995 && name=="AsParallelWriter")
+                return DestinationCall(value,name,args);
+            if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
+                Active.MoveAction=="ForceMove")
+            {Active.PendingDestination=false;return IntPtr.Zero;}
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.SelectedForJob==null)
             {
                 if(!Active.Host || Active.JobOpen)throw new Exception("invalid group allocation boundary");
@@ -544,6 +554,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==991 && name=="_formationUtility" || v>=2800 && v<=2810)return DestinationField(v,name);
             if(v==392 && name=="_buildingObjectId")return (IntPtr)395;
             if(v==392 && name=="_constructionEntity")return (IntPtr)394;
             if(v==392 && name=="_modeType")return (IntPtr)393;
@@ -758,6 +769,8 @@ namespace DnoCoop.Il2Cpp
         internal static float Float(IntPtr value){if(value!=(IntPtr)17)throw new Exception();return scalar;}
         internal static void PutFloat(IntPtr obj,string name,float value)
         {
+            if(obj==(IntPtr)2807 && Active.Allocated && (name=="x" || name=="y"))
+            {if(name=="x")Active.EndX=value;else Active.EndZ=value;return;}
             if(obj==(IntPtr)197 && name=="Value" && !Active.Host && Active.Subject==71)
             {Active.NextUnitFog=value;return;}
             if(obj==(IntPtr)138 && name=="Value" && !Active.Host && Active.LiveBar)
@@ -768,11 +781,20 @@ namespace DnoCoop.Il2Cpp
         }
         internal static void PutBool(IntPtr obj,string name,bool value)
         {
+            if(obj==(IntPtr)2802 && name=="isMoveCommand" && Active.Allocated){Active.IsMove=value;return;}
             if(obj!=(IntPtr)140 || name!="dirty" || !value)throw new Exception("unexpected clock flag");
             Active.Dirty=Active.ClockFault!="dirty";
         }
         internal static void PutValue(IntPtr obj,string name,IntPtr value)
         {
+            if(obj==(IntPtr)2802 && name=="targetPosition" && value==(IntPtr)2807 && Active.Allocated)
+            {Active.HasPoint=true;return;}
+            if(obj==(IntPtr)991 && name=="_formationUtility" && Active.Allocated &&
+                (value==(IntPtr)2800 || value==(IntPtr)2806))
+            {
+                if(Active.JobFault!="ignored-swap")Active.Preview=(int)value;
+                return;
+            }
             if(obj==(IntPtr)189 && value==(IntPtr)190 && name=="GroupId" && Active.Host)
             {
                 Active.GroupAttached=true;return;
@@ -1356,6 +1378,7 @@ static partial class TestCoopSession
             if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || Contexts!=QueueJobs+1 || QueueSamples!=Contexts || args.Length!=4 ||
                 args[0]!=(IntPtr)992 || args[1]!=(IntPtr)990 || args[2]!=(IntPtr)993 ||
                 *(float*)args[3]!=(Paused?0f:.016f))throw new Exception("wrong native scheduler scope");
+            if(Allocated)SubmittedDestination();
             if(CursorRay!=193)throw new Exception("host hover reached a cooperative order");
             ++QueueJobs;
             if(JobFault=="ray-throw")throw new InvalidOperationException("scheduler threw");
@@ -1403,6 +1426,17 @@ static partial class TestCoopSession
             }
             if(Host && TownTest && attack==(IntPtr)810 && Protocol.RequiresFormation(command.Operation))
             {
+                if(command.Targets.Length==1 && command.Operation==Operation.Move && !command.Append &&
+                    command.Mode==CommandMode.Replace && command.DirectionX==0 && command.DirectionZ==0)
+                {
+                    if(Preview!=2800 || Allocated || !CheckedPoint || JobX!=command.X || JobZ!=command.Z)
+                        throw new Exception("job destination mismatch");
+                    if(Match==null)
+                    {
+                        ++FormationOrders;
+                        return new CommandResult{Code=ResultCode.Committed,Applied=1};
+                    }
+                }
                 if(Match==null)return UnitOrder(command);
                 var plan=command.Formation;
                 if(!Paused || !command.Targets.SequenceEqual(new ulong[]{42}) || command.Operation!=Operation.Move ||
@@ -1411,7 +1445,7 @@ static partial class TestCoopSession
                     MovePoint[0]!=(slot==0?13:83) || MovePoint[1]!=4 || MovePoint[2]!=0 || MovePoint[3]!=0)
                     throw new Exception("unexpected single-unit order");
                 ++FormationOrders;
-                MarchDestination=MovePoint[0];
+                MarchDestination=JobX;
                 return new CommandResult{Code=ResultCode.Committed,Applied=1};
             }
             if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||
@@ -2904,6 +2938,7 @@ static partial class TestCoopSession
             Check(d.OrderDrains==1 && d.OrderJobs==1 && d.QueueJobs==0 && d.SelectedForJob==null &&
                 !d.Strike && Native.Pins==0,"one group allocation and no native order "+issue);
         }
+        DirectMoves(facts);
         foreach(string issue in new[]{"full","blocked","prepare","changed","target","skill","kind","group",
             "vector0","vector1","vector2","vector3","queue-empty","queue-mode","queue-target"})
         {

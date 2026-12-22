@@ -633,7 +633,7 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidOperationException("Native queue result mismatch");
             if(roster.Trace!=null && roster.Trace.Sample(31))
                 roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
-                    group,mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
+                    group,direct=DirectMove(order),mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
             return result;
         }
 
@@ -853,14 +853,18 @@ namespace DnoCoop.Il2Cpp
                         NativeFormation.Confirm(currentWorld,group);
                         phase="command-ray";
                         WithNeutralRay(owner,manager.Value,revision,()=>{
-                            float elapsed=delta;
-                            phase="schedule";
-                            using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
-                                ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&elapsed)),N.Class(Job))))
-                            {
-                                phase="complete";
-                                CompleteQueue(fence.Value);
-                            }
+                            phase="destination";
+                            WithDestination(order,roster,owner,instance,ctx.Value,manager.Value,revision,dep.Value,group,()=>{
+                                float elapsed=delta;
+                                phase="schedule";
+                                using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
+                                    ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&elapsed)),N.Class(Job))))
+                                {
+                                    phase="complete";
+                                    CompleteQueue(fence.Value);
+                                }
+                                phase="restore-destination";
+                            });
                             phase="restore-ray";
                         });
                     }

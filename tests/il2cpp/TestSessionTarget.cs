@@ -61,6 +61,9 @@ namespace DnoCoop.Il2Cpp
                 return (P)((int)type+840);
             }
             if(!Active.Host && type==(P)40)return (P)876;
+            if(type==(P)2800 && Active.JobOpen)return (P)2806;
+            if(type==(P)2802 && Active.Allocated)return (P)2802;
+            if(type==(P)63 && Active.Allocated)return (P)(Active.Processed?2808:2807);
             if(type==(P)87)return (P)187;
             if(type==(P)191 && Active.Host && Active.JobOpen)return (P)193;
             if(type==(P)188)return (P)188;

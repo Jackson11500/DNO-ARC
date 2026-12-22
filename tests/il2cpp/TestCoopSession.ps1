@@ -59,6 +59,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\NativeFogView.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeFogSource.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeSelection.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeDestination.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeFormation.cs'
 $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
 $opts+=Join-Path $PSScriptRoot TestCoopSession.cs
@@ -80,6 +81,7 @@ $opts+=Join-Path $PSScriptRoot TestWalls.cs
 $opts+=Join-Path $PSScriptRoot TestNativeGarrison.cs
 $opts+=Join-Path $PSScriptRoot TestSpells.cs
 $opts+=Join-Path $PSScriptRoot TestPickup.cs
+$opts+=Join-Path $PSScriptRoot TestDestination.cs
 $opts+=Join-Path $PSScriptRoot TestSelection.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
@@ -90,6 +92,7 @@ if($Members){
     $skill='Utility.EnumsStorage.UnitSkillType'
     $queue='Components.RawComponents.FightComponents.UnitQueueCommand'
     $system='Systems.FightSystems.UnitCommandSystem'
+    $formation='Utility.NativeContainers.NativeFormationUtility'
     $enqueue="$system/EnqueueCommand"
     $wanted=[System.Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
     foreach($line in @(
@@ -114,6 +117,21 @@ if($Members){
         "DNO.Main|$enqueue|field|CommandTarget||Unity.Entities.Entity",
         "DNO.Main|$enqueue|field|CommandType||$kind",
         "DNO.Main|$enqueue|field|SourceSkill||$skill",
+        "DNO.Main|$system|field|_formationUtility||$formation",
+        "DNO.Main|$system/QueueCommandJob|field|FormationUtility||$formation/Reader",
+        "DNO.Main|$system|method|ScheduleParallelPrepareFormationJob|3|Unity.Jobs.JobHandle|$system/Context context, System.Boolean refreshWayPoint, Unity.Jobs.JobHandle jobHandle",
+        "DNO.Main|$system|method|ProcessFormations|5|Unity.Jobs.JobHandle|$formation formation, Unity.Entities.SystemBase system, Unity.Entities.EntityCommandBuffer changeBuffer, Unity.Entities.EntityCommandBuffer/ParallelWriter changeParallelBuffer, Unity.Jobs.JobHandle jobHandle",
+        "DNO.Main|$formation|field|_initializeData||$formation/InitializeData",
+        "DNO.Main|$formation/InitializeData|field|maxUnitTypeCount||System.Int32",
+        "DNO.Main|$formation|field|CurrentSettings||$formation/Settings",
+        "DNO.Main|$formation/Settings|field|targetPosition||Unity.Mathematics.float2",
+        "DNO.Main|$formation|method|.ctor|2|System.Void|$formation/InitializeData initializeData, Unity.Collections.Allocator allocator",
+        "DNO.Main|$formation|method|ResetStates|1|System.Void|$formation/Settings settings",
+        "DNO.Main|$formation|method|AsReader|0|$formation/Reader",
+        "DNO.Main|$formation/Reader|method|TryGetUnitPosition|2|System.Boolean|Unity.Entities.Entity e, Unity.Mathematics.float2& position",
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeReference`1|field|m_Data||System.Void*',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.Allocator|field|TempJob||Unity.Collections.Allocator',
+        'Unity.Entities|Unity.Entities.EntityCommandBuffer|method|AsParallelWriter|0|Unity.Entities.EntityCommandBuffer/ParallelWriter',
         "DNO.Main|$system|field|_selectedUnitQueue||Unity.Entities.EntityQuery",
         "DNO.Main|$system|method|CreateContext|1|$system/Context|$system system",
         'Unity.Entities|Unity.Entities.SystemBase|method|get_Dependency|0|Unity.Jobs.JobHandle',

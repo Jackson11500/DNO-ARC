@@ -37,10 +37,54 @@ namespace DnoCoop.Il2Cpp
             {
                 scalar=field=="x"?d.EndX:d.EndZ;
                 if(value==2807 && d.JobFault=="wrong-point")scalar+=1;
+                if(value==2808 && d.JobFault=="adjusted")scalar+=.25f;
                 if(value==2808 && d.JobFault=="off-map")scalar=10001;
                 return (P)17;
             }
             throw new Exception("unknown utility field "+field);
+        }
+
+        static unsafe P MoveBuffer(string name,P[] args)
+        {
+            var d=Active;
+            if(!d.Host || !d.OrderAccess || !d.Allocated || !d.JobOpen || !d.BeforeJob ||
+                d.CurrentBoundary!=RootBoundary.Simulation || d.PendingDestination)
+                throw new Exception("unfenced move buffer");
+            if(name=="get_IsCreated")return (P)1;
+            if(name=="get_Length")
+            {
+                if(d.OrderStarted)d.OrderAccess=false;else d.OrderStarted=true;
+                if(d.AfterJob && d.JobFault=="move-empty")return P.Zero;
+                return (P)(d.AfterJob && d.JobFault=="move-extra"?2:1);
+            }
+            if(name=="get_Item" && *(int*)args[0]>=0 && *(int*)args[0]<=1)return (P)139;
+            throw new Exception("unsafe move buffer read");
+        }
+
+        static P MoveValue(int v,string name)
+        {
+            var d=Active;
+            string issue=d.JobFault;
+            if(v==139 && name=="groupId")
+                return Number(d.OrderGroup+(d.AfterJob?(issue=="move-stale"?-1:0):(issue=="move-duplicate"?0:-1)));
+            if(!d.AfterJob)throw new Exception("unexpected prior command detail");
+            if(v==139)
+            {
+                if(name=="entity")return (P)920;
+                if(name=="commandType")return (P)921;
+                if(name=="sourceSkill")return (P)922;
+                if(name=="point")return (P)923;
+            }
+            if(v==920 && name=="m_RawData")return issue=="move-target"?(P)42:P.Zero;
+            if(v==921 && name=="value__")return Number(issue=="move-kind"?478:479);
+            if(v==922 && name=="value__")return Number(issue=="move-skill"?1:75);
+            if(v==923 && (name=="x" || name=="y"))
+            {
+                scalar=name=="x"?d.JobX:d.JobZ;
+                if(issue=="move-coordinate")scalar+=1;
+                return (P)17;
+            }
+            throw new Exception("unexpected move field");
         }
 
         static unsafe P DestinationCall(P box,string name,P[] args)
@@ -113,6 +157,13 @@ static partial class TestCoopSession
 {
     internal sealed partial class Driver
     {
+        internal bool IsMoveActor(P box)
+        {
+            int offset=(int)box-2100;
+            return Host && JobOpen && SelectedForJob!=null && SelectedForJob.SetEquals(new[]{Friendly}) &&
+                (IndexItems!=null?box==(P)11 && Subject==42 && Friendly!=0:
+                    offset>=0 && offset<SelectionBoxes.Count && SelectionBoxes[offset]==Friendly);
+        }
         internal int Preview=2800,DestinationCount,Freed;
         internal bool Allocated,IsMove,HasPoint,Prepared,Processed,CheckedPoint,PendingDestination;
         internal float EndX,EndZ,JobX,JobZ;
@@ -120,29 +171,32 @@ static partial class TestCoopSession
         {
             if(!Allocated || Preview!=2806 || !CheckedPoint || !Processed || PendingDestination)
                 throw new Exception("host preview leaked into move");
-            JobX=EndX;
-            JobZ=EndZ;
+            JobX=EndX+(JobFault=="adjusted"?.25f:0);
+            JobZ=EndZ+(JobFault=="adjusted"?.25f:0);
         }
     }
 
     static void DirectMoves(NativeSaveFacts facts)
     {
-        foreach(string issue in new[]{"ok","other-player","no-preview","wrong-point","ignored-swap",
-            "unfinished-prep","process-throw","no-result","off-map","ray-throw"})
+        foreach(string issue in new[]{"ok","other-player","adjusted","no-preview","wrong-point","ignored-swap",
+            "unfinished-prep","process-throw","no-result","off-map","ray-throw","move-no-buffer","move-duplicate",
+            "move-empty","move-stale","move-kind","move-target","move-skill","move-coordinate","move-extra"})
         {
             var d=Native.Active=new Driver(true){TownTest=true,Enemy=true,JobFault=issue,Selected=new ulong[]{71}};
             var order=new CommandEnvelope{Operation=Operation.Move,Mode=CommandMode.Replace,Targets=new ulong[]{42},
                 X=3,Z=-8,Formation=new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,
                     Groups=new[]{new FormationGroup{ObjectId=17}}}};
-            bool ok=issue=="ok" || issue=="other-player";
+            bool ok=issue=="ok" || issue=="other-player" || issue=="adjusted";
             using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
             {
                 if(ok)Check(roster.Commit(order,issue=="ok"?(byte)0:(byte)1).Code==ResultCode.Committed &&
-                    d.JobX==3 && d.JobZ==-8,"job consumed move from either player "+issue);
+                    d.JobX==(issue=="adjusted"?3.25f:3) && d.JobZ==(issue=="adjusted"?-7.75f:-8) &&
+                    d.OrderReads==2 && !d.OrderAccess,"job consumed resolved move from either player "+issue);
                 else DeniedSchedule(()=>roster.Commit(order,1),"reject unsafe formation "+issue);
             }
             Check(Native.Pins==0 && d.Preview==2800 && !d.Allocated && !d.PendingDestination &&
-                d.Freed==(issue=="no-preview"?0:1) && d.QueueJobs==(ok || issue=="ray-throw"?1:0) &&
+                d.Freed==(issue=="no-preview"?0:1) && d.QueueJobs==(ok || issue=="ray-throw" ||
+                    issue.StartsWith("move-") && issue!="move-no-buffer" && issue!="move-duplicate"?1:0) &&
                 d.FormationOrders==(ok?1:0) && d.SelectedForJob==null && d.CursorRay==192,
                 "release only the private move and restore host selection "+issue);
         }

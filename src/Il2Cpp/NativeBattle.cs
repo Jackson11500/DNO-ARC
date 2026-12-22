@@ -171,6 +171,7 @@ namespace DnoCoop.Il2Cpp
             if(timeSetter!=null){timeSetter.Dispose();timeSetter=null;}
             if(timeEntity!=null){timeEntity.Dispose();timeEntity=null;}
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
+            if(moveBuffer!=null){moveBuffer.Dispose();moveBuffer=null;}
             if(queueTime!=null){queueTime.Dispose();queueTime=null;}
             if(unitFogSetter!=null){unitFogSetter.Dispose();unitFogSetter=null;}
             if(facingSetter!=null){facingSetter.Dispose();facingSetter=null;}
@@ -760,6 +761,7 @@ namespace DnoCoop.Il2Cpp
 
         CommandResult RunQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,P owner,int group)
         {
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
             bool open=true,invoked=false,completed=false,duplicate=false;
             int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
             CommandResult result;
@@ -780,7 +782,9 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidOperationException("Native queue result mismatch");
             if(roster.Trace!=null && roster.Trace.Sample(31))
                 roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
-                    group,direct=DirectMove(order),mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
+                    group,direct=DirectMove(order),destinationVerified=completed && DirectMove(order),
+                    mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied,
+                    ms=elapsed.ElapsedMilliseconds});
             return result;
         }
 
@@ -966,7 +970,7 @@ namespace DnoCoop.Il2Cpp
                     N.ExactMethod(N.Class(Ecb),"get_IsCreated",false,"System.Boolean");
                     N.ExactMethod(N.Class(Ecb),"get_ShouldPlayback",false,"System.Boolean");
                     QueueGuard(N.FieldShape(WorldTime,"Time")==TimeData && N.FieldShape(TimeData,"DeltaTime")=="System.Single");
-                    queueTime=new NativeComponents(new[]{WorldTime,Prefab});
+                    queueTime=new NativeComponents(new[]{WorldTime,Prefab,QueueElement});
                     queueVerified=true;
                 }
                 using(var system=new N.Ref(CommandSystem(owner)))

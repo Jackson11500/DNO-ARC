@@ -1677,7 +1677,8 @@ static partial class TestCoopSession
                 if(command.Targets.Length==1 && command.Operation==Operation.Move && !command.Append &&
                     command.Mode==CommandMode.Replace && command.DirectionX==0 && command.DirectionZ==0)
                 {
-                    if(Preview!=2800 || Allocated || !CheckedPoint || JobX!=command.X || JobZ!=command.Z)
+                    float offset=JobFault=="adjusted"?.25f:0;
+                    if(Preview!=2800 || Allocated || !CheckedPoint || JobX!=command.X+offset || JobZ!=command.Z+offset)
                         throw new Exception("job destination mismatch");
                     if(Match==null)
                     {

@@ -94,16 +94,64 @@ namespace DnoCoop.Il2Cpp
             verify();
         }
 
-        void ReadDestination(P utility,CommandEnvelope order,BattleUnits roster)
+        const string QueueElement="Components.RawComponents.FightComponents.UnitQueueCommand";
+        NativeReadBuffer moveBuffer;
+
+        // A completed job does not prove that it selected this soldier.
+        // Hold the actual local Entity and compare against the result of the
+        // original formation calculation, which can differ from the click.
+        void ReadMoveQueue(CommandEnvelope order,BattleUnits roster,P manager,P entity,ulong token,
+            int group,float x,float z,Action current,bool submitted)
         {
-            ulong id=order.Targets[0],token=roster.UnitGeneration(id);
-            using(var actor=UnitBox(id,token))
+            int count=0;
+            string phase="identity";
+            try
+            {
+                Action guard=()=>{
+                    current();
+                    QueueGuard(token!=0 && roster.UnitGeneration(order.Targets[0])==token &&
+                        N.ReadUInt64(N.Field(entity,"m_RawData"))==token &&
+                        N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity))));
+                };
+                guard();
+                phase="buffer";
+                QueueGuard(queueTime.Has(manager,entity,QueueElement));
+                if(moveBuffer==null)moveBuffer=new NativeReadBuffer(QueueElement);
+                int total=moveBuffer.Read(manager,entity,CommandCheckpoint.MaxOrdersPerUnit,guard,row=>{
+                    ++count;
+                    if(submitted)
+                    {
+                        phase="replacement";
+                        QueueGuard(count==1);
+                        VerifyQueue(row,group,0,"ForceMove",x,z);
+                    }
+                    else
+                    {
+                        phase="prior-group";
+                        QueueGuard(N.Int(N.ExactObject(N.Field(row,"groupId"),N.Class("System.Int32")))!=group);
+                    }
+                });
+                phase="count";
+                QueueGuard(total==count && (!submitted || total==1));
+                guard();
+            }
+            catch(Exception error)
+            {
+                if(roster.Trace!=null)roster.Trace.Event("host-move-readback-failed",
+                    new {order.Sequence,group,phase,submitted,count,error=error.GetType().Name});
+                throw;
+            }
+        }
+
+        void ReadDestination(P utility,P actor,ulong token,out float x,out float z)
+        {
             using(var reader=new N.Ref(N.ExactObject(N.ValueCall(utility,"AsReader"),N.Class(Reader))))
             using(var result=new N.Ref(N.EmptyBox(N.Class(Pair))))
             {
-                QueueGuard(token!=0 && N.ReadUInt64(N.Field(N.ExactObject(actor.Value,N.Class(Entity)),"m_RawData"))==token &&
-                    N.Bool(N.ValueCall(reader.Value,"TryGetUnitPosition",N.Unbox(actor.Value),N.Unbox(result.Value))) &&
-                    Math.Abs(Read(result.Value,"x"))<=10000 && Math.Abs(Read(result.Value,"y"))<=10000);
+                QueueGuard(token!=0 && N.ReadUInt64(N.Field(N.ExactObject(actor,N.Class(Entity)),"m_RawData"))==token &&
+                    N.Bool(N.ValueCall(reader.Value,"TryGetUnitPosition",N.Unbox(actor),N.Unbox(result.Value))));
+                x=Read(result.Value,"x");z=Read(result.Value,"y");
+                QueueGuard(Math.Abs(x)<=10000 && Math.Abs(z)<=10000);
             }
         }
 
@@ -154,14 +202,21 @@ namespace DnoCoop.Il2Cpp
                     pending=true;
                     ResolveDestination(system,ctx,dep,local,verify);
                     pending=false;
-                    ReadDestination(local,order,roster);
-                    QueueGuard(VerifyQueueSelection(system,owner,order,roster)==revision);
-                    NativeFormation.Confirm(currentWorld,group);
-                    verify();
-                    pending=true;
-                    submit();
-                    pending=false;
-                    verify();
+                    ulong id=order.Targets[0],token=roster.UnitGeneration(id);
+                    using(var actor=UnitBox(id,token))
+                    {
+                        float x,z;
+                        ReadDestination(local,actor.Value,token,out x,out z);
+                        ReadMoveQueue(order,roster,manager,actor.Value,token,group,x,z,current,false);
+                        QueueGuard(VerifyQueueSelection(system,owner,order,roster)==revision);
+                        NativeFormation.Confirm(currentWorld,group);
+                        verify();
+                        pending=true;
+                        submit();
+                        pending=false;
+                        verify();
+                        ReadMoveQueue(order,roster,manager,actor.Value,token,group,x,z,current,true);
+                    }
                 }
                 finally
                 {

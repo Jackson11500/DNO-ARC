@@ -580,6 +580,16 @@ namespace DnoCoop.Il2Cpp
                 if(kind==13 && Active.SpellFault=="ray-drift")++Active.Version;
                 return (P)kind;
             }
+            if(Active.JobOpen && component==(P)1139 && method==receiver && receiver==(P)2)
+            {
+                if(!Active.Host || !Active.Allocated || !Active.CheckedPoint || Active.OrderAccess ||
+                    !Active.IsMoveActor(entity))
+                    throw new Exception("unowned move read");
+                if(Active.JobFault=="move-no-buffer")return (P)6400;
+                Active.OrderAccess=true;
+                Active.OrderStarted=false;
+                return (P)6401;
+            }
             if(entity==(P)11 && method==receiver)
             {
                 int type=(int)component-1000;
@@ -711,6 +721,7 @@ namespace DnoCoop.Il2Cpp
         static unsafe P OrderBuffer(string name,P[] args)
         {
             var d=Active;
+            if(d.JobOpen)return MoveBuffer(name,args);
             if(!d.OrderAccess || !d.Paused || !d.Frozen || d.CurrentBoundary!=RootBoundary.Simulation ||
                 !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unguarded queue");
             if(name=="get_IsCreated")return (P)1;
@@ -730,6 +741,7 @@ namespace DnoCoop.Il2Cpp
         internal static P OrderValue(int v,string name)
         {
             var d=Active;
+            if(d.JobOpen)return MoveValue(v,name);
             bool first=d.OrderIndex==0;
             string issue=d.OrderFault;
             if(v==139)

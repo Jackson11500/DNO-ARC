@@ -146,6 +146,8 @@ NativeBuild 从大厅已有六项文件摘要派生本机游戏和模组指纹�
 
 普通单兵替换移动没有方向拖拽时，单靠 EnqueueCommand 不能传递目标位置。NativeDestination 从房主原版 UnitCommandSystem 取得初始化数据，单独创建 TempJob 阵形并核对目标存储。ResetStates 填入发令人坐标，在本次选中范围内调用 ScheduleParallelPrepareFormationJob 和 ProcessFormations，等各自作业完成，再从 Reader 核对同一本地实体的落点。入队作业借用这个阵形，结束后还原房主预览并释放临时阵形。只比较原版字段标明的存储身份，不访问指针指向的数据。若世界、系统或归属异常，停止执行，不覆盖新对象、不释放归属不明的容器。查 host-unit-queue 的 direct 和 host-queue-failed 的 destination、schedule、complete、restore-destination。真实场景仍要确认初始化数据、原版作业的导航处理和本地预览恢复。多人编队、追加与方向拖拽仍依赖其他原版适配。
 
+双方单兵点地替换移动时，房主在作业前后按同一个本地实体读取 UnitQueueCommand 动态缓冲。原队列不得已有本次组号。完成后必须只剩本组 ForceMove，目标实体为空且无技能，坐标与原版阵形计算给该单位的落点相同。原版可调整点击位置。读取期间核对世界、实体管理器结构版本和单位代次。只缓存只读方法，不保留动态缓冲或元素地址。异常不会重发指令或伪造成功，原版作业已产生的写入无法回退。对照 host-unit-queue 的 slot、Sequence、group、destinationVerified、ms 以及 host-move-readback-failed 的 phase、submitted、count。双进程在暂停中连续替换同一单位的目的地。input 回归覆盖调整落点、缺缓冲、组号冲突、空队列、重复行、动作或坐标错误。仍须确认实机在作业完成时已写入这一行。若原版延迟至命令缓冲回放才写入，应移到可证实的回放后边界确认，不能额外回放。此处不推断追加攻击或多人编队的队列格式。
+
 在创建上下文后核对原版 ChangeEcb、DestroyEcb 已创建且允许回放。只借用两者，不调用 Playback 或 Dispose。房主用本局 World.TimeSingleton 读取 WorldTime.Time.DeltaTime，已回读暂停时传零。异常阶段为 change-buffer、destroy-buffer 或 world-time。结构版本发生变化必须停止本条命令。若仍是原世界、完整代次未丢失且选择未被其他操作替换，允许在清理阶段恢复原选择，禁止向已退役的实体写标志。
 
 NativeBattle 在房主收到移动、攻击移动、巡逻或指定敌人攻击时，从本局已有的 UnitCommandSystem 读取 Dependency，等待原前置作业完成，核对系统、世界和启用状态。用这一个系统调用原版 CreateContext，复核返回对象的 System 仍是同一实例。临时读取原版 _selectedUnitQueue，检查数量和每个单位的完整本地实体代次，不改查询、不释放原版查询。创建上下文前后两次核验敌人和选中对象，按原签名调用 ScheduleParallelQueueCommandJob 并等待完成。只有一次调度和对应的全部成功回执可以确认执行。异常看 host-queue-failed 的阶段、序列、操作、数量和错误类型。绝不拿界面显示成功代替原版作业结果。

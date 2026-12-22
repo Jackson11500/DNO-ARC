@@ -786,6 +786,8 @@ if($ProcessPair) {
         $queues=@($rows|Where-Object action -eq 'host-unit-queue')
         if($role -eq 'host'){
             if(($queues.data.slot -join ',') -ne '0,1,1' -or ($queues.data.mode -join ',') -ne '0,0,1' -or
+                ($queues.data.destinationVerified -join ',') -ne 'True,True,False' -or
+                @($queues|Where-Object {$null -eq $_.data.ms -or $_.data.ms -lt 0}).Count -or
                 ($queues.data.append -join ',') -ne 'False,False,True' -or
                 ($queues.data.Applied -join ',') -ne '1,1,1'){throw "Native movement and attack modes differ"}
         }elseif($queues.Count){throw "Guest submitted a native unit queue"}

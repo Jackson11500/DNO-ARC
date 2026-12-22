@@ -261,10 +261,13 @@ namespace DnoCoop.Il2Cpp
                 if(name=="ScheduleParallelQueueCommandJob")return Active.QueueJob(args);
                 throw new Exception("unexpected native queue call");
             }
-            if(value==(IntPtr)164 && name=="get_Length")return (IntPtr)2;
-            if(value==(IntPtr)164 && name=="GetValueImpl")
+            if((value==(IntPtr)164 || value==(IntPtr)166) && name=="get_Length")return (IntPtr)2;
+            if((value==(IntPtr)164 || value==(IntPtr)166) && name=="GetValueImpl")
             {
                 int slot=System.Runtime.InteropServices.Marshal.ReadInt32(args[0]);
+                if(value==(IntPtr)166 && Active.LoaderFault=="settings-duplicate")return Number(21);
+                if(value==(IntPtr)166 && Active.LoaderFault=="reordered" ||
+                    value==(IntPtr)164 && Active.LoaderFault=="wrong-order")slot=1-slot;
                 return Number(slot==0?21:Active.LoaderFault=="wrong-perks"?57:56);
             }
             if(value==(IntPtr)969 && name=="get_Length")return (IntPtr)(Active.LoaderFault=="wrong-grid"?5:4);
@@ -571,7 +574,7 @@ namespace DnoCoop.Il2Cpp
             if(v==161 && name=="missionId")return (IntPtr)(Active.LoaderFault=="loaded-map"?-120:-119);
             if(v==160 && name=="difficultyIndex")return (IntPtr)5;
             if((v==3 || v==160) && name=="activePerks")
-                return (IntPtr)(Active.TestLoader==null || v==160 && Active.LoaderFault=="settings-perks"?0:164);
+                return (IntPtr)(Active.TestLoader==null || v==160 && Active.LoaderFault=="settings-perks"?0:v==160?166:164);
             if(v==3 && name=="endlessOverrideSaveData")return (IntPtr)163;
             if(v==160 && name=="endlessOverride")return (IntPtr)162;
             if((v==162 || v==163) && name=="waveUnitsHealthIncrease")

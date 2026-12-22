@@ -295,11 +295,12 @@ static partial class TestCoopSession
 
     static void LoaderWindows()
     {
-        foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
+        foreach(string fault in new[]{"ok","reordered","wrong-order","run-duplicate","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
             "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","transition-foreign","transition-mode","transition-overlap","transition-unowned","run-settings","run-perks","run-growth","run-marker-duplicate","run-marker-extra","run-marker-foreign","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
+            bool valid=fault=="ok" || fault=="reordered";
             var lifecycle=d.Replica;
             var binding=d.WorldBinding;
             d.CurrentBoundary=RootBoundary.Initialization;
@@ -336,17 +337,17 @@ static partial class TestCoopSession
                 {
                     lifecycle.LoadStep();
                     lifecycle.LoadStep();
-                    if(fault=="ok")Check(d.SceneUpdates==2 && d.LoaderUpdates==0 && copied==0 &&
+                    if(valid)Check(d.SceneUpdates==2 && d.LoaderUpdates==0 && copied==0 &&
                         !loader.Admit(d.Pointer,(IntPtr)958),"scene updates are separate from world loader");
                 }
-                if(fault=="ok")
+                if(valid)
                 {
                     lifecycle.LoadStep();
                     Check(!loader.Admit(d.Pointer,(IntPtr)956) && copied==0 && d.World.Starts==0 && lifecycle.NeedsLoader,
                         "pending load closes window between updates");
                 }
                 d.Released=true;
-                if(fault!="ok" && fault!="late" && fault!="replaced-before-start" && !fault.StartsWith("run-",StringComparison.Ordinal))
+                if(!valid && fault!="late" && fault!="replaced-before-start" && !fault.StartsWith("run-",StringComparison.Ordinal))
                 {
                     DeniedSchedule(lifecycle.LoadStep,"failed closed loader "+fault);
                     Check(errors==1 && d.World.Starts==0 && !lifecycle.FrozenAndBound,"one reported loader failure, no start "+fault);
@@ -367,13 +368,14 @@ static partial class TestCoopSession
                 if(fault=="run-settings")d.LoaderFault="settings-replaced";
                 if(fault=="run-growth")d.LoaderFault="settings-growth";
                 if(fault=="run-perks")d.LoaderFault="settings-perks";
-                if(fault!="ok")
+                if(fault=="run-duplicate")d.LoaderFault="settings-duplicate";
+                if(!valid)
                 {
                     DeniedSchedule(lifecycle.BeforeSimulation,"deferred start rechecks loader "+fault);
                     bool attempted=fault.StartsWith("run-marker-",StringComparison.Ordinal);
                     Check(errors==1 && d.World.Starts==(attempted?1:0) && !lifecycle.PartyStarted && d.LocalSteps==0,
                         "no stale world acknowledgement "+fault);
-                    if(fault=="run-settings" || fault=="run-growth" || fault=="run-perks")
+                    if(fault=="run-settings" || fault=="run-growth" || fault=="run-perks" || fault=="run-duplicate")
                         Check(d.StartAttempts==0,"reject changed settings before original RunGame "+fault);
                     continue;
                 }

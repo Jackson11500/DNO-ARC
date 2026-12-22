@@ -4,7 +4,7 @@
 
 ## 从房间进入同一局
 
-客机在载入资源前和取回导航映射时对照冻结资料中的加成顺序和生命增长规则。WorldLoadingFinished 回调、双方确认后调用 RunGame 前和返回时，读取本局原版 _currentSettings，复核同一实例、地图、难度、加成和增长规则。载入容器的 EndlessOverrideSaveData 与实际设置的 EndlessOverride 分别按原版类型读取。日志 loader-failed-world-perks、loader-failed-settings-owner 和 loader-failed-settings-growth 等指明具体位置。未验证真实加载器是否会重建包装或调整规则。
+客机在载入资源前和取回导航映射时对照冻结资料中的加成顺序和生命增长规则。WorldLoadingFinished 回调、双方确认后调用 RunGame 前和返回时，读取本局原版 _currentSettings，复核同一实例、地图、难度、加成和增长规则。容器内的加成仍逐项核对原始顺序。运行设置与房主一样允许同一组编号换序，按编号逐个消耗，重复、缺项或替换均拒绝。opening 覆盖运行设置换序、容器被换序和开跑前改成重复项。载入容器的 EndlessOverrideSaveData 与实际设置的 EndlessOverride 分别按原版类型读取。日志 loader-failed-world-perks、loader-failed-settings-owner 和 loader-failed-settings-growth 等指明具体位置。未验证真实加载器是否会重建包装或调整规则。
 
 房主冻结后，CoopSession 将 NativeStart.SubmittedSettings 保留的本局实例传入 NativeCapture。必须与加载器当前设置一致，同图同难度的不同实例也拒绝。BuildMapping 和 CollectSaveData 各自返回后立即核对原世界、版本、系统及设置，再枚举映射。TestNativeCapture 注入未提交、同值换实例、构造中和采集中替换，要求没有读取失效映射且释放所有临时对象。
 

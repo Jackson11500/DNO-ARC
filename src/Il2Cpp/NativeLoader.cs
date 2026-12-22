@@ -233,11 +233,16 @@ namespace DnoCoop.Il2Cpp
             int length=values==P.Zero?0:N.Int(N.Call(values,"get_Length"));
             string prefix=active?"settings-":"world-";
             Require(length==perks.Count,prefix+"perks");
+            // The transfer is sealed in array order. The live settings can
+            // enumerate the same distinct IDs in a different order, just as
+            // on the host. Consume each match once, including on rechecks.
+            var remaining=active?new System.Collections.Generic.HashSet<int>(perks):null;
             for(int i=0;i<length;++i)
             {
                 int slot=i;
                 P value=N.Call(values,"GetValueImpl",(P)(&slot));
-                Require(N.Int(N.ExactObject(value,N.Class("System.Int32")))==perks[i],prefix+"perks");
+                int id=N.Int(N.ExactObject(value,N.Class("System.Int32")));
+                Require(active?remaining.Remove(id):id==perks[i],prefix+"perks");
             }
             P rule=N.Field(data,active?"endlessOverride":"endlessOverrideSaveData");
             bool? current=rule==P.Zero?(bool?)null:

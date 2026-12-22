@@ -16,6 +16,9 @@ namespace DnoCoop.Il2Cpp
         void DisplayUnit(StateRecord state,ulong generation,IntPtr localTransform);
         // Presentation only. Never run the guest's target search or damage jobs.
         void DisplayDefense(DefensePreferenceRecord state,ulong generation);
+        // Host simulation time must remain fixed during manual pause.
+        float SkillTime { get; }
+        void DisplaySkills(SkillRecord state,ulong generation);
         bool Targetable(ulong id,ulong generation);
         int FormationGroupFor(ulong id,ulong generation);
         bool CanAttackPoint(ulong id,ulong generation,float x,float z);
@@ -37,7 +40,7 @@ namespace DnoCoop.Il2Cpp
 
     // Reliable p103 lifetimes around replaceable motion. One instance per
     // sealed generation. Receive only queues decoded values, never ECS writes.
-    internal sealed class BattleUnits : IUnitMotionWorld, IDisposable
+    internal sealed partial class BattleUnits : IUnitMotionWorld, IDisposable
     {
         const int Limit = 100000, Backlog = 4096, Burst = 64;
         sealed class Binding
@@ -48,6 +51,9 @@ namespace DnoCoop.Il2Cpp
             internal double Sent;
             internal float BornAt;
             internal float? LastHealth;
+            internal SkillRecord Skills;
+            internal float SkillSample;
+            internal bool SkillPending;
             internal byte Preference;
             internal ulong PreferenceVersion;
             internal bool PreferencePending,Disbanded;
@@ -148,7 +154,7 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidDataException("Missing, mismatched or recycled unit binding");
             var item=new Binding { Id=id, Token=token, ObjectId=objectId, Enemy=enemy, Published=published };
             units.Add(id,item);
-            if(host)QueuePreference(item);
+            if(host){QueuePreference(item);QueueSkills(item);}
             return item;
         }
 
@@ -356,7 +362,8 @@ namespace DnoCoop.Il2Cpp
         internal bool Receive(Channel channel, Packet packet)
         {
             bool ack=packet.Kind==MessageKind.SpawnAck;
-            if (!ack && packet.Kind!=MessageKind.Spawn && packet.Kind!=MessageKind.Delete && packet.Kind!=MessageKind.Defense) return false;
+            if (!ack && packet.Kind!=MessageKind.Spawn && packet.Kind!=MessageKind.Delete &&
+                packet.Kind!=MessageKind.Defense && packet.Kind!=MessageKind.Skills) return false;
             if (ack!=host || packet.Epoch!=epoch || channel!=PacketChannels.Expected(packet) ||
                 inbound.Count>=Backlog) throw new InvalidDataException("Invalid unit lifecycle packet");
             inbound.Enqueue(packet);
@@ -378,6 +385,7 @@ namespace DnoCoop.Il2Cpp
                 Changed("spawn-all-ack",item);
                 return;
             }
+            if(packet.Kind==MessageKind.Skills){ApplySkills(packet.Skills);return;}
             if(packet.Kind==MessageKind.Defense){ApplyPreference(packet.Defense);return;}
             if (packet.Kind==MessageKind.Spawn)
             {
@@ -413,6 +421,7 @@ namespace DnoCoop.Il2Cpp
                 try { world.CollectChanges(Born,Retired); }
                 finally { collecting=false; }
                 PublishPreferences();
+                PublishSkills();
             }
             check();
             var channel=host ? Channel.World : Channel.Control;
@@ -514,6 +523,7 @@ namespace DnoCoop.Il2Cpp
             check();
             if(Protocol.IsDefense(order.Operation))return Defense(order,player);
             if(order.Operation==Operation.HealTarget)return Heal(order,player);
+            if(Protocol.IsSkill(order.Operation))return Skill(order,player);
             if(!DirectOrder(order.Operation)) return new CommandResult { Code=ResultCode.UnsupportedState };
             if(!ValidTargets(order)) return new CommandResult { Code=ResultCode.InvalidTarget };
             return battle.Commit(order,player,this);
@@ -543,6 +553,9 @@ namespace DnoCoop.Il2Cpp
                 if (item.Enemy && (state.Flags & 4)==0) throw new InvalidDataException("Missing enemy visibility");
                 ++Captured;
                 RecordHealth(item,state.Health);
+                // Resample on the normal actor rotation. A pending sample alone
+                // must not strand a pause already sending its absolute frame.
+                if(!item.Enemy && world.SkillTime>=item.SkillSample+(item.Skills==null?2f:.15f))QueueSkills(item);
                 yield return state;
             }
         }

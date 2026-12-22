@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=109) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=118) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -74,6 +74,10 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.Vector3")return (IntPtr)603;
             if(type=="DNO.Input.PlayerDevices")return (IntPtr)604;
             if(type=="Components.Skills.Healer")return (IntPtr)109;
+            if(type==NativeBattle.SkillType)return (IntPtr)120;
+            if(type=="Utility.EnumsStorage.UnitSkillAddType")return (IntPtr)121;
+            int slot=Array.IndexOf(NativeBattle.SkillComponents,type);
+            if(slot>=0)return (IntPtr)(110+slot);
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
@@ -134,6 +138,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v>=110 && v<=121)return SkillField(v,name);
             if(v>=601 && v<=603)return PingField(v,name);
             if(v==103 && name=="disbandDisabled")return (IntPtr)(Active.Subject==42?6401:6400);
             if(v==96 && name=="currentFilter")return (IntPtr)97;
@@ -441,6 +446,7 @@ static partial class TestCoopSession
         }
         public CommandResult Commit(CommandEnvelope command,byte slot,IntPtr attack)
         {
+            if(Protocol.IsSkill(command.Operation))return CommitSkill(command,slot,attack);
             if(command.Operation==Operation.HealTarget)return QueueHeal(command,slot,attack);
             if(Host && Protocol.IsDefense(command.Operation) && attack==IntPtr.Zero)
             {
@@ -573,6 +579,7 @@ static partial class TestCoopSession
             {
                 rooms[i]=new Room(dir,"peer"+i,identity.GameHash);
                 drivers[i]=new Driver(i==0,true,players==6 ? ((1UL<<40)+(ulong)i) : 0);
+                drivers[i].HasSkills=i==0 && (fault=="skills" || fault=="skill-readback");
                 rooms[i].Configure((map,d)=>new LobbySelection{Map=map,Difficulty=d,Kind=LobbyEntryKind.Map,
                     MapContentHash=new string('F',64),Options=new GameStartOptions{Seed=381,EndlessHealth=EndlessHealthRule.Fixed}},s=>true);
                 if(i==0){rooms[0].HostOnAddress(port,"127.0.0.1");rooms[0].Select(-119,5,0);}
@@ -805,8 +812,9 @@ static partial class TestCoopSession
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
-                Native.ComponentPins<=players*18,
+                Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault=="skills" || fault=="skill-readback"){SkillsPlay(drivers,sessions,poll,fault);return;}
             if(fault=="heal" || fault=="heal-receipt"){Healing(drivers,sessions,poll,fault);return;}
             if(fault=="pings"){PingParty(drivers,sessions,poll);return;}
             if(fault!=null && fault.StartsWith("disband-",StringComparison.Ordinal))
@@ -1331,6 +1339,8 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            SkillFailures();
+            Run(3,"skills");Run(2,"skill-readback");
             Run(3,"heal");Run(2,"heal-receipt");
             PingFailures();
             Run(3,"pings");

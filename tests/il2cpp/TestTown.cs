@@ -18,6 +18,7 @@ namespace DnoCoop.Il2Cpp
         internal static int EnumInt(string type,string name)
         {
             if(type=="UnityEngine.KeyCode" && name=="J")return 106;
+            if(type==NativeBattle.SkillType)return 1<<((int)(HumanSkill)Enum.Parse(typeof(HumanSkill),name)+3);
             if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
             return name=="Defend"?10:name=="DefendPriority"?11:name=="Stop"?2:name=="Hold"?3:-1;
         }

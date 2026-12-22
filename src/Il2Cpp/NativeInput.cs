@@ -164,7 +164,10 @@ namespace DnoCoop.Il2Cpp
             "UnitCommands.UnitOutTowerCommand","UnitCommands.UnitAttackPointCommand",
             "UnitCommands.UnitMoveCommand","UnitCommands.UnitMoveAttackCommand",
             "UnitCommands.UnitPatrolCommand","UnitCommands.UnitAttackCommand","UnitCommands.UnitToggleHoldCommand",
-            "UnitCommands.UnitSwitchStateCommand","UnitCommands.UnitDisbandCommand","UnitCommands.UnitCastHealCommand"
+            "UnitCommands.UnitSwitchStateCommand","UnitCommands.UnitDisbandCommand","UnitCommands.UnitCastHealCommand",
+            "UnitCommands.UnitAutoCastCommand","UnitCommands.UnitMassHealCommand","UnitCommands.UnitBerserkCommand",
+            "UnitCommands.UnitRageCommand","UnitCommands.UnitLastStandCommand","UnitCommands.UnitSpeedsCommand",
+            "UnitCommands.UnitHorseDoseCommand","UnitCommands.UnitExplosiveArrowsCommand"
         };
 
         internal string Key()
@@ -279,6 +282,13 @@ namespace DnoCoop.Il2Cpp
             return c;
         }
 
+        CommandEnvelope SkillSelection(CommandEnvelope order,NativeInput input,HumanSkill skill)
+        {
+            order.Operation=Operation.UseSkill;
+            order.Skill=new SkillRequest{Skill=skill};
+            return ArmySelection(order,input.TownRevision);
+        }
+
         // Resolve queue indices and tower seats against the displayed snapshot
         // BEFORE Poll can replace it. The host checks the frozen identities again.
         internal CommandEnvelope Translate(string key,NativeInput input)
@@ -355,6 +365,23 @@ namespace DnoCoop.Il2Cpp
                     return c;
                 case "UnitCommands.UnitAttackCommand":
                     c.Operation=Operation.AttackTarget;c.Target=input.Target;c.Mode=input.Mode();return c;
+                case "UnitCommands.UnitAutoCastCommand":
+                    // Only an explicitly identified Heal toggle is mapped.
+                    // Other native auto-cast buttons must keep their own meaning.
+                    if(input.Argument()!=N.EnumInt(NativeBattle.SkillType,"Heal") ||
+                        ArmySelection(c,input.TownRevision)==null)return null;
+                    bool? enabled=units.NextAutoHeal(c.Targets);
+                    if(!enabled.HasValue)return null;
+                    c.Operation=Operation.SetAutoCast;
+                    c.Skill=new SkillRequest{Skill=HumanSkill.Heal,Enabled=enabled.Value};
+                    return c;
+                case "UnitCommands.UnitMassHealCommand":return SkillSelection(c,input,HumanSkill.MassHeal);
+                case "UnitCommands.UnitBerserkCommand":return SkillSelection(c,input,HumanSkill.Berserk);
+                case "UnitCommands.UnitRageCommand":return SkillSelection(c,input,HumanSkill.Rage);
+                case "UnitCommands.UnitLastStandCommand":return SkillSelection(c,input,HumanSkill.LastStand);
+                case "UnitCommands.UnitSpeedsCommand":return SkillSelection(c,input,HumanSkill.Speeds);
+                case "UnitCommands.UnitHorseDoseCommand":return SkillSelection(c,input,HumanSkill.HorseDose);
+                case "UnitCommands.UnitExplosiveArrowsCommand":return SkillSelection(c,input,HumanSkill.ExplosiveArrows);
                 case "UnitCommands.UnitCastHealCommand":
                     if(!units.Live(input.Target,false))return null;
                     c.Operation=Operation.HealTarget;c.Target=input.Target;c.Mode=input.Mode();

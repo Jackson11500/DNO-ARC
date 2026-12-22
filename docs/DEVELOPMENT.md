@@ -49,6 +49,14 @@
 
 `PrepareHeal` 和 `Commit` 的原版执行器仍待接入，需确认治疗范围、职业限制、队列空间、塔内施法、冷却与满血行为。离线三人测试中的两次各 15 点来自合成执行器，插件不直接替原版添加血量。
 
+## 主动技能和自动治疗
+
+双方都可从部队或驻军选择发起 MassHeal、Berserk、Rage、LastStand、Speeds、HorseDose、ExplosiveArrows。自动治疗将显示状态转换成明确的开启或关闭请求。同一时刻两人都要求开启时，房主只写一次。房主核对本机组件、被禁用的技能、公共冷却和每项技能的持续时间。自动治疗必须再读回匹配的状态。实际范围、资源与目标选择等原版条件仍由执行器核对。
+
+沿用可靠 World 通道的 Skills 记录。每个友方单位独立编号，从版本 1 起连续应用。出生确认后才会发送，退场后不能再应用。主机按部队采样轮换检查变动，操作后优先刷新。状态不变时不重发，技能被移除时清空客机显示。客机不能执行技能或推进计时。日志按单位和版本对照 `skills-publish` 与 `skills-apply`，再查 `skill-commit` 的 selected、unchanged 和 applied。错误原因见 skill-clock、skill-revision、skill-mask、skill-readback 和 skill-receipt。
+
+离线已覆盖三方交叉操作、并发开关、暂停与恢复、失效和失败回执。原版 UnitAutoCastCommand 的参数暂按 Heal 枚举值识别，未知值拒绝。技能时间字段暂按剩余秒数换算成房主模拟截止时间。仍需在游戏核对参数、计时单位、原版施法及冷却 UI，实际写入和显示由待接入的 INativeMapWorld 提供。
+
 ## 仍缺的原生适配
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。

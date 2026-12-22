@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[9];
+        readonly int[] samples=new int[10];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -188,6 +188,11 @@ namespace DnoCoop.Il2Cpp
                     case "Missing party infantry acknowledgement": reason="spawn-ack-timeout";break;
                     case "Missing or stale world receipt": reason="receipt-mismatch";break;
                     case "Invalid replica lifecycle transition": reason="replica-transition";break;
+                    case "Invalid skill receipt": reason="skill-receipt";break;
+                    case "Invalid skill revision": reason="skill-revision";break;
+                    case "Skill clock drift": reason="skill-clock";break;
+                    case "Auto heal readback mismatch": reason="skill-readback";break;
+                    case "Invalid native skill bit": reason="skill-mask";break;
                     case "Invalid heal receipt": reason="heal-receipt";break;
                     case "Native heal readback mismatch": reason="heal-readback";break;
                     case "Native heal construction failed": reason="heal-create";break;

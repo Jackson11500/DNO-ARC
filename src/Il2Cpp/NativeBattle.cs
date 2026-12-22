@@ -8,7 +8,7 @@ namespace DnoCoop.Il2Cpp
 {
     // Bind only a local unit entity. Read its actual components in the
     // current world and release all copies at the end of each operation.
-    internal sealed class NativeBattle : IDisposable
+    internal sealed partial class NativeBattle : IDisposable
     {
         const string Entity="Unity.Entities.Entity", Transform="Unity.Transforms.LocalTransform",
             Health="Components.Health", Vector="Unity.Mathematics.float3",
@@ -75,8 +75,12 @@ namespace DnoCoop.Il2Cpp
                 try
                 {
                     if(battle.components==null)
-                        battle.components=new NativeComponents(new[]{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy,
-                            UnitBase,Citizen,Summoned,Exploded,Tower,Crew,Healer});
+                    {
+                        var names=new System.Collections.Generic.List<string>{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy,
+                            UnitBase,Citizen,Summoned,Exploded,Tower,Crew,Healer};
+                        names.AddRange(SkillComponents);
+                        battle.components=new NativeComponents(names);
+                    }
                     owner=battle.currentWorld();
                     manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager)));
                     version=N.Int(N.ValueCall(manager.Value,"get_Version"));

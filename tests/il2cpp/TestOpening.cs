@@ -51,6 +51,14 @@ namespace DnoCoop.Il2Cpp
             {
                 int type=(int)component-1000;
                 string issue=Active.CombatFault;
+                if(type>=110 && type<=118)
+                {
+                    bool skill=Active.HasSkills && Active.Subject==42 &&
+                        (type==118 || (Active.AvailableSkills&(1<<(type-110)))!=0);
+                    if(receiver==(P)2)return (P)(skill?6401:6400);
+                    if(receiver==(P)81 && skill && Active.Host)return (P)type;
+                    throw new Exception("unauthorized skill read");
+                }
                 if(receiver==(P)2)
                 {
                     bool present=type==109?Active.HealerId==Active.Subject:

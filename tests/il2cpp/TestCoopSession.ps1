@@ -43,10 +43,13 @@ $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
 $opts+=Join-Path $PSScriptRoot TestCoopSession.cs
 $opts+=Join-Path $PSScriptRoot TestTown.cs
 $opts+=Join-Path $repo 'src\Tactical\PingWire.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeSkills.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\BattleSkills.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\BattlePings.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativePingView.cs'
 $opts+=Join-Path $PSScriptRoot TestPings.cs
 $opts+=Join-Path $PSScriptRoot TestHealing.cs
+$opts+=Join-Path $PSScriptRoot TestSkills.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
 if($Members){
@@ -70,7 +73,6 @@ if($Members){
         "$math|Unity.Mathematics.float3|method|get_xz|0|Unity.Mathematics.float2",
         "DNO.Main|$kind|field|Attack||$kind",
         "DNO.Main|$kind|field|Cast||$kind",
-        "DNO.Main|$skill|field|Heal||$skill",
         "DNO.Main|$queue|field|entity||Unity.Entities.Entity",
         "DNO.Main|$queue|field|groupId||System.Int32",
         "DNO.Main|$queue|field|commandType||$kind",
@@ -104,6 +106,25 @@ if($Members){
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|Count|0|System.Int32'
     )){$wanted.Add($line.Replace('|',"`t"),0)}
     $openingCount=$wanted.Count-$combatCount
+    $timers='Components.Skills.SkillsData'
+    foreach($name in 'Heal','MassHeal','Berserk','Rage','LastStand','Speeds','HorseDose','ExplosiveArrows'){
+        $type="Components.Skills.$($name)SkillData"
+        $wanted.Add("DNO.Main|$skill|field|$name||$skill".Replace('|',"`t"),0)
+        $wanted.Add("DNO.Main|$type|field|cooldownTimeLeft||System.Single".Replace('|',"`t"),0)
+        if($name -notin 'Heal','MassHeal','LastStand'){
+            $wanted.Add("DNO.Main|$type|field|activeTimeLeft||System.Single".Replace('|',"`t"),0)
+        }
+    }
+    foreach($name in 'castBetweenSkillsCooldownBase','castBetweenSkillsCooldown'){
+        $wanted.Add("DNO.Main|$timers|field|$name||System.Single".Replace('|',"`t"),0)
+    }
+    foreach($name in 'autoCastSkillsState','blockedPerUnitSkills','autoCastSkillsAddState','blockedAddPerUnitSkills'){
+        $type=if($name.Contains('Add')){'Utility.EnumsStorage.UnitSkillAddType'}else{$skill}
+        $wanted.Add("DNO.Main|$timers|field|$name||$type".Replace('|',"`t"),0)
+    }
+    foreach($type in $skill,'Utility.EnumsStorage.UnitSkillAddType'){
+        $wanted.Add("DNO.Main|$type|field|value__||System.Int32".Replace('|',"`t"),0)
+    }
     foreach($line in @(
         'DNO.Input|DNO.Input.PlayerDevices|static method|GetKeyDown|1|System.Boolean|UnityEngine.KeyCode code',
         'UnityEngine.CoreModule|UnityEngine.KeyCode|field|value__||System.Int32',
@@ -171,7 +192,7 @@ if($Members){
     }
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
-    if($tags.Count -ne 26){throw 'Check native command marker coverage'}
+    if($tags.Count -ne 34){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',

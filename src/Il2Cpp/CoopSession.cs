@@ -140,6 +140,18 @@ namespace DnoCoop.Il2Cpp
 
         bool Linked { get { return !disposed && play!=null && clock!=null && orders!=null; } }
         internal bool Running { get { return Linked && town.Ready; } }
+        internal long DisplayUpdates {get{return units==null?0:units.Displayed;}}
+        internal void TransformRefreshFailed(long count,Exception error)
+        {
+            trace.Event("transform-matrices-failed",new {count,tick=driver.CompletedTick,error=error.GetType().Name});
+        }
+        bool reportedTransforms;
+        internal void TransformsRefreshed(long count)
+        {
+            if(reportedTransforms)return;
+            reportedTransforms=true;
+            trace.Event("transform-matrices",new {count,tick=driver.CompletedTick});
+        }
         internal SessionTimeState TimeState { get { return Running ? clock.State : default(SessionTimeState); } }
         internal string Status
         {

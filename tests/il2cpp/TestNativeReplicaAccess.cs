@@ -22,7 +22,8 @@ namespace DnoCoop.Il2Cpp
         static readonly HashSet<string> declarations = new HashSet<string>();
         internal static int NativeWrites,Resolves;
         internal static int Live, Jobs, Writes, Released, Reads, Version;
-        internal static bool Game, Editor;
+        internal static bool Game, Editor, Matrix;
+        internal static Action MatrixUpdate;
         internal static string Fault;
         internal static bool[] Enabled;
         internal const ulong High = 1UL << 40;
@@ -34,6 +35,7 @@ namespace DnoCoop.Il2Cpp
             NativeWrites=Resolves=0;
             Jobs = Writes = Released = Reads = 0;
             Version = 23;
+            Matrix=false;MatrixUpdate=null;
             Game = true;
             Editor = false;
             Enabled = new[] { false, true, true, false, true };
@@ -153,8 +155,10 @@ namespace DnoCoop.Il2Cpp
                 case "get_World": return (P)(Fault == "owner" ? 9 : 1);
                 case "get_SystemHandle": return (P)(Fault == "handle" && i == 12 ? 23 : i + 10);
                 case "GetType": return (P)(Fault == "type" && i == 12 ? 33 : i + 20);
-                case "get_Assembly": return (P)41;
+                case "get_Assembly": return (P)(Matrix && i==34?42:41);
                 case "get_FullName":
+                    if (i == 42) return Class("Unity.Transforms, Version=1");
+                    if (i == 34 && Matrix) return Class("Unity.Transforms.LocalToWorldSystem");
                     if (i == 41) return Class(Fault == "assembly" ? "Other" : "DNO.Main, Version=1");
                     return Class(Fault == "name" ? "Unknown" : Types[i-30]);
             }
@@ -185,6 +189,11 @@ namespace DnoCoop.Il2Cpp
                 case "IsSystemValid": return Flag(Fault != "invalid");
                 case "ToUlong": return (P)((long)(Fault == "truncated" ? 0UL : High) + n);
                 case "GetTypeOfSystem": return (P)((int)args[0]+10);
+                case "Update":
+                    if(n!=24 || args.Length!=1 || args[0]!=(P)2 || !Matrix || !Enabled[4])
+                        throw new Exception("foreign transform update");
+                    MatrixUpdate();
+                    return P.Zero;
                 case "GetAllUnmanagedSystems": return (P)7;
                 case "GetAllSystems": return (P)8;
                 case "get_Length": return (P)(n == 7 ? 1 : Fault == "missing" ? 3 : 4);
@@ -457,6 +466,46 @@ namespace DnoCoop.Il2Cpp
                 Reject(update,"revision changed before callback");
             }
         }
+        static void TransformBatches()
+        {
+            foreach(string fault in new[]{"ok","origin","swapped","nested","missing","drift","disabled","damage"})
+            using(var f=new Fixture())
+            {
+                N.Matrix=fault!="damage";
+                N.Enabled[4]=fault!="disabled";
+                f.Guard.Arm();
+                var access=(NativeReplicaAccess)f.Access;
+                var matrix=Array.Find(access.Snapshot(),s=>!s.Managed);
+                Check(matrix.Handle==N.High+24 && f.Guard.AllowUpdate(matrix)==N.Matrix,
+                    "native display identity "+fault);
+                int calls=0;
+                N.MatrixUpdate=()=>{
+                    ++calls;
+                    if(fault=="missing")return;
+                    bool allow=access.AdmitTransform((P)(fault=="origin"?9:1),(P)(fault=="swapped"?21:24));
+                    if(allow!=(fault!="origin" && fault!="swapped"))throw new Exception("wrong transform identity");
+                    if(fault=="nested" && access.AdmitTransform((P)1,(P)24))throw new Exception("double grant");
+                    if(fault=="drift")++N.Version;
+                };
+                Check(!access.AdmitTransform((P)1,(P)24),"no early transform "+fault);
+                if(fault=="ok")
+                {
+                    access.RefreshTransforms(matrix);
+                    Reject(()=>access.RefreshTransforms(matrix),"same boundary twice");
+                    ++f.BoundaryId;
+                    f.Guard.Enforce();
+                    access.RefreshTransforms(matrix);
+                    Check(calls==2 && N.NativeWrites==0 && N.Live==1,"one enabled transform refresh per boundary");
+                }
+                else
+                {
+                    Reject(()=>access.RefreshTransforms(matrix),"invalid transform refresh "+fault);
+                    Check(calls==(fault=="disabled" || fault=="damage"?0:1),"only original transform system "+fault);
+                }
+                Check(!access.AdmitTransform((P)1,(P)24),"closed update "+fault);
+            }
+        }
+
         static void Failures()
         {
             foreach (var fault in new[] { "jobs-world", "jobs-manager", "jobs-version", "manager", "missing", "alias" })
@@ -531,6 +580,7 @@ namespace DnoCoop.Il2Cpp
             {
                 Timeline();
                 DispatchIdentity();
+                TransformBatches();
                 Isolation();
                 Failures();
                 if (args.Length != 0) N.Members(args[0]);

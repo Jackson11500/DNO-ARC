@@ -122,6 +122,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 客机按本地完整代次找到实体，在模拟已隔离的边界复制现有 LocalTransform。保留 Scale，填入房主传来的位置和四元数。与场景载入器共用 SetComponentData 的精确 Entity 重载选择，排除同参数数量的 SystemHandle 重载。仅在本局内缓存闭合方法。调用前后复核原实体、世界与版本，重新读取全部七个数值及原缩放后才允许显示回调。
 
+客机不调度原版模拟组。单位位置有新写入且暂停对齐完成时，客机在当前受控边界结束前仅调用已登记、原本启用的 Unity.Transforms.LocalToWorldSystem。通过 SystemHandle.Update(WorldUnmanaged) 更新原版世界矩阵。多次位置写入合并一次刷新。再次检查本局系统清单、完整句柄和所属世界，要求非托管拦截器仅放行这一次调用。系统缺失、被替换、停用、调用未经过拦截或重入都会关闭调度。这里不开放普通非托管更新。检查 transform-matrices 首次刷新和 transform-matrices-failed 失败记录。原版变换任务与渲染依赖顺序、父子物体显示仍待实测。
+
 观察客机首次 transform-applied，故障查 transform-failed、transform-readback 和 stale-combat-entity。-Scenario pose 包含连续显示、代次漂移、写后实体消失、位置、旋转与缩放错误。TestNativeLoad.ps1 通过真实 CLR 反射调用替代重载。游戏中泛型预编译是否可用、变换系统是否刷新、插值和动画仍待验证。
 
 ## 受伤、治疗和原版血条
@@ -358,7 +360,7 @@ TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载�
 
 ## 客机逐系统拦截
 
-原版更新回调应将当前 World 和托管系统实例交给 NativeLaunch.BeforeReplicaManaged，非托管系统交给 BeforeReplicaUnmanaged 并提供装箱的完整 SystemHandle。只在主线程、原版显示根组内、冻结清单版本仍匹配时核对所属世界、完整句柄、类型和程序集。托管实例还要等于原始列表位置的那个对象。显示回调不开放写入窗口，不清空任务队列，不修改 Enabled。即便同帧被重新启用，死亡处理、经济、迷雾计算和非托管模拟也不能运行。只有下一次任务屏障才能重新关闭启用位。
+原版更新回调应将当前 World 和托管系统实例交给 NativeLaunch.BeforeReplicaManaged，非托管系统交给 BeforeReplicaUnmanaged 并提供装箱的完整 SystemHandle。普通显示分发只在主线程、原版显示根组内、冻结清单版本仍匹配时核对所属世界、完整句柄、类型和程序集。托管实例还要等于原始列表位置的那个对象。显示回调不开放写入窗口，不清空任务队列，不修改 Enabled。即便同帧被重新启用，死亡处理、经济、迷雾计算和非托管模拟也不能运行。只有下一次任务屏障才能重新关闭启用位。
 
 首次允许显示或拦截各记一条 managed-display、managed-blocked、unmanaged-blocked。来源错配时记录 managed-update-invalid 或 unmanaged-update-invalid 与 display-identity，立即关闭后续显示并走原有卸载流程。离线测试覆盖了原版接口替身、回调套用错误实例、切回菜单、换世界、跨线程、拦截丢失和独立双进程。实际安装两个原版回调及覆盖所有更新入口仍待完成。
 

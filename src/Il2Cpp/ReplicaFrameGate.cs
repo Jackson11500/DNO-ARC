@@ -22,6 +22,7 @@ namespace DnoCoop.Il2Cpp
         // Optional. Resolve the currently registered presentation root and
         // full SystemHandle, never a name-only guess or a simulation root.
         bool TryPresentationRoot(out ReplicaSystem root);
+        void RefreshTransforms();
     }
 
     // A committed guest owns no simulation. Only the explicit lifecycle
@@ -262,7 +263,15 @@ namespace DnoCoop.Il2Cpp
                 OpenBoundary(root == Root.Initialization ? RootBoundary.Initialization : RootBoundary.Simulation);
                 Require(adapter.AtBoundary && hooks.CurrentBoundary == boundary);
                 if (root == Root.Initialization) session.BeforeInitialization();
-                else if (root == Root.Simulation) session.Boundary();
+                else if (root == Root.Simulation)
+                {
+                    session.Boundary();
+                    if(session.Running && !session.AligningPause)
+                    {
+                        Require(Armed && replica.FrozenAndBound && adapter.AtBoundary);
+                        adapter.RefreshTransforms();
+                    }
+                }
                 else throw new InvalidOperationException("Unexpected guest root");
                 Require(Armed && adapter.AtBoundary && (replica.Sequence == 0 ||
                     (replica.Sequence == generation && replica.IsolatedAtBoundary && clockBound)));

@@ -29,7 +29,8 @@ namespace DnoCoop.Il2Cpp
         readonly INativeReplicaHooks hooks;
         readonly NativeReplicaAccess access;
         readonly NativeLaunch launch;
-        ReplicaSystem presentation;
+        ReplicaSystem presentation,transforms;
+        long displayed;
         int presentationVersion;
         ulong lastLifecycle;
         bool applied;
@@ -102,8 +103,15 @@ namespace DnoCoop.Il2Cpp
             int version=Version;
             var result=access.Snapshot();
             var root=default(ReplicaSystem);
+            var matrix=default(ReplicaSystem);
             foreach(var system in result)
             {
+                if(!system.Managed && system.Assembly=="Unity.Transforms" &&
+                    system.FullName=="Unity.Transforms.LocalToWorldSystem")
+                {
+                    Require(matrix.Handle==0 && system.Handle!=0 && system.World==SequenceNumber);
+                    matrix=system;
+                }
                 if(!system.Managed || system.Assembly!="Unity.Entities" ||
                     system.FullName!="Unity.Entities.PresentationSystemGroup")continue;
                 Require(root.Handle==0 && system.Handle!=0 && system.World==SequenceNumber);
@@ -112,7 +120,35 @@ namespace DnoCoop.Il2Cpp
             Require(version==Version);
             presentationVersion=version;
             presentation=root;
+            transforms=matrix;
             return result;
+        }
+
+        public void RefreshTransforms()
+        {
+            long received=launch.Session.DisplayUpdates;
+            if(received==displayed)return;
+            try
+            {
+                Require(received>displayed && AtBoundary && BoundToHost && LifecycleHooksReady &&
+                    launch.CurrentBoundary==RootBoundary.Simulation && Version==presentationVersion &&
+                    transforms.Handle!=0 && launch.Replica.AllowUpdate(transforms));
+                access.RefreshTransforms(transforms);
+                Require(AtBoundary && BoundToHost && LifecycleHooksReady && Version==presentationVersion &&
+                    launch.Replica.AllowUpdate(transforms) && received==launch.Session.DisplayUpdates);
+                launch.Session.TransformsRefreshed(received-displayed);
+            }
+            catch(Exception error)
+            {
+                launch.Session.TransformRefreshFailed(received-displayed,error);
+                throw;
+            }
+            displayed=received;
+        }
+
+        internal bool AdmitTransform(IntPtr origin,IntPtr handle)
+        {
+            return access.AdmitTransform(origin,handle);
         }
 
         internal ReplicaSystem IdentifyUpdate(IntPtr origin,IntPtr value,bool managed)

@@ -382,7 +382,54 @@ namespace DnoCoop.Il2Cpp
             });
         }
 
-        bool Access(ReplicaSystem system, bool? target)
+        ulong transformHandle,transformBoundary;
+        bool updatingTransforms,transformAdmitted,transformFault,updateChecked;
+
+        // SystemHandle.Update receives WorldUnmanaged by value. Dispatch
+        // just this existing enabled system. No group or enable-bit changes.
+        internal void RefreshTransforms(ReplicaSystem system)
+        {
+            Require(IsMainThread && !busy && !transformFault && !restoring && !system.Managed &&
+                system.Assembly=="Unity.Transforms" && system.FullName=="Unity.Transforms.LocalToWorldSystem" &&
+                ReplicaGuard.InPolicy(system) && boundary>transformBoundary);
+            Access(system,null,true);
+        }
+
+        internal bool AdmitTransform(P world,P handle)
+        {
+            if(Thread.CurrentThread.ManagedThreadId!=owner || !updatingTransforms || transformFault)return false;
+            try
+            {
+                Require(busy && !transformAdmitted && world==binding.Root.Value &&
+                    boundary==transformBoundary && handle!=P.Zero);
+                Check();
+                N.ExactObject(handle,N.Class(H));
+                Require(N.ReadUInt64(N.ValueCall(handle,"ToUlong"))==transformHandle);
+                transformAdmitted=true;
+                return true;
+            }
+            catch {transformFault=true;return false;}
+        }
+
+        void RunTransforms(ReplicaSystem system,P uw,P handle)
+        {
+            if(!updateChecked)
+            {
+                N.ExactMethod(N.Class(H),"Update",false,"System.Void",U);
+                updateChecked=true;
+            }
+            Verify(system,uw,handle,P.Zero);
+            transformHandle=system.Handle;
+            transformBoundary=boundary;
+            transformAdmitted=false;
+            updatingTransforms=true;
+            try {N.ValueCall(handle,"Update",N.Unbox(uw));}
+            finally {updatingTransforms=false;transformHandle=0;}
+            Require(transformAdmitted && !transformFault);
+            Verify(system,uw,handle,P.Zero);
+        }
+
+        bool Access(ReplicaSystem system, bool? target,bool transforms=false)
         {
             Prepared();
             busy = true;
@@ -409,6 +456,12 @@ namespace DnoCoop.Il2Cpp
                             UnmanagedState(system,uw.Value,handle,null);
                         Verify(system,uw.Value,handle.Value,instance);
                         if (!restoring && !entry.Original.HasValue) entry.Original = enabled;
+                        if(transforms)
+                        {
+                            Require(!target.HasValue && !restoring && !failedWrite && enabled && !system.Managed);
+                            RunTransforms(system,uw.Value,handle.Value);
+                            return true;
+                        }
                         if (!target.HasValue || target.Value == enabled) return enabled;
                         reading = false;
                         // Restore only recorded state under a confirmed unload,

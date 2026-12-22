@@ -97,6 +97,12 @@ namespace DnoCoop.Il2Cpp
         bool BeforeReplicaUpdate(IntPtr world,IntPtr system,bool managed)
         {
             if(!Owner || host || stopping || stopped || detached || failed)return false;
+            if(!guest.Presenting && !managed && installed && session!=null &&
+                CurrentBoundary==RootBoundary.Simulation)
+            {
+                var display=filters as NativeReplicaWorld;
+                return display!=null && display.AdmitTransform(world,system);
+            }
             if(!guest.Presenting)
                 return managed && installed && session!=null && CurrentBoundary==RootBoundary.Initialization &&
                     Loader.Admit(world,system);

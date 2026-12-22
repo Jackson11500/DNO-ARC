@@ -37,6 +37,29 @@ namespace DnoCoop.Il2Cpp
                 throw new Exception("loader proof unavailable after menu release");
             return world.Snapshot();
         }
+        bool pendingMatrix;
+        internal void RefreshTransforms(ReplicaSystem system)
+        {
+            var d=Native.Active;
+            if(!AtBoundary || system.Handle!=3 || system.Managed || !world.State[3] ||
+                d.Host || d.LocalSteps!=0 || !world.Launch.Replica.AllowUpdate(system) ||
+                d.CurrentBoundary!=RootBoundary.Simulation || d.MatrixCount>=d.TransformWrites ||
+                d.TransformReady || d.MatrixBoundary>=fence.BoundaryId)
+                throw new Exception("invalid transform batch");
+            pendingMatrix=true;
+            if(world.Launch.BeforeReplicaManaged(d.Pointer,(IntPtr)1) ||
+                !world.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)3) ||
+                world.Launch.BeforeReplicaUnmanaged(d.Pointer,(IntPtr)8))
+                throw new Exception("bad transform allowance");
+            d.MatrixCount=d.TransformWrites;
+            d.MatrixBoundary=fence.BoundaryId;
+        }
+        internal bool AdmitTransform(IntPtr origin,IntPtr handle)
+        {
+            if(!pendingMatrix || origin!=fence.Binding.Root.Value || handle!=(IntPtr)3)return false;
+            pendingMatrix=false;
+            return true;
+        }
         internal ReplicaSystem IdentifyUpdate(IntPtr origin,IntPtr value,bool managed)
         {
             if(origin!=fence.Binding.Root.Value || fence.BoundaryId!=0 || AtBoundary ||
@@ -524,6 +547,8 @@ static partial class TestCoopSession
             }
             ++World.Starts;
         }
+        internal int MatrixCount;
+        internal ulong MatrixBoundary;
         internal int Frames;
         internal NativeLaunch Schedule(Room room)
         {

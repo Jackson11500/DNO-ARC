@@ -511,6 +511,11 @@ if($ProcessPair) {
         }
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
         $pose=@($rows|Where-Object action -eq 'transform-applied')
+        $matrix=@($rows|Where-Object action -eq 'transform-matrices')
+        if($matrix.Count -ne $pose.Count -or ($role -eq 'guest' -and
+            ($matrix[0].line -le $pose[0].line -or $matrix[0].data.count -lt 1))){
+            throw "Unexpected $role matrix refresh"
+        }
         if(($role -eq 'guest' -and $pose.Count -ne 1) -or ($role -eq 'host' -and $pose.Count -ne 0)){
             throw "Unexpected $role transform writes"
         }

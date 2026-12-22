@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[25];
+        readonly int[] samples=new int[26];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -148,6 +148,7 @@ namespace DnoCoop.Il2Cpp
                     case "Command world changed": reason="input-world-drift";break;
                     case "Invalid resource display": reason="stock-display";break;
                     case "Missing native stock": reason="stock-component";break;
+                    case "Native population binding changed": reason="population-binding";break;
                     case "Native stock binding changed": reason="stock-binding";break;
                     case "Invalid frozen order": reason="map-order";break;
                     case "Opening queue mismatch": reason="opening-queue";break;

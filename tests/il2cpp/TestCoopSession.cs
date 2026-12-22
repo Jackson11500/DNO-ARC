@@ -53,6 +53,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type=="Utility.EnumsStorage.SpellType")return (IntPtr)624;
             if(type=="Components.SingletonComponents.SpellsSettingSingleton")return (IntPtr)626;
+            if(type=="Systems.GameStateSystems.GameStateUpdateHandler")return (IntPtr)894;
             if(type==FogType)return (IntPtr)690;
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
@@ -120,6 +121,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
+            if(type==(IntPtr)650 && value==(IntPtr)895)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
@@ -144,6 +146,14 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)8940)
+            {
+                if(!Active.Host || Active.CurrentBoundary!=RootBoundary.Simulation)
+                    throw new Exception("unsafe population query");
+                return (IntPtr)(Active.PopulationFault=="swapped" && Active.PopulationQueries!=0?896:894);
+            }
+            if(value==(IntPtr)894 && name=="get_World")
+                return Active.PopulationFault=="foreign"?(IntPtr)99:Active.Pointer;
             if(value==(IntPtr)850)return IndexCall(name,args);
             if((int)value>=720 && (int)value<=740)return BufferCall((int)value,name,args);
             if((int)value>=690 && (int)value<=692)return FogObject(value,name);
@@ -159,6 +169,20 @@ namespace DnoCoop.Il2Cpp
         {
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
                 return (IntPtr)(Active.BarFault=="gone"?0:1);
+            if(value==(IntPtr)2 && name=="IsQueryValid" && args.Length==1 && args[0]==(IntPtr)895)
+            {
+                ++Active.PopulationChecks;
+                return (IntPtr)(Active.PopulationFault=="invalid" ||
+                    Active.PopulationFault=="stale" && Active.PopulationQueries!=0?0:1);
+            }
+            if(value==(IntPtr)895)
+            {
+                if(name!="CalculateEntityCount" || Active.PopulationChecks!=2*Active.PopulationQueries+1)
+                    throw new Exception("borrowed query disposed or used without a guard");
+                ++Active.PopulationQueries;
+                if(Active.PopulationFault=="version")++Active.Version;
+                return Number(Active.PopulationFault=="negative"?-1:Active.People);
+            }
             if(value==(IntPtr)868)return StockQuery(name);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=861 && (int)args[0]<=866)
                 return (IntPtr)(Active.StockFault=="gone"?0:1);
@@ -216,6 +240,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==894 && name=="_unemployedCitizensQuery")return (IntPtr)895;
             if(v==13 && name=="Scale")
             {
                 scalar=Active.TransformReady && Active.TransformFault=="scale"?1f:.25f;
@@ -1027,6 +1052,11 @@ static partial class TestCoopSession
                     g.LocalSteps==0 && g.TownWrites==0 && g.StockDirectories==0 && log.Contains("stock-display-failed") &&
                     log.Contains("\"reason\":\"stock-display\"") && !log.Contains(later?"\"action\":\"town-apply\",\"data\":{\"revision\":2":"town-apply"),
                     "no display receipt or simulation on "+fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("population-",StringComparison.Ordinal))
+            {
+                PopulationPlay(sessions,drivers,poll,fault.Substring("population-".Length));
                 return;
             }
             if(fault!=null && fault.StartsWith("stock-",StringComparison.Ordinal))
@@ -2003,6 +2033,9 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="population")
+            foreach(string issue in new[]{"ok","shape","foreign","invalid","negative","stale","swapped","version"})
+                Run(2,"population-"+issue);
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
@@ -2115,7 +2148,7 @@ static partial class TestCoopSession
         {
             if(commands || focus=="input")NativeOrders();
             // Training and tower integration share a single three-player map.
-            if(commands || focus=="production" || focus=="garrison" || focus=="defense" || focus=="disband" || focus=="heal")
+            if(commands || focus=="population" || focus=="production" || focus=="garrison" || focus=="defense" || focus=="disband" || focus=="heal")
                 Run(3,"production");
             if(checks==0)throw new ArgumentException("Unknown scenario");
             Console.WriteLine("Checks passed "+checks);

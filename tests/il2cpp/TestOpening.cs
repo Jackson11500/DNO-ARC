@@ -151,6 +151,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.GameStateSystems.GameState" && name=="ResourceState")return "Systems.GameStateSystems.ResourceState";
             if(type=="Systems.GameStateSystems.ResourceState")
                 return Active.HudFault=="shape" && name=="foodMaxValue"?"System.Single":"System.Int32";
+            if(type=="Systems.GameStateSystems.GameStateUpdateHandler" && name=="_unemployedCitizensQuery")
+                return Active.PopulationFault=="shape"?"Unity.Entities.Entity":"Unity.Entities.EntityQuery";
             if(type=="Utility.ResourceUtility" && name=="EntityContainer")return type+"/CurrentResourceEntityContainer";
             if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")
                 return name=="IsInitialized"?"System.Boolean":"Unity.Entities.Entity";

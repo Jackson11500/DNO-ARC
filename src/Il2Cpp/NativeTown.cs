@@ -22,7 +22,6 @@ namespace DnoCoop.Il2Cpp
     {
         // World identity must remain available through guarded unloading.
         NativeWorldBinding WorldBinding {get;}
-        int FreePeople { get; }
         bool TownChanged { get; }
         // Includes farm fields. A zero prefab asks if any binding survives deletion.
         ulong BuildingToken(ulong id,int prefab);
@@ -93,6 +92,62 @@ namespace DnoCoop.Il2Cpp
         static void StockCheck(bool ok)
         {
             if(!ok)throw new InvalidOperationException("Native stock binding changed");
+        }
+
+        const string PopulationSystem="Systems.GameStateSystems.GameStateUpdateHandler",
+            PopulationField="_unemployedCitizensQuery",PopulationQuery="Unity.Entities.EntityQuery";
+        bool populationBound;
+
+        static void PopulationCheck(bool valid)
+        {
+            if(!valid)throw new InvalidOperationException("Native population binding changed");
+        }
+
+        // Borrow the simulation system's existing filtered query. Do not
+        // dispose it, run the system, or trust a HUD total for a purchase.
+        int FreePeople(string phase)
+        {
+            try
+            {
+                check();
+                PopulationCheck(!closed && queries!=null && binding!=null && world.WorldBinding==binding && binding.Matches());
+                if(!populationBound)
+                {
+                    PopulationCheck(N.FieldShape(PopulationSystem,PopulationField)==PopulationQuery);
+                    N.ExactMethod(N.Class("Unity.Entities.World"),"GetExistingSystemManaged",false,
+                        "Unity.Entities.ComponentSystemBase","System.Type");
+                    N.ExactMethod(N.Class(PopulationSystem),"get_World",false,"Unity.Entities.World");
+                    N.ExactMethod(N.Class(Manager),"IsQueryValid",false,"System.Boolean",PopulationQuery);
+                    N.ExactMethod(N.Class(PopulationQuery),"CalculateEntityCount",false,"System.Int32");
+                }
+                P origin=binding.Root.Value;
+                using(var manager=new N.Ref(N.ExactObject(N.Call(origin,"get_EntityManager"),N.Class(Manager))))
+                using(var system=new N.Ref(N.ExactObject(N.Call(origin,"GetExistingSystemManaged",N.TypeOf(PopulationSystem)),N.Class(PopulationSystem))))
+                {
+                    P m=manager.Value,s=system.Value;
+                    int version=N.Int(N.ValueCall(m,"get_Version"));
+                    PopulationCheck(N.ValueCall(m,"get_World")==origin && N.Call(s,"get_World")==origin);
+                    using(var query=new N.Ref(N.ExactObject(N.Field(s,PopulationField),N.Class(PopulationQuery))))
+                    {
+                        P q=query.Value;
+                        PopulationCheck(N.Bool(N.ValueCall(m,"IsQueryValid",N.Unbox(q))));
+                        int count=N.Int(N.ValueCall(q,"CalculateEntityCount"));
+                        check();
+                        PopulationCheck(count>=0 && !closed && world.WorldBinding==binding && binding.Matches() &&
+                            N.Call(origin,"GetExistingSystemManaged",N.TypeOf(PopulationSystem))==s &&
+                            N.Call(s,"get_World")==origin && N.ValueCall(m,"get_World")==origin &&
+                            N.Int(N.ValueCall(m,"get_Version"))==version && N.Bool(N.ValueCall(m,"IsQueryValid",N.Unbox(q))));
+                        if(!populationBound)trace.Event("population-bound",new {phase,count,version});
+                        populationBound=true;
+                        return count;
+                    }
+                }
+            }
+            catch
+            {
+                trace.Event("population-failed",new {phase});
+                throw;
+            }
         }
 
         void PrepareStock()
@@ -370,7 +425,15 @@ namespace DnoCoop.Il2Cpp
                         throw new InvalidOperationException("Market quote mismatch");
                     if(request.Operation==Operation.Disband && people!=1)return Refuse(ResultCode.UnsupportedState);
                     if(people<0)throw new InvalidDataException("Invalid town price");
-                    if(!refund && people>0 && people>world.FreePeople) return Refuse(ResultCode.InsufficientPopulation);
+                    if(!refund && people>0)
+                    {
+                        int free=FreePeople("quote");
+                        if(people>free)
+                        {
+                            if(trace.Sample(25))trace.Event("population-short",new {op=(int)request.Operation,free,people});
+                            return Refuse(ResultCode.InsufficientPopulation);
+                        }
+                    }
                     for(int i=0;i<due.Length;i++)
                     {
                         int cost=Integer(price,Costs[i]);
@@ -393,14 +456,14 @@ namespace DnoCoop.Il2Cpp
                 if((long)before[i]+due[i]>int.MaxValue)return Refuse(ResultCode.UnsupportedState);
             }
             check();
-            int beforePeople=request.Operation==Operation.Disband?world.FreePeople:0;
+            int beforePeople=request.Operation==Operation.Disband?FreePeople("before"):0;
             var reply=world.ExecuteTown(request.Freeze(),slot);
             check();
             if(reply==null || reply.Code==ResultCode.Partial ||
                 (reply.Code==ResultCode.Committed ? reply.Applied<=0 : reply.Applied!=0))
                 throw new InvalidOperationException("Ambiguous town settlement");
             if(request.Operation==Operation.Disband &&
-                (long)world.FreePeople-beforePeople!=(reply.Code==ResultCode.Committed?1:0))
+                (long)FreePeople("after")-beforePeople!=(reply.Code==ResultCode.Committed?1:0))
                 throw new InvalidOperationException("Disband population mismatch");
             Stock(1,after,"after");
             for(int i=0;i<due.Length;i++)

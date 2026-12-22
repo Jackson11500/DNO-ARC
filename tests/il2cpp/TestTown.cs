@@ -441,7 +441,8 @@ static partial class TestCoopSession
             changes.Add(new Packet{Kind=MessageKind.Training,Training=Queue});
             Trained=true;
         }
-        public int FreePeople {get{return People;}}
+        internal int PopulationQueries,PopulationChecks;
+        internal string PopulationFault;
         public readonly List<CommandResult> Results=new List<CommandResult>();
         public readonly Dictionary<ulong,BuildingRecord> Buildings=new Dictionary<ulong,BuildingRecord>();
         readonly List<Packet> changes=new List<Packet>();
@@ -573,6 +574,7 @@ static partial class TestCoopSession
                 if(c.Training.Count!=1 || c.Targets.Length!=1)throw new Exception("must quote one order at a time");
                 if(!Unlocked)return ResultCode.ResearchLocked;
                 if(c.Training.Recipe!=17)return ResultCode.InvalidTarget;
+                PeopleCost=1;
                 Quote[4]=2;
             }
             else if(c.Operation==Operation.SetRally || c.Operation==Operation.ManageBuilding ||
@@ -929,6 +931,37 @@ static partial class TestCoopSession
         poll();
         Check(!player.Accepted && player.Results.Count==index,label);
     }
+    static void PopulationPlay(CoopSession[] s,Driver[] d,Action poll,string fault)
+    {
+        var h=d[0];var g=d[1];
+        h.TownTest=g.TownTest=g.Released=true;
+        Wait(()=>s.All(x=>x.Running),poll);
+        h.PopulationFault=fault;
+        if(fault=="ok")
+        {
+            h.People=0;
+            Issue(s,d,poll,1,Build(2,1),ResultCode.InsufficientPopulation);
+            Issue(s,d,poll,0,Build(2,1),ResultCode.InsufficientPopulation);
+            Check(h.TownWrites==0 && d.All(v=>v.Stock[1]==50 && v.Buildings.Count==0),"refused before either purchase");
+            h.People=1;
+            Issue(s,d,poll,1,Build(2,1),ResultCode.Committed);
+            Wait(()=>g.Stock[1]==20,poll);
+            Check(h.PopulationQueries==3 && h.PopulationChecks==6 && g.PopulationQueries==0 &&
+                g.PopulationChecks==0 && g.LocalSteps==0 && h.TownWrites==1 && g.TownWrites==0,
+                "guest can build with a newly free resident during pause");
+            foreach(var x in s)x.Dispose();
+            var trace=File.ReadAllText(s[0].TracePath);
+            Check(trace.Contains("population-bound") && trace.Contains("population-short"),"population diagnostics");
+            return;
+        }
+        Check(s[1].Submit(Build(2,1)),"guest requests a paid structure");
+        Abort(()=>Wait(()=>g.Results.Count!=0,poll),h,"invalid native population query "+fault);
+        var log=File.ReadAllText(s[0].TracePath);
+        Check(log.Contains("population-failed") && log.Contains("population-binding") &&
+            d.All(v=>v.Stock[1]==50 && v.Buildings.Count==0 && v.TownWrites==0) &&
+            g.Results.Count==0 && g.LocalSteps==0 && g.PopulationQueries==0,"no charges after "+fault);
+    }
+
     static void TrainingPlay(CoopSession[] s,Driver[] d,Action poll)
     {
         Driver h=d[0];
@@ -1049,6 +1082,13 @@ static partial class TestCoopSession
         NoClick(d[1],empty,poll,"exhausted resource cannot redirect a worker");
         Issue(s,d,poll,2,target,ResultCode.InvalidTarget);
         Issue(s,d,poll,1,start,ResultCode.ResearchLocked);
+        int oldPeople=h.People,oldWrites=h.TownWrites,reads=h.PopulationQueries;
+        h.People=0;
+        Click(d[1],d[1].Input("UnitTrainCommand",id,17),poll,ResultCode.InsufficientPopulation);
+        Click(h,h.Input("UnitTrainCommand",id,17),poll,ResultCode.InsufficientPopulation);
+        Check(h.TownWrites==oldWrites && h.PopulationQueries==reads+2 && d.Skip(1).All(v=>v.PopulationQueries==0) &&
+            d.All(v=>v.Queue.Entries.Length==0 && v.Stock[4]==22),"both players need the same free resident before training");
+        h.People=oldPeople;
         ulong ticket=Click(d[1],d[1].Input("UnitTrainCommand",id,17),poll).Orders[0].Ticket;
         Wait(()=>d.All(v=>v.Queue.Entries.Length==1 && v.Queue.Entries[0].Ticket==ticket && v.Stock[4]==20),poll);
         var undo=new CommandEnvelope{Operation=Operation.CancelTraining,Targets=new[]{id},

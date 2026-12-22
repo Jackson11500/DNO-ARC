@@ -153,6 +153,14 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
+        // Only the original, synchronously invoked simulation may surface
+        // a host UI event here. It cannot execute until the next boundary.
+        internal bool InOriginalStep
+        {
+            get { return entered && advancing && stepped && confirmed && boundary==RootBoundary.Simulation &&
+                session!=null && session.Running && !session.AligningPause && Armed; }
+        }
+
         internal bool TryAdvanceHostStep()
         {
             Require(entered && boundary == RootBoundary.Simulation && confirmed && !advancing &&

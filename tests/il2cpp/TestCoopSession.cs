@@ -59,6 +59,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
             if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
+            if(type=="Systems.GameStateSystems.UIInputHandler")return (IntPtr)972;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
             if(type==ClockType)return (IntPtr)140;
@@ -198,6 +199,10 @@ namespace DnoCoop.Il2Cpp
                 if(name=="Update"){Active.UpdateScene(value);return IntPtr.Zero;}
                 throw new Exception("unknown scene call");
             }
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9720)
+                return (IntPtr)972;
+            if(value==(IntPtr)972 && name=="get_World")return Active.Pointer;
+            if(value==(IntPtr)972 && name=="get_Enabled")return (IntPtr)1;
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9560)
                 return (IntPtr)(Active.LoaderFault=="missing" || Active.LoaderFault=="lost" &&
                     Active.LoaderUpdates>0 ? 0 : 956);
@@ -766,6 +771,26 @@ static partial class TestCoopSession
         {
             if(!Host || Paused || !Bound)throw new Exception("simulation outside authority");
             if(Skip)return false;
+            if(ProducerEvent.HasValue)
+            {
+                if(Launch==null || !Host || CurrentBoundary!=RootBoundary.Simulation)
+                    throw new Exception("producer outside original simulation");
+                var value=ProducerEvent.Value;
+                ProducerEvent=null;
+                int calls=RetireCalls;
+                Producing=true;
+                try
+                {
+                    if(Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(IntPtr)703,null,null,false)!=
+                        NativeLaunch.Confirmation.Suppressed ||
+                        Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(IntPtr)703,null,null,false,
+                            true,(IntPtr)956)!=NativeLaunch.Confirmation.Suppressed)
+                        throw new Exception("unidentified host command producer");
+                    if(!Confirm(value) || RetireCalls!=calls+1 || Primary!=2 || PreferenceWrites!=1 ||
+                        Launch.InsideHostInput)throw new Exception("host command was lost or executed in the same step");
+                }
+                finally {Producing=false;}
+            }
             LocalSteps+=ExtraStep ? 2UL : 1UL;
             Tick=LocalSteps;
             if(MarchDestination.HasValue)

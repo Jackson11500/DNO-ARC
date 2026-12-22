@@ -164,10 +164,19 @@ static partial class TestCoopSession
             }
             Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
             Check(session.TimeState.Speed==2 && d.SavedSpeed==953 && d.SavedLast==953,"authoritative speed reached peer");
-            if(host) { d.Born=true;d.Hp=40;d.Sample+=2; }
+            if(host)
+            {
+                d.TownTest=true;
+                d.ProducerEvent=d.Input("UnitCommands.UnitSwitchStateCommand",42,10);
+                Wait(()=>d.Results.Count==4,tick);
+                Check(d.Primary==1 && d.PreferenceWrites==2 && d.Results[3].Code==ResultCode.Committed &&
+                    !d.ProducerEvent.HasValue,"host retargets the guest-controlled unit after the original step");
+                d.TownTest=false;
+                d.Born=true;d.Hp=40;d.Sample+=2;
+            }
             else
             {
-                Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40,tick);
+                Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40 && d.Primary==1,tick);
                 Check(d.Births==1 && d.LocalSteps==0 && Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),
                     "spawn and movement received before guest pause");
             }

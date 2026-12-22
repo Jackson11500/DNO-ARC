@@ -637,12 +637,12 @@ namespace DnoCoop.Il2Cpp
 
         bool collectingGuestInput,confirming;
         int lastInputMask=-1;
-        bool InsideGuestInput
+        bool InsideNativeInput
         {
             get
             {
                 var launch=driver as NativeLaunch;
-                return collectingGuestInput && !host && launch!=null && launch.InsideGuestInput;
+                return launch!=null && (host?launch.InsideHostInput:collectingGuestInput && launch.InsideGuestInput);
             }
         }
 
@@ -672,7 +672,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(Thread.CurrentThread.ManagedThreadId!=owner || confirming || !Running || !input.ReadSelected)return false;
             bool nested=busy;
-            if(nested?!InsideGuestInput:driver.CurrentBoundary!=RootBoundary.None)return false;
+            if(nested ? !InsideNativeInput : driver.CurrentBoundary!=RootBoundary.None)return false;
             confirming=busy=true;
             try
             {
@@ -710,7 +710,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(!deferred){CheckOwnership();return;}
             var binding=driver.WorldBinding;
-            if(!Running || (driver.CurrentBoundary!=RootBoundary.None && !InsideGuestInput) || !game.InputIntercepted ||
+            if(!Running || (driver.CurrentBoundary!=RootBoundary.None && !InsideNativeInput) || !game.InputIntercepted ||
                 driver.Game!=game || !driver.OwnsWorld || binding==null || binding!=game.WorldBinding ||
                 binding.Generation!=frame.Value.World || !native.MatchesWorld || driver.SimulatedSteps!=simulated ||
                 (!host && (!replica.FrozenAndBound || driver.SimulatedSteps!=0)))
@@ -773,7 +773,8 @@ namespace DnoCoop.Il2Cpp
             finally
             {
                 if(deferred && trace.Sample(accepted?19:26))trace.Event("ui-confirm",new { key,input.Serial,input.TownRevision,
-                    current=town.Revision,op,queued=accepted,reason,depth=controls.Count });
+                    current=town.Revision,op,queued=accepted,reason,depth=controls.Count,
+                    hostStep=host && InsideNativeInput,tick=driver.CompletedTick });
                 if((!deferred || !accepted) && trace.Sample(accepted?5:27))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
                     current=town.Revision,op,accepted,deferred,sequence=op!=0 && accepted?orders.SubmittedSequence:0UL });
                 CheckInputSource(deferred);
@@ -1055,6 +1056,7 @@ namespace DnoCoop.Il2Cpp
                 {
                     if(trace.Sample(accepted?5:27))trace.Event("ui-command",new { key=item.Key,item.Serial,TownRevision=item.Revision,
                         current=town.Revision,op=command==null?0:(int)command.Operation,accepted,deferred=true,
+                        tick=driver.CompletedTick,
                         reason=accepted?null:"refused",sequence=command!=null && accepted?orders.SubmittedSequence:0UL });
                 }
                 else if(command==null)

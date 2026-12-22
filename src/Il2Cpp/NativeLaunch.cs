@@ -136,6 +136,22 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        bool hostProducer;
+        internal bool InsideHostInput
+        {
+            get {return Owner && host && hostProducer && !failed && !stopping && authority.InOriginalStep;}
+        }
+
+        bool HostProducer(IntPtr sender)
+        {
+            const string type="Systems.GameStateSystems.UIInputHandler";
+            if(sender==IntPtr.Zero || !host || authority==null || !authority.InOriginalStep)return false;
+            IntPtr root=binding.Root.Value;
+            return Native.Call(root,"GetExistingSystemManaged",Native.TypeOf(type))==sender &&
+                Native.ExactObject(sender,Native.Class(type))==sender && Native.Call(sender,"get_World")==root &&
+                Native.Bool(Native.Call(sender,"get_Enabled")) && binding.Matches() && authority.InOriginalStep;
+        }
+
         internal int ReadGuestInput()
         {
             Require(Owner && !host && !busy && session!=null && Armed(false,selected) &&
@@ -153,10 +169,11 @@ namespace DnoCoop.Il2Cpp
         internal enum Confirmation { Suppressed, Queued }
 
         internal Confirmation ConsumeConfirmed(IntPtr world,ulong serial,ulong displayed,IntPtr command,
-            BuildRequest preview,FormationPlan formation,bool viewUpdate,bool ownsEvent=false)
+            BuildRequest preview,FormationPlan formation,bool viewUpdate,bool ownsEvent=false,
+            IntPtr producer=default(IntPtr))
         {
             if(!Owner || busy || !installed || stopping || stopped || detached || failed ||
-                session==null || !session.Running || (CurrentBoundary!=RootBoundary.None && !InsideGuestInput) ||
+                session==null || !session.Running ||
                 world==IntPtr.Zero || command==IntPtr.Zero || serial==0 || viewUpdate)
                 return Confirmation.Suppressed;
             busy=true;
@@ -164,8 +181,16 @@ namespace DnoCoop.Il2Cpp
             {
                 if(world!=binding.Root.Value || !Armed(host,selected) || !OwnsWorld ||
                     (!host && !guest.Replica.FrozenAndBound))return Confirmation.Suppressed;
+                if(producer!=IntPtr.Zero)
+                {
+                    if(!HostProducer(producer))return Confirmation.Suppressed;
+                    hostProducer=true;
+                }
+                else if(CurrentBoundary!=RootBoundary.None && !InsideGuestInput)return Confirmation.Suppressed;
                 var input=NativeCommand.AtDispatch(serial,binding.Generation,displayed,command,preview,formation,false);
-                return session.QueueConfirmed(input,ownsEvent)?Confirmation.Queued:Confirmation.Suppressed;
+                bool queued=session.QueueConfirmed(input,ownsEvent);
+                if(hostProducer)Require(HostProducer(producer) && Armed(true,selected));
+                return queued?Confirmation.Queued:Confirmation.Suppressed;
             }
             catch(Exception error)
             {
@@ -173,7 +198,7 @@ namespace DnoCoop.Il2Cpp
                 Report("input-confirm-failed",error);
                 return Confirmation.Suppressed;
             }
-            finally {busy=false;}
+            finally {hostProducer=false;busy=false;}
         }
 
         internal CoopSession Session {get{return session;}}

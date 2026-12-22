@@ -64,6 +64,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch(name)
             {
+                case "Systems.GameStateSystems.UIInputHandler":return (P)9720;
                 case "Systems.SceneLoadingSystem":return (P)9580;
                 case "Systems.GameWorldLoaderSystem":return (P)9560;
                 case "Unity.Entities.EntityManager":return (P)720;

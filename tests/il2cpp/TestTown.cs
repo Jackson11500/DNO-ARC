@@ -262,7 +262,8 @@ static partial class TestCoopSession
                 }
             }
         }
-        internal bool ConfirmationWindow {get{return CurrentBoundary==RootBoundary.None ||
+        internal bool Producing;
+        internal bool ConfirmationWindow {get{return Producing || CurrentBoundary==RootBoundary.None ||
             (Launch!=null && Launch.InsideGuestInput);}}
         internal bool Dispatching {get{return Confirming ? ConfirmationWindow :
             CurrentBoundary==RootBoundary.Simulation;}}
@@ -287,7 +288,8 @@ static partial class TestCoopSession
                     Launch.ConsumeConfirmed((P)90,value.Serial,value.TownRevision,(P)703,null,null,false)!=
                     NativeLaunch.Confirmation.Suppressed)throw new Exception("foreign or preview command");
                 return Launch.ConsumeConfirmed(Pointer,value.Serial,value.TownRevision,(P)703,value.Preview,
-                    value.Formation,value.ViewUpdate,ownsEvent:true)==NativeLaunch.Confirmation.Queued;
+                    value.Formation,value.ViewUpdate,ownsEvent:true,producer:Producing?(P)972:P.Zero)==
+                    NativeLaunch.Confirmation.Queued;
             }
             finally
             {

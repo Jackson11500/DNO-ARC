@@ -419,7 +419,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 21$')){
+    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 22$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -555,9 +555,9 @@ if($ProcessPair) {
             throw "Unverified $role passenger identity"
         }
         $prefs=@($rows|Where-Object {$_.action -in 'defense-publish','defense-apply'})
-        if(($prefs.data.id -join ',') -ne '42,42' -or ($prefs.data.filter -join ',') -ne '1,2' -or
-            ($prefs.data.version -join ',') -ne '1,2' -or
-            ($prefs.action -join ',') -ne $(if($role -eq 'host'){'defense-publish,defense-publish'}else{'defense-apply,defense-apply'})){
+        if(($prefs.data.id -join ',') -ne '42,42,42' -or ($prefs.data.filter -join ',') -ne '1,2,1' -or
+            ($prefs.data.version -join ',') -ne '1,2,3' -or
+            ($prefs.action -join ',') -ne $(if($role -eq 'host'){'defense-publish,defense-publish,defense-publish'}else{'defense-apply,defense-apply,defense-apply'})){
             throw "Wrong $role attack preferences"
         }
         $inputWindows=@($rows|Where-Object action -eq 'guest-input')
@@ -577,6 +577,13 @@ if($ProcessPair) {
                 $retired[$i].data.accepted -ne $confirmed[$i].data.queued){throw "Wrong $role retirement order"}
         }
         $accepted=@($ui|Where-Object {$_.data.accepted})
+        $inStep=@($confirmed|Where-Object {$_.data.hostStep})
+        if($role -eq 'host'){
+            $sent=@($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'})
+            if($inStep.Count -ne 1 -or $sent.Count -ne 1 -or !$inStep[0].data.queued -or
+                $sent[0].data.Serial -ne $inStep[0].data.Serial -or
+                $sent[0].data.tick -ne (1+$inStep[0].data.tick)){throw "Incorrect host deferral"}
+        }elseif($inStep.Count){throw "Guest entered host simulation"}
         if($confirmed.Count -ne $ui.Count -or @($ui|Where-Object {!$_.data.deferred}).Count -or
             ($confirmed.data.Serial -join ',') -ne ($ui.data.Serial -join ',') -or
             @($confirmed|Where-Object {$_.data.queued -and $_.data.depth -ne 1}).Count -or
@@ -587,7 +594,7 @@ if($ProcessPair) {
             if($confirmed[$i].line -ge $ui[$i].line){throw "Late $role confirmation"}
         }
         if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
-            $accepted.Count -ne $(if($role -eq 'guest'){11}else{3}) -or
+            $accepted.Count -ne $(if($role -eq 'guest'){11}else{4}) -or
             @($ui|Where-Object {$_.data.reason -eq 'stale-target'}).Count -ne $(if($role -eq 'guest'){1}else{0}) -or
             ($role -eq 'guest' -and (@($accepted|Where-Object {$_.data.key -eq 'TimeControlCommand'}).Count -ne 4 -or
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitAttackCommand' -and $_.data.sequence -gt 0}).Count -ne 1 -or

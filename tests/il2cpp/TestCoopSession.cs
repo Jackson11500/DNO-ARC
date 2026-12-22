@@ -1072,13 +1072,21 @@ namespace DnoCoop.Il2Cpp
             return world==d.Pointer && d.RawSequence==sequence && d.SceneUpdates==2 && loader==(IntPtr)956 &&
                 d.LoaderFault!="foreign-save" && d.LoaderFault!="changed-save";
         }
-        internal static bool ScenePending(IntPtr world,ulong sequence,bool dispatched)
+        internal static bool? ScenePending(IntPtr world,ulong sequence,bool dispatched)
         {
             var d=Native.Active;
             if(world!=d.Pointer || sequence!=d.RawSequence || dispatched!=(d.SceneUpdates>0) ||
                 d.Launch!=null && d.Loads!=1)throw new Exception("unowned scene request");
             if(d.LoaderFault=="inactive-scene" && d.SceneUpdates==2)
                 throw new InvalidDataException("Native replica load: game loader scene not active");
+            if(d.SceneUpdates==2 && d.ActivationWait>0)
+            {
+                if(d.Host || d.LoaderUpdates!=0 || d.World.Starts!=0 || d.LocalSteps!=0 || !d.World.InputFiltered)
+                    throw new Exception("guest escaped isolation before scene activation");
+                --d.ActivationWait;
+                return null;
+            }
+            if(d.SceneUpdates==2 && d.LoaderFault=="repeated-after-wait")return true;
             return d.SceneUpdates<2;
         }
         internal static bool IdleMenu(IntPtr menu,IntPtr world,ulong sequence)

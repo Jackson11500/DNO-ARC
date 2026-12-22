@@ -344,12 +344,12 @@ static partial class TestCoopSession
 
     static void LoaderWindows()
     {
-        foreach(string fault in new[]{"ok","reordered","delayed-ui","run-world-replaced","run-hud-replaced","run-loader-returned","wrong-order","run-duplicate","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
+        foreach(string fault in new[]{"ok","reordered","delayed-ui","delayed-activation","repeated-after-wait","run-world-replaced","run-hud-replaced","run-loader-returned","wrong-order","run-duplicate","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
             "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","transition-foreign","transition-mode","transition-overlap","transition-unowned","run-settings","run-perks","run-growth","run-marker-duplicate","run-marker-extra","run-marker-foreign","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
-            bool valid=fault=="ok" || fault=="reordered" || fault=="delayed-ui";
+            bool valid=fault=="ok" || fault=="reordered" || fault=="delayed-ui" || fault=="delayed-activation";
             var lifecycle=d.Replica;
             var binding=d.WorldBinding;
             d.CurrentBoundary=RootBoundary.Initialization;
@@ -388,6 +388,25 @@ static partial class TestCoopSession
                     lifecycle.LoadStep();
                     if(valid)Check(d.SceneUpdates==2 && d.LoaderUpdates==0 && copied==0 &&
                         !loader.Admit(d.Pointer,(IntPtr)958),"scene updates are separate from world loader");
+                }
+                if(fault=="delayed-activation" || fault=="repeated-after-wait")
+                {
+                    d.ActivationWait=3;
+                    for(int i=2;i>=0;--i)
+                    {
+                        lifecycle.LoadStep();
+                        Check(d.ActivationWait==i && d.SceneUpdates==2 && d.LoaderUpdates==0 && copied==0 &&
+                            d.World.Starts==0 && d.World.Baselines==0 && d.LocalSteps==0 && lifecycle.NeedsLoader &&
+                            !loader.Admit(d.Pointer,(IntPtr)958) && !loader.Admit(d.Pointer,(IntPtr)956),
+                            "no dispatch or handoff before scene activation "+i);
+                    }
+                    if(fault=="repeated-after-wait")
+                    {
+                        DeniedSchedule(lifecycle.LoadStep,"scene request cannot reappear after activation wait");
+                        Check(errors==1 && d.SceneUpdates==2 && d.LoaderUpdates==0 && d.World.Starts==0 &&
+                            copied==0,"reject repeated scene before dispatch");
+                        continue;
+                    }
                 }
                 if(valid)
                 {
@@ -1217,7 +1236,7 @@ static partial class TestCoopSession
         }
         internal string LoaderFault;
         internal NativeLoader TestLoader;
-        internal int LoaderUpdates,SceneUpdates,Stream,ExtraSceneUpdates;
+        internal int LoaderUpdates,SceneUpdates,Stream,ExtraSceneUpdates,ActivationWait;
         internal long GameSceneId=113,HudSceneId=114;
         internal bool SceneQuery,GameScene,HudScene,LeftLoader,QueryUnload,ParallelHud;
         internal int SceneCount(string name)

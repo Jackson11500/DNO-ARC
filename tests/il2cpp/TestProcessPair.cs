@@ -169,7 +169,19 @@ static partial class TestCoopSession
                     d.LocalSteps==0 && RootDispatch.Active.Simulations==0,"no hidden host step while scene is pending");
             }
             if(host)d.HudScene=true;
+            else if(Driver.UseLocalHooks)d.ActivationWait=3;
             d.Released=true;
+            if(!host && Driver.UseLocalHooks)
+            {
+                Wait(()=>d.SceneUpdates==2,tick);
+                for(int i=2;i>=0;--i)
+                {
+                    tick();
+                    if(d.ActivationWait!=i || session.Running || d.SceneUpdates!=2 || d.LoaderUpdates!=0 ||
+                        d.World.Starts!=0 || d.LocalSteps!=0 || launch.CompletedTick!=0 || RootDispatch.Active.Simulations!=0)
+                        throw new Exception("guest left the frozen opening before scene activation");
+                }
+            }
             Wait(()=>session.Running,tick);
             Check(d.SourceCount==(host?1:8) && d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==0 && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&

@@ -4,7 +4,9 @@
 
 ## 从房间进入同一局
 
-NativeLoad 在提交场景请求后回读原先的 LoadData。原版请求和进行中标志都消失后，若 Unity 目标加载场景有效但还未加载完毕，NativeLoader 保持隔离，只记录一次 scene-wait-activation，沿用开局超时。此时不再驱动场景系统，也不调用世界加载器。每次检查保留原场景并核对世界代次、载入对象和管理器版本。场景替换、请求再现或载入数据改变均中止。确认已加载且激活的是同一场景，复查 LoadData 后才能交接。中途离开保留引用至确认卸载。TestNativeLoad 用合成对象复现上述时序，实际游戏中请求消失与场景激活的次序仍待核实。
+NativeLoad 在提交场景请求后回读原先的 LoadData。原版请求和进行中标志都消失后，若 Unity 目标加载场景有效但还未加载完毕，NativeLoader 保持隔离，只记录一次 scene-wait-activation，沿用开局超时。此时不再驱动场景系统，也不调用世界加载器。每次检查保留原场景并核对世界代次、载入对象和管理器版本。场景替换、请求再现或载入数据改变均中止。确认已加载且激活的是同一场景，复查 LoadData 后才能交接。中途离开时，即使已回菜单且 ECS 请求已清空，仍须验证保留的原场景已经失效才能释放引用。TestNativeLoad 用合成对象复现上述时序，实际游戏中请求消失与场景激活的次序仍待核实。
+
+TestCoopSession 的 opening 场景还会模拟连续三次等待后继续或收到重复请求。后者必须在调度前中止。双进程默认用例保留直接载入，-LocalHooks 让客机在第 0 帧等待三次。期间不得运行世界加载器、启动对局或本地模拟，日志只能出现一次 scene-wait-activation，之后仍须通过两端确认、交叉建拆、共享库存、部队移动和攻击。两种会话用例都用替身给出场景状态，正式 NativeLoader 决定何时调度。
 
 NativeGameScenes 以本机 GameWorldSceneIndex、GameUISceneIndex 和 GameWorldLoaderSceneIndex 检查战场与界面均已载入、加载画面已退出。即使没有观察到请求或请求之间有空帧，也要等三个条件同时满足。客机只维持载入边界，不重复调用已经结束的加载器。用 Scene.get_handle 的 EntityId 完整值记录本机两处场景代次。房主采集后、双方确认时、客机 RunGame 前后复核，不在网络上传递场景句柄。日志 scene-wait-world、scene-wait-ui 和 scene-wait-loader 仅在等待状态切换时有限次记录，成功为 scenes-bound。实机应确认两个目标场景在 RunGame 前共存，且加载画面能独立退出。
 

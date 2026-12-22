@@ -582,7 +582,10 @@ if($ProcessPair) {
         if($role -eq 'host'){$expected+=@('host-hold-simulation','scene-wait-ui','scenes-bound')}
         $expected+=$middle
         if($role -eq 'host'){$expected+=@('host-hud-refresh','host-hud-disabled','host-hud-refresh')}
-        if($role -eq 'guest'){$expected+=@('scene-enter','producer-enter-BeforeManaged','scene-ready','loader-enter',
+        if($role -eq 'guest'){
+            $expected+=@('scene-enter','producer-enter-BeforeManaged')
+            if($LocalHooks){$expected+='scene-wait-activation'}
+            $expected+=@('scene-ready','loader-enter',
             'producer-enter-BeforePickables','producer-enter-AfterNavigations','loader-mapped','producer-enter-AfterPrepare',
             'scene-world','scene-transition-ready','producer-enter-AfterWorldLoaded','producer-enter-BeforeRunGame',
             'run-game-held','scene-ui','scene-leave-loader','scene-transition-ready','scene-transition-ready',

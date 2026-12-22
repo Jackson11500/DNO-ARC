@@ -485,6 +485,7 @@ namespace DnoCoop.Il2Cpp
                 }
             }
             ApplyReplacements(replacements,stock.Version);
+            if(!host)native.PresentStock(stock);
             check();
             revision=stock.Version;
             SpellTrace(changes);

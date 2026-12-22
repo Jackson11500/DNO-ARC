@@ -183,6 +183,20 @@ namespace DnoCoop.Il2Cpp
             if((il2cpp_field_get_flags(f)&16)==0)throw new InvalidOperationException("Expected static field");
             return il2cpp_field_get_value_object(f,P.Zero);
         }
+        [DllImport(Lib)] static extern void il2cpp_field_static_set_value(P field,P value);
+
+        // Only the guest HUD's value-type mirror. Never write a resource
+        // component, ResourceUtility directory or a game simulation tracker.
+        internal static void PutResourceDisplay(P snapshot)
+        {
+            P field=Need(il2cpp_class_get_field_from_name(Class("Systems.GameStateSystems.GameState"),"ResourceState"),"ResourceState");
+            P target=Class("Systems.GameStateSystems.ResourceState");
+            if((il2cpp_field_get_flags(field)&0x70)!=16 || il2cpp_class_is_valuetype(target)==0 ||
+                il2cpp_class_from_type(il2cpp_field_get_type(field))!=target || ObjectClass(snapshot)!=target)
+                throw new InvalidOperationException("Invalid resource display");
+            il2cpp_field_static_set_value(field,Unbox(snapshot));
+        }
+
         static void WriteField(P obj,string member,P value,bool isValue)
         {
             P f=Need(il2cpp_class_get_field_from_name(ObjectClass(obj),member),member);

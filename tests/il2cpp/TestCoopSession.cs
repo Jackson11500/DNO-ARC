@@ -121,6 +121,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
+            if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
             if(type==(IntPtr)11 && value==(IntPtr)851)return value;
             if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
@@ -166,6 +167,14 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)650 || value==(IntPtr)652)return SelectionArray(value,name,args);
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)705 || args[0]==(IntPtr)706))
                 return (IntPtr)(Active.SelectionIssue=="gone"?0:1);
+            if(name=="CurrentAmount" && (int)value>=870 && (int)value<=875)
+            {
+                int i=(int)value-870;
+                if(Active.Host || Active.HudTemp[0]!=Active.Stock[i]+7 || Active.HudTemp[1]!=Active.Stock[i] ||
+                    Active.HudTemp[2]!=Active.Income[i] || Active.HudTemp[3]!=Active.Spent[i])
+                    throw new Exception("wrong resource checkpoint");
+                return Number(Active.HudTemp[1]);
+            }
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
@@ -225,6 +234,7 @@ namespace DnoCoop.Il2Cpp
                 }
                 throw new Exception("unexpected attack value");
             }
+            if(v>=881 && v<=883)return Number(Active.HudCopies[value][Array.IndexOf(hud,name)]);
             if(v>=860 && v<=867)return StockField(v,name);
             if(v==137 && name=="Bar")return (IntPtr)851;
             if(v==851 && name=="m_RawData")return (IntPtr)(long)(Active.VisualFault=="self"?Active.Friendly:
@@ -291,6 +301,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static void PutValue(IntPtr obj,string name,IntPtr value)
         {
+            if(!Active.Host && (int)obj>=870 && (int)obj<=875 && value==(IntPtr)876 && name=="valueContainer")return;
             if(Active.Host || Field(obj,name)!=value)throw new Exception("unexpected presentation");
             ++Active.Writes;
         }
@@ -858,6 +869,23 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("hud-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=g.Released=true;
+                string issue=fault.Substring(4);
+                bool later=issue=="wrong";
+                if(later)Wait(()=>sessions.All(s=>s.Running),poll);
+                g.HudFault=issue;
+                if(later)Check(sessions[0].Submit(Build(2,2)),"host build before stale guest stock display");
+                Abort(()=>Wait(()=>later?g.Displays>1:sessions.All(s=>s.Running),poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(h.HudWrites==0 && g.HudWrites==(later?2:issue=="shape" || issue=="overlap"?0:1) &&
+                    g.LocalSteps==0 && g.TownWrites==0 && g.StockDirectories==0 && log.Contains("stock-display-failed") &&
+                    log.Contains("\"reason\":\"stock-display\"") && !log.Contains(later?"\"action\":\"town-apply\",\"data\":{\"revision\":2":"town-apply"),
+                    "no display receipt or simulation on "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("stock-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -1770,6 +1798,8 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="stock" || focus=="hud")
+            foreach(string issue in new[]{"shape","overlap","ignored","capacity","wrong"})Run(2,"hud-"+issue);
         if(focus==null || focus=="stock")
         {
             foreach(string issue in new[]{"uninitialized","duplicate","foreign","gone","missing","prefab","wrong-type",

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Threading;
@@ -59,6 +60,8 @@ static partial class TestCoopSession
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
             d.Stock[1]==50 && d.Stock[2]==8 && d.Spent[1]==60 && d.Income[1]==60 &&
             d.Spent[2]==4 && d.Income[2]==4 && d.TownWrites==(d.Host?4:0) &&
+            (d.Host?d.HudWrites==0:d.HudWrites==5 && d.Hud.Take(6).SequenceEqual(d.Stock) &&
+                d.Hud.Skip(6).SequenceEqual(new[]{100,150,2,3,4,5,6,7})) &&
             d.Results.Count==(d.Host?2:3) && d.Results.TrueForAll(r=>r.Player==(d.Host?0:1)),
             "both builders share two charges and refunds without advancing tick zero");
         if(!d.Host)

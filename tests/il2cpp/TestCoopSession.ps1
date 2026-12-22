@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -241,6 +241,12 @@ if($Members){
     foreach($name in 'Food','Wood','Stone','Iron','Money'){
         $wanted.Add("DNO.Main|$resource|field|$name||$resource".Replace('|',"`t"),0)
     }
+    $hud='Systems.GameStateSystems.ResourceState'
+    $wanted.Add("DNO.Main|Systems.GameStateSystems.GameState|field|ResourceState||$hud".Replace('|',"`t"),0)
+    foreach($field in 'food','wood','stone','iron','money','souls','foodMax','wsiMax','bones','bonesMax',
+        'spirit','spiritMax','deathMetal','deathMetalMax'){
+        $wanted.Add("DNO.Main|$hud|field|${field}Value||System.Int32".Replace('|',"`t"),0)
+    }
     $directory='Utility.ResourceUtility/CurrentResourceEntityContainer'
     $wanted.Add("DNO.Main|Utility.ResourceUtility|field|EntityContainer||$directory".Replace('|',"`t"),0)
     $wanted.Add("DNO.Main|$directory|field|IsInitialized||System.Boolean".Replace('|',"`t"),0)
@@ -466,6 +472,9 @@ if($ProcessPair) {
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
+        $display=@($rows|Where-Object action -eq 'stock-display-bound')
+        if(($role -eq 'guest' -and ($display.Count -ne 1 -or $display[0].data.count -ne 6 -or !$display[0].data.changed)) -or
+            ($role -eq 'host' -and $display.Count -ne 0)){throw "Unexpected $role resource display"}
         $stockBind=@($rows|Where-Object action -eq 'stock-bound')
         if(($role -eq 'host' -and ($stockBind.Count -ne 1 -or $stockBind[0].data.count -ne 6)) -or
             ($role -eq 'guest' -and $stockBind.Count -ne 0)){throw "Unexpected $role resource access"}

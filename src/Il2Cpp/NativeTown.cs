@@ -77,11 +77,8 @@ namespace DnoCoop.Il2Cpp
         internal NativeTown(ITownWorld world,Action check,bool host,SessionTrace trace)
         {
             this.trace=trace;
-            if(host)
-            {
-                binding=world.WorldBinding;
-                queries=new N.SingletonReader();
-            }
+            binding=world.WorldBinding;
+            if(host)queries=new N.SingletonReader();
             this.world=world;
             this.check=check;
             foreach(var name in Names)
@@ -187,7 +184,7 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 check();
-                StockCheck(!closed && binding!=null && world.WorldBinding==binding && binding.Matches());
+                StockCheck(!closed && queries!=null && binding!=null && world.WorldBinding==binding && binding.Matches());
                 PrepareStock();
                 var result=new ResourcesRecord{Version=version};
                 P origin=binding.Root.Value;
@@ -225,6 +222,97 @@ namespace DnoCoop.Il2Cpp
             closed=true;
             if(components!=null)components.Dispose();
             components=null;
+        }
+
+        const string Hud="Systems.GameStateSystems.ResourceState";
+        static readonly string[] AmountFields={"foodValue","woodValue","stoneValue","ironValue","moneyValue","soulsValue"};
+        static readonly string[] OtherFields={"foodMaxValue","wsiMaxValue","bonesValue","bonesMaxValue",
+            "spiritValue","spiritMaxValue","deathMetalValue","deathMetalMaxValue"};
+        bool displayChecked;
+
+        static void DisplayCheck(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Invalid resource display");
+        }
+
+        void CheckDisplay()
+        {
+            check();
+            DisplayCheck(!closed && queries==null && binding!=null && world.WorldBinding==binding && binding.Matches());
+        }
+
+        static N.Ref HudSnapshot()
+        {
+            return new N.Ref(N.ExactObject(N.StaticField(GameState,"ResourceState"),N.Class(Hud)));
+        }
+
+        // Reconstitute the two original representations on isolated value
+        // copies only. The game's CurrentAmount determines the visible total.
+        static int Amount(ResourcesRecord stock,int slot)
+        {
+            int offset=4*slot;
+            using(var raw=new N.Ref(N.EmptyBox(N.Class(Raw+"Current"+Names[slot]))))
+            using(var nested=new N.Ref(N.EmptyBox(N.Class(Raw+"CurrentResources"))))
+            {
+                N.PutInt(raw.Value,"value",stock.Values[offset]);
+                N.PutInt(nested.Value,"value",stock.Values[offset+1]);
+                N.PutInt(nested.Value,"dailyIncrease",stock.Values[offset+2]);
+                N.PutInt(nested.Value,"dailyDecrease",stock.Values[offset+3]);
+                N.PutValue(raw.Value,"valueContainer",nested.Value);
+                return N.Int(N.ExactObject(N.ValueCall(raw.Value,"CurrentAmount"),N.Class("System.Int32")));
+            }
+        }
+
+        static void CompareHud(P view,int[] amounts,int[] other)
+        {
+            for(int i=0;i<AmountFields.Length;++i)DisplayCheck(Integer(view,AmountFields[i])==amounts[i]);
+            for(int i=0;i<OtherFields.Length;++i)DisplayCheck(Integer(view,OtherFields[i])==other[i]);
+        }
+
+        internal void PresentStock(ResourcesRecord stock)
+        {
+            try
+            {
+                CheckDisplay();
+                if(!displayChecked)
+                {
+                    N.ValueClass(N.Class(Hud));
+                    DisplayCheck(N.FieldShape(GameState,"ResourceState")==Hud);
+                    foreach(string field in AmountFields)DisplayCheck(N.FieldShape(Hud,field)=="System.Int32");
+                    foreach(string field in OtherFields)DisplayCheck(N.FieldShape(Hud,field)=="System.Int32");
+                    displayChecked=true;
+                }
+                DisplayCheck(stock.Values!=null && stock.Values.Length==4*Names.Length);
+                int[] amounts=new int[Names.Length],before=new int[Names.Length],other=new int[OtherFields.Length];
+                for(int i=0;i<Names.Length;++i)amounts[i]=Amount(stock,i);
+                bool changed=false;
+                using(var next=HudSnapshot())
+                {
+                    for(int i=0;i<OtherFields.Length;++i)other[i]=Integer(next.Value,OtherFields[i]);
+                    for(int i=0;i<Names.Length;++i)
+                    {
+                        before[i]=Integer(next.Value,AmountFields[i]);
+                        if(before[i]==amounts[i])continue;
+                        changed=true;
+                        N.PutInt(next.Value,AmountFields[i],amounts[i]);
+                    }
+                    if(changed)
+                    {
+                        CompareHud(next.Value,amounts,other);
+                        using(var current=HudSnapshot())CompareHud(current.Value,before,other);
+                        CheckDisplay();
+                        N.PutResourceDisplay(next.Value);
+                    }
+                }
+                using(var current=HudSnapshot())CompareHud(current.Value,amounts,other);
+                CheckDisplay();
+                if(stock.Version==1)trace.Event("stock-display-bound",new {count=Names.Length,changed});
+            }
+            catch
+            {
+                trace.Event("stock-display-failed",new {revision=stock.Version});
+                throw;
+            }
         }
 
         static CommandResult Refuse(ResultCode code)

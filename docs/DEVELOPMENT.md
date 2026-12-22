@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -111,6 +111,12 @@
 房主在初次同步时读取 Utility.ResourceUtility.EntityContainer，核对 IsInitialized 和六个原始实体。食物、木材、石料、铁、金币和灵魂各自按当前世界唯一的 Current 组件查询，再与原版容器对应。每次发布、扣费或退款前后，在同一世界版本内读取 value、valueContainer 和每日收支。可用数量由原生 CurrentAmount 计算。读取完再复核容器、实体存活和完整代次。原版执行前检查余额，执行后核对实际变化，不追加扣费或自动重试。
 
 房主应有且仅有一次 stock-bound。stock-failed 的 phase 区分 publish、before 和 after，resource 指向具体资源或整个目录。两端按相同城镇版本对照 town-publish 和 town-apply 的六种库存。-Scenario stock 注入资源目录替换、查询结果不唯一、缺失组件和错误结算，复用三人暂停建造与交叉退款场景。原版实体是否始终唯一、延迟结算、资源上限、人口、原始配方报价和执行器仍需游戏侧核验。
+
+## 客机原版资源栏
+
+客机只在受保护的模拟边界、通过城镇版本和对象核对之后更新 GameState.ResourceState。将每种资源的四个整数复制到临时值，调用原版 CurrentAmount，得到资源栏总量。保留本地容量和其他阵营的数值。写回前核对原始副本未被改动，写回后重读所有 14 个字段。失配时不确认本批。客机不访问 ResourceUtility.EntityContainer 或运行资源结算。
+
+-Scenario hud 注入字段类型变化、提交前竞争、写入无效、容量被覆盖、后续建造更新错误。-Scenario stock 还会交叉验证房主库存。两个原始数值在测试中刻意相差 7。首次更新应仅在客机记录 stock-display-bound，失败查 stock-display-failed 和城镇版本。游戏运行库是否导出 il2cpp_field_static_set_value、原版总量的含义、UI 刷新时序及容量显示仍待核对。正式入口未接通。
 
 ## 市场与飞艇
 

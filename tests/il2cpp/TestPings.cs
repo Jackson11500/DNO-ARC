@@ -15,6 +15,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P StaticField(string type,string member)
         {
+            if(type=="Systems.GameStateSystems.GameState" && member=="ResourceState")return ReadHud();
             if(type=="Utility.ResourceUtility" && member=="EntityContainer")
             {
                 if(!Active.Host || Active.CurrentBoundary!=RootBoundary.Simulation)throw new Exception("guest or unfenced stock");

@@ -55,6 +55,12 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P EmptyBox(P type)
         {
+            if(!Active.Host && (int)type>=30 && (int)type<=35)
+            {
+                Active.HudTemp=new int[4];
+                return (P)((int)type+840);
+            }
+            if(!Active.Host && type==(P)40)return (P)876;
             if(type!=(P)96)throw new Exception("unexpected empty value");
             return NativeRecordTarget.Store(new byte[]{0xc4,0});
         }

@@ -42,6 +42,7 @@ namespace DnoCoop.Il2Cpp
         }
         static P TownClass(string type)
         {
+            if(type=="Systems.GameStateSystems.ResourceState")return (P)880;
             if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")return (P)860;
             if(type=="Components.UnitBase")return (P)102;
             if(type=="Components.Structs.UnitBaseData")return (P)103;
@@ -73,6 +74,47 @@ namespace DnoCoop.Il2Cpp
             if(type=="System.Int32")return (P)51;
             throw new Exception(type);
         }
+        static readonly string[] hud={"foodValue","woodValue","stoneValue","ironValue","moneyValue","soulsValue",
+            "foodMaxValue","wsiMaxValue","bonesValue","bonesMaxValue","spiritValue","spiritMaxValue","deathMetalValue","deathMetalMaxValue"};
+
+        static P ReadHud()
+        {
+            var d=Active;
+            if(d.Host || !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || d.CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("resource UI outside guest display fence");
+            if(++d.HudReads==2 && d.HudFault=="overlap")++d.Hud[6];
+            P p=(P)(881+d.HudReads%3);
+            d.HudCopies[p]=(int[])d.Hud.Clone();
+            return p;
+        }
+
+        internal static void PutInt(P box,string field,int value)
+        {
+            if(Active.Host)throw new Exception("host HUD write");
+            int v=(int)box;
+            if(v>=870 && v<=875 && field=="value")Active.HudTemp[0]=value;
+            else if(v==876)Active.HudTemp[Array.IndexOf(new[]{"","value","dailyIncrease","dailyDecrease"},field)]=value;
+            else
+            {
+                int i=Array.IndexOf(hud,field);
+                if(i<0 || i>=6)throw new Exception("unrelated HUD write");
+                Active.HudCopies[box][i]=value;
+            }
+        }
+
+        internal static void PutResourceDisplay(P copy)
+        {
+            var d=Active;
+            if(d.Host || d.StockDirectories!=0 || !d.Replica.IsolatedAtBoundary || !d.Replica.FrozenAndBound ||
+                d.LocalSteps!=0 || d.CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("unsafe resource display write");
+            ++d.HudWrites;
+            if(d.HudFault=="ignored")return;
+            d.Hud=(int[])d.HudCopies[copy].Clone();
+            if(d.HudFault=="capacity")++d.Hud[7];
+            if(d.HudFault=="wrong")++d.Hud[1];
+        }
+
         static P StockField(int v,string name)
         {
             var d=Active;
@@ -113,7 +155,9 @@ namespace DnoCoop.Il2Cpp
             {
                 resource=v-30;
                 if(name=="valueContainer")return (P)40;
-                if(name=="value")return Number(Active.Stock[resource]);
+                // Keep the two native representations distinct. CurrentAmount
+                // in this fixture reads the nested value, never the raw one.
+                if(name=="value")return Number(Active.Stock[resource]+7);
             }
             if(v==40 && name=="value")return Number(Active.Stock[resource]);
             if(v==40 && name=="dailyIncrease")return Number(Active.Income[resource]);
@@ -404,7 +448,10 @@ static partial class TestCoopSession
         ulong nextBuilding=150;
         public bool TownChanged {get{return changes.Count>0;}}
         internal int StockDirectories,StockSlot=-1,StockDisposals,StockCopies;
-        internal string StockFault;
+        internal string StockFault,HudFault;
+        internal int HudWrites,HudReads;
+        internal int[] Hud={0,0,0,0,0,0,100,150,2,3,4,5,6,7},HudTemp;
+        internal readonly Dictionary<P,int[]> HudCopies=new Dictionary<P,int[]>();
         internal bool RefuseBuilding;
         internal string BuildingFault;
         internal int FrozenReads;
@@ -1255,7 +1302,7 @@ static partial class TestCoopSession
     {
         foreach(var item in d)item.TownTest=true;
         var h=d[0];
-        Check(d.Skip(1).All(v=>v.Displays==1 && v.Stock.SequenceEqual(h.Stock)),"initial stock before shared input");
+        Check(d.Skip(1).All(v=>v.Displays==1 && v.Stock.SequenceEqual(h.Stock) && v.Hud.Take(6).SequenceEqual(h.Stock)),"initial stock before shared input");
         if(fault=="production"){ProductionPlay(s,d,poll);return;}
         if(fault=="settlement")
         {
@@ -1302,7 +1349,8 @@ static partial class TestCoopSession
         Wait(()=>d.All(v=>v.Buildings[built].Flags==0),poll);
         Click(h,h.Input("BuildingDestroyCommand",built),poll);
         Wait(()=>d.All(v=>!v.Buildings.ContainsKey(built) && v.Stock[1]==35 && v.Stock[2]==7),poll);
-        Check(d.All(v=>v.Income[1]==135 && v.Spent[1]==150) && d.Skip(1).All(v=>v.TownWrites==0),
+        Check(d.All(v=>v.Income[1]==135 && v.Spent[1]==150) && d.Skip(1).All(v=>v.TownWrites==0 &&
+            v.Hud.Take(6).SequenceEqual(h.Stock) && v.Hud.Skip(6).SequenceEqual(h.Hud.Skip(6))),
             "finished building uses actual smaller return and consistent daily totals");
         foreach(int slot in new[]{0,1,2})
             Issue(s,d,poll,slot,new CommandEnvelope{Operation=Operation.Stop,Targets=new ulong[]{42}},ResultCode.Committed);

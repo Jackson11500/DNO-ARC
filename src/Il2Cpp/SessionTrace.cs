@@ -145,6 +145,7 @@ namespace DnoCoop.Il2Cpp
                     case "Unexpected command target type": reason="input-component-type";break;
                     case "Conflicting local entity token": reason="local-entity-conflict";break;
                     case "Command world changed": reason="input-world-drift";break;
+                    case "Invalid resource display": reason="stock-display";break;
                     case "Missing native stock": reason="stock-component";break;
                     case "Native stock binding changed": reason="stock-binding";break;
                     case "Opening display changed": reason="opening-display";break;

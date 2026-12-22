@@ -60,6 +60,12 @@ namespace DnoCoop.Il2Cpp
             Active.ControlFlags.TryGetValue(id,out flags);
             if(id==0 || !Active.Host && (kind==86 || (kind>=125 && kind<=128)))
                 throw new Exception("guest reading building simulation");
+            if(Active.SiteBoxToken!=0 && !Active.Buildings.ContainsKey(id))
+            {
+                if(receiver!=(P)2)throw new Exception("read retired simulation");
+                return (P)(kind==90 || kind==99 && Active.SiteFault=="delayed" ||
+                    kind==100 && Active.SiteFault=="requested"?6401:6400);
+            }
             bool present=kind==90 || kind==87 || kind==13 || kind==131 || kind==132 || kind==12 || kind==83 ||
                 (kind==86 && (id==153 && Active.ControlFlags.ContainsKey(id) || Active.SiteFault=="enemy")) ||
                 (kind==123 && (Active.Buildings[id].Gate.Flags&1)!=0) ||
@@ -93,19 +99,8 @@ static partial class TestCoopSession
             if(ReadingBuilding!=0 || token!=BuildingToken(id,FieldRows.ContainsKey(id)?FieldRows[id].Building.ObjectId:Buildings[id].ObjectId) ||
                 CurrentBoundary!=RootBoundary.Simulation || !Host && (!Replica.IsolatedAtBoundary || LocalSteps!=0))
                 throw new Exception("unsafe building read");
-            if(!Host && ReplicaSites.ContainsKey(id))
-            {
-                if(RemovingSite!=0 || SiteCreating || SpawnFences!=Instances+SiteInstances+SiteReads+1)
-                    throw new Exception("construction read without job fence");
-                ++SiteReads;
-                RemovingSite=id;
-                RemovingPrefab=Buildings[id].ObjectId;
-                SiteFacing=SiteFacings[id];
-                SiteHp=SiteHealth[id];
-                SiteSerial=token^(SiteFault=="swapped"?1UL<<40:0);
-                SiteDestroyed=false;
-                return new Native.Ref((P)3200);
-            }
+            if(!Host && ReplicaSites.ContainsKey(id) || Host && SiteItems!=null && SiteItems.Contains(token))
+                throw new Exception("registered construction requested from external provider");
             ReadingBuilding=id;
             ++BuildingReads;
             return new Native.Ref((P)708);

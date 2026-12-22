@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using DnoCoop.Core;
 using DnoCoop.Il2Cpp;
 using P=System.IntPtr;
@@ -266,10 +267,65 @@ namespace DnoCoop.Il2Cpp
         internal static Ref NewRecordArray(P type,int length)
         {
             var d=Active;
+            if(type==(P)11 && length==128 && d.SiteItems==null && (d.Host && d.ReadingBuilding!=0 ||
+                !d.Host && d.SiteCreating && d.Replica.IsolatedAtBoundary && d.LocalSteps==0))
+            {
+                d.SiteItems=new ulong[length];
+                return new Ref((P)2971);
+            }
             if(type!=(P)11 || length!=256 || d.SpawnItems!=null ||
                 !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unsafe spawn array");
             d.SpawnItems=new ulong[length];
             return new Ref((P)2970);
+        }
+
+        internal static unsafe P SiteCall(string name,P[] args)
+        {
+            var d=Active;
+            if(d.CurrentBoundary!=RootBoundary.Simulation || d.SiteItems==null ||
+                !d.Host && (!d.Replica.FrozenAndBound || !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))
+                throw new Exception("unfenced construction array");
+            if(name=="get_Length")return (P)d.SiteItems.Length;
+            if(name=="SetValueImpl" && args.Length==2 && args[0]==(P)(d.Host?708:3200))
+            {
+                int index=*(int*)args[1];
+                ulong old=d.SiteItems[index];
+                if(old!=0)
+                {
+                    if(d.Host?d.Buildings.ContainsKey(old-1000):d.ReplicaSites.ContainsValue(old))
+                        throw new Exception("overwritten live site");
+                    ++d.SiteReuses;
+                }
+                d.SiteItems[index]=ReadUInt64(Field(args[0],"m_RawData"));
+                if(d.SiteFault=="index")d.SiteItems[index]^=1UL<<33;
+                return P.Zero;
+            }
+            if(name!="GetValueImpl" || args.Length!=1)throw new Exception("unexpected construction access");
+            ulong token=d.SiteItems[*(int*)args[0]];
+            if(d.ReadingBuilding!=0 || d.SiteCreating)
+            {
+                d.SiteReadback=token;
+                return (P)3203;
+            }
+            if(d.Host)
+            {
+                if(d.SiteBoxToken!=0)throw new Exception("overlapping host entity copies");
+                d.SiteBoxToken=token;
+                d.ReadingBuilding=token-1000;
+                ++d.SiteIndexReads;
+                return (P)708;
+            }
+            if(d.RemovingSite!=0 || d.SpawnFences!=d.Instances+d.SiteInstances+d.SiteReads+1)
+                throw new Exception("construction read without job fence");
+            ++d.SiteReads;
+            ulong id=d.ReplicaSites.Single(p=>p.Value==token).Key;
+            d.RemovingSite=id;
+            d.RemovingPrefab=d.Buildings[id].ObjectId;
+            d.SiteFacing=d.SiteFacings[id];
+            d.SiteHp=d.SiteHealth[id];
+            d.SiteSerial=token^(d.SiteFault=="swapped"?1UL<<40:0);
+            d.SiteDestroyed=false;
+            return (P)3200;
         }
 
         internal static unsafe P SpawnCall(string name,P[] args)
@@ -354,6 +410,7 @@ namespace DnoCoop.Il2Cpp
             if(p==(P)188)return SubgroupIterator;
             if((int)p>=181 && (int)p<=184)return LayoutShapes[(int)p-181];
             if(p==(P)983)return Active.CatalogFault=="shape"?"System.Int32":PrefabTable;
+            if(p==(P)2971)return "Unity.Entities.Entity[]";
             if(p==(P)2970)return Active.BirthFault=="array"?"System.Int32[]":"Unity.Entities.Entity[]";
             if(p==(P)850)return Active.IndexFault=="shape"?"System.UInt64[]":"Unity.Entities.Entity[]";
             if(p==(P)681 || p==(P)682)return Active.FogFault=="shape"?"System.Int32[]":GridType;
@@ -810,6 +867,9 @@ static partial class TestCoopSession
         internal int BindingReads;
         internal string OpeningFault,IndexFault,VisualFault;
         internal int BarReads;
+        internal ulong[] SiteItems;
+        internal ulong SiteReadback,SiteBoxToken;
+        internal int SiteIndexReads,SiteReuses;
         internal ulong[] SpawnItems;
         internal int SpawnReads;
         internal P[] IndexItems;

@@ -43,7 +43,7 @@ namespace DnoCoop.Il2Cpp
                 if(Value==IntPtr.Zero)throw new Exception("double release");
                 if(indexOwner!=null)indexOwner.IndexItems=null;
                 if(Value==(IntPtr)3200)Active.RemovingSite=0;
-                if(Value==(IntPtr)708)Active.ReadingBuilding=0;
+                if(Value==(IntPtr)708){Active.ReadingBuilding=0;Active.SiteBoxToken=0;}
                 if(Value==(IntPtr)707)Active.RayRead=false;
                 Value=IntPtr.Zero;
                 --Pins;
@@ -248,7 +248,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
             if(type==(IntPtr)11 && (int)value>=3101 && (int)value<=3103)return value;
-            if(type==(IntPtr)11 && value==(IntPtr)3200)return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)3200 || value==(IntPtr)3203))return value;
             if(type==(IntPtr)11 && (value==(IntPtr)2962 || value==(IntPtr)2965 || value==(IntPtr)2966))return value;
             if(type==(IntPtr)198 && (value==(IntPtr)2967 || value==(IntPtr)2968))return value;
             if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892 || value==(IntPtr)893))return value;
@@ -384,6 +384,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(value==(IntPtr)894 && name=="get_World")
                 return Active.PopulationFault=="foreign"?(IntPtr)99:Active.Pointer;
+            if(value==(IntPtr)2971)return SiteCall(name,args);
             if(value==(IntPtr)2970)return SpawnCall(name,args);
             if(value==(IntPtr)850)return IndexCall(name,args);
             if((int)value>=720 && (int)value<=740)return BufferCall((int)value,name,args);
@@ -597,6 +598,9 @@ namespace DnoCoop.Il2Cpp
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)851)
                 return (IntPtr)(Active.VisualFault=="gone"?0:1);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)709)return (IntPtr)1;
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)708 && Active.SiteBoxToken!=0)
+                return Active.Buildings.ContainsKey(Active.ReadingBuilding) ||
+                    Active.SiteFault=="live" || Active.SiteFault=="delayed" || Active.SiteFault=="requested"?(IntPtr)1:IntPtr.Zero;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)708)
                 return Active.ControlFault=="maintenance-gone"?IntPtr.Zero:(IntPtr)1;
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)707)
@@ -634,6 +638,8 @@ namespace DnoCoop.Il2Cpp
             if(v>=3101 && v<=3103 && name=="m_RawData")
                 return (IntPtr)(long)(v==3101?Active.Friendly:v==3102?Active.EnemyToken:1700UL);
             if(v==3111 && name=="value")return Number(Active.QueryPrefab);
+            if(v==3203 && name=="m_RawData")return (IntPtr)(long)Active.SiteReadback;
+            if(v==708 && name=="m_RawData" && Active.SiteBoxToken!=0)return (IntPtr)(long)Active.SiteBoxToken;
             if(v==3200 && name=="m_RawData")return (IntPtr)(long)Active.SiteSerial;
             if((Active.SiteCreating || Active.RemovingSite!=0) && v==12)
             {
@@ -2546,6 +2552,53 @@ static partial class TestCoopSession
                     "no replay or partial publication on invalid host construction "+fault);
                 return;
             }
+            if(fault=="wrong-id" || fault=="no-delete")
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                bool remove=fault=="no-delete";
+                ulong id=0;
+                if(remove)
+                {
+                    id=Issue(sessions,drivers,poll,0,Build(3,3),ResultCode.Committed).Created.Single();
+                    Wait(()=>g.UiRevision==2,poll);
+                }
+                h.SiteFault=fault;
+                ulong before=g.UiRevision;
+                Check(sessions[1].Submit(remove?Remove(id):Build(3,3)),"guest issues order before "+fault);
+                Abort(()=>Wait(()=>g.UiRevision>before,poll),h,fault);
+                string report=File.ReadAllText(sessions[0].TracePath);
+                Check(report.Contains(remove?"removal-unconfirmed":"construction-unbound") &&
+                    !report.Contains("\"action\":\"town-publish\",\"data\":{\"revision\":"+(before+1)+",") &&
+                    h.TownWrites==(remove?2:1) && g.Results.Count==0 && g.UiRevision==before &&
+                    g.Stock[1]==(remove?20:50) && g.Buildings.Count==(remove?1:0) && g.TownWrites==0,
+                    "inconsistent building result rejected before publication or reply "+fault);
+                return;
+            }
+            if(fault=="host-removal-live" || fault=="host-removal-delayed" || fault=="host-removal-requested")
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                ulong id=Issue(sessions,drivers,poll,0,Build(4,1),ResultCode.Committed).Created.Single();
+                Wait(()=>g.UiRevision==2,poll);
+                h.SiteFault=fault.Substring("host-removal-".Length);
+                Check(sessions[1].Submit(Remove(id)),"guest removes indexed host construction "+fault);
+                if(h.SiteFault!="delayed")
+                {
+                    Abort(()=>Wait(()=>g.UiRevision>2,poll),h,fault);
+                    Check(h.TownWrites==2 && h.SiteIndexReads==1 && h.SiteBoxToken==0 &&
+                        g.SiteDeletes==0 && g.UiRevision==2 && g.Stock[1]==20 && g.Results.Count==0 &&
+                        File.ReadAllText(sessions[0].TracePath).Contains("construction-retire-failed"),
+                        "lost host registration cannot confirm a still-live demolition or refund");
+                }
+                else
+                {
+                    Wait(()=>g.UiRevision==3,poll);
+                    Check(h.SiteIndexReads==1 && h.SiteBoxToken==0 && g.SiteDeletes==1 && g.Stock[1]==50 &&
+                        g.TownWrites==0 && g.LocalSteps==0,"original delayed destroy permits one confirmed removal");
+                }
+                return;
+            }
             if(fault!=null && fault.StartsWith("remove-site-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -3553,14 +3606,19 @@ static partial class TestCoopSession
         if(focus=="construction" || focus==null)
         {
             Run(3,"passive-sites");
+            Run(2,"wrong-id");
+            Run(2,"no-delete");
+            Run(2,"host-removal-requested");
+            Run(2,"host-removal-live");
+            Run(2,"host-removal-delayed");
             Run(2,"passive-site-drift");
             foreach(string issue in new[]{"moved","ignored","timer"})Run(2,"site-change-"+issue);
         }
         if(focus=="construction" || focus==null)
-            foreach(string issue in new[]{"position","orientation","health","drift","replaced","enemy"})
+            foreach(string issue in new[]{"position","orientation","health","drift","replaced","enemy","index"})
                 Run(2,"host-site-"+issue);
         if(focus=="construction" || focus==null)
-            foreach(string issue in new[]{"unit","alias","missing","position","orientation","timer","drift","register"})
+            foreach(string issue in new[]{"unit","alias","missing","position","orientation","timer","drift","register","index"})
                 Run(2,"site-"+issue);
         if(focus=="construction" || focus==null)
             foreach(string issue in new[]{"swapped","retained","replaced","survives","linked","linked-retained"})

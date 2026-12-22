@@ -110,7 +110,10 @@ namespace DnoCoop.Il2Cpp
         N.Ref BuildingBox(ITownWorld map,ulong id,ulong token,bool field=false)
         {
             var box=opening==null?null:opening.Find(id,token,field?"farms":"buildings");
-            return box??map.ReadBuildingEntity(id,token);
+            if(box!=null)return box;
+            int slot;
+            if(!field && siteSlots.TryGetValue(id,out slot))return SiteBox(slot,token);
+            return map.ReadBuildingEntity(id,token);
         }
 
         internal NativeBattle(bool host,IBattleWorld world,Action check,Func<P> currentWorld,NativeOpening.Index opening=null)
@@ -176,6 +179,10 @@ namespace DnoCoop.Il2Cpp
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
             if(rayComponents!=null)rayComponents.Dispose();
+            foreach(var page in sitePages)page.Dispose();
+            sitePages.Clear();
+            siteSlots.Clear();
+            freeSites.Clear();
             if(siteTypes!=null)siteTypes.Dispose();
             if(buildingComponents!=null)buildingComponents.Dispose();
             if(farmComponents!=null)farmComponents.Dispose();

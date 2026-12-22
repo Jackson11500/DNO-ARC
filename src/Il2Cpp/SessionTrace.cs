@@ -265,6 +265,13 @@ namespace DnoCoop.Il2Cpp
                     case "Building entity mismatch": reason="building-entity";break;
                     case "Building control mismatch": reason="building-control-mismatch";break;
                     case "Invalid town revision": reason="town-revision";break;
+                    case "Construction still alive": reason="construction-live";break;
+                    case "Construction index missing":
+                    case "Construction index changed":
+                    case "Invalid construction index":
+                    case "Invalid construction page": reason="construction-index";break;
+                    case "Changed construction retirement": reason="construction-retire";break;
+                    case "Construction pause lost": reason="construction-pause";break;
                     case "Ambiguous town settlement": reason="town-settlement";break;
                     case "Town delivery timeout": reason="town-timeout";break;
                     case "Host fog system changed": reason="host-fog-system";break;

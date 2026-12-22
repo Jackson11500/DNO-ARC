@@ -112,6 +112,7 @@ namespace DnoCoop.Il2Cpp
                 trace.Event("construction-still-bound",new {id,version});
                 throw new InvalidOperationException("Construction target still bound");
             }
+            units.ReleaseConstruction(world,id,placedSites[id].Token,version);
             var node=placedSites[id].Sample;
             if(node!=null)siteSamples.Remove(node);
             placedSites.Remove(id);
@@ -178,6 +179,25 @@ namespace DnoCoop.Il2Cpp
 
     internal sealed partial class BattleUnits
     {
+        internal void ReleaseConstruction(ITownWorld map,ulong id,ulong token,ulong version)
+        {
+            try
+            {
+                check();
+                if(token==0 || LocalId(token)!=id || map.BuildingToken(id,0)!=0)
+                    throw new InvalidOperationException("Changed construction retirement");
+                if(!host)SiteGuard(map)();
+                battle.ReleaseSite(map,id,token);
+                check();
+            }
+            catch(Exception ex)
+            {
+                if(Trace!=null)Trace.Event("construction-retire-failed",
+                    new {id,version,error=ex.GetType().Name});
+                throw;
+            }
+        }
+
         internal long PlacedBuildings;
 
         internal StateRecord ReadConstruction(ITownWorld map,BuildingRecord site,ulong token,bool fresh,bool poll,ref int? fence)
@@ -191,7 +211,7 @@ namespace DnoCoop.Il2Cpp
                 if(!host || token==0 || LocalId(token)!=(fresh?0UL:state.Id) ||
                     map.BuildingToken(state.Id,site.ObjectId)!=token)
                     throw new InvalidOperationException("Invalid host construction");
-                var current=battle.CaptureConstruction(map,site,token,poll,ref fence,ref stage);
+                var current=battle.CaptureConstruction(map,site,token,fresh,poll,ref fence,ref stage);
                 check();
                 if(!poll && Trace!=null && Trace.Sample(42))Trace.Event("construction-captured",
                     new {state.Id,state.Version,fresh,site.ObjectId,site.Orientation,current.Health,ms=timer.ElapsedMilliseconds});
@@ -287,8 +307,11 @@ namespace DnoCoop.Il2Cpp
                     if(token==0 || localIds.ContainsKey(token) || map.BuildingToken(state.Id,0)!=0)
                         throw new InvalidOperationException("Invalid construction registration");
                     battle.DisplaySite(entity,token,site,guard,true);
-                    stage="register";
+                    stage="index";
                     guard();
+                    battle.StoreSite(state.Id,token,entity);
+                    guard();
+                    stage="register";
                     map.RegisterConstruction(state.Id,prefab,entity);
                     guard();
                     if(map.BuildingToken(state.Id,prefab)!=token)
@@ -312,13 +335,95 @@ namespace DnoCoop.Il2Cpp
     {
         const string SiteOrientation="Components.RawComponents.Orientation",
             SiteFacing="Utility.EnumsStorage.OrientationType";
+        // A construction may be selected and damaged long after its placement
+        // preview is gone. Keep actual local Entity values in managed IL2CPP
+        // arrays. Only storage slots are reusable, never ids or generations.
+        const int SitePageSize=128;
+        readonly List<N.Ref> sitePages=new List<N.Ref>();
+        readonly Dictionary<ulong,int> siteSlots=new Dictionary<ulong,int>();
+        readonly Stack<int> freeSites=new Stack<int>();
+        int siteCapacity;
+
+        unsafe N.Ref SiteBox(int slot,ulong token)
+        {
+            int offset=slot%SitePageSize;
+            P value=N.Call(sitePages[slot/SitePageSize].Value,"GetValueImpl",(P)(&offset));
+            var copy=new N.Ref(N.ExactObject(value,N.Class(Entity)));
+            try
+            {
+                if(token==0 || N.ReadUInt64(N.Field(copy.Value,"m_RawData"))!=token)
+                    throw new InvalidOperationException("Construction index changed");
+                return copy;
+            }
+            catch {copy.Dispose();throw;}
+        }
+
+        internal unsafe void StoreSite(ulong id,ulong token,P entity)
+        {
+            check();
+            if(disposed || id==0 || token==0 || siteSlots.ContainsKey(id) || siteSlots.Count>=BuildingRecord.MaxBuildings ||
+                N.ReadUInt64(N.Field(N.ExactObject(entity,N.Class(Entity)),"m_RawData"))!=token)
+                throw new InvalidOperationException("Invalid construction index");
+            int slot=freeSites.Count==0?siteCapacity++:freeSites.Pop();
+            int offset=slot%SitePageSize;
+            if(slot/SitePageSize==sitePages.Count)
+            {
+                var page=N.NewRecordArray(N.Class(Entity),SitePageSize);
+                sitePages.Add(page);
+                if(N.BoxShape(page.Value)!=Entity+"[]" || N.Int(N.Call(page.Value,"get_Length"))!=SitePageSize)
+                    throw new InvalidOperationException("Invalid construction page");
+            }
+            N.Call(sitePages[slot/SitePageSize].Value,"SetValueImpl",entity,(P)(&offset));
+            using(SiteBox(slot,token))check();
+            siteSlots.Add(id,slot);
+        }
+
+        internal void ReleaseSite(ITownWorld map,ulong id,ulong token)
+        {
+            check();
+            int slot;
+            if(disposed || !siteSlots.TryGetValue(id,out slot))
+                throw new InvalidOperationException("Construction index missing");
+            // A forgotten UI binding alone must not hide a live host building
+            // and grant a refund. Original destruction animations may linger.
+            if(host)
+            {
+                P owner=currentWorld();
+                using(var copy=SiteBox(slot,token))
+                using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
+                {
+                    P m=manager.Value,e=copy.Value;
+                    if(!map.WorldBinding.Matches() || map.WorldBinding.Root.Value!=owner || N.ValueCall(m,"get_World")!=owner)
+                        throw new InvalidOperationException("Foreign construction world");
+                    N.ValueCall(m,"CompleteAllTrackedJobs");
+                    int revision=N.Int(N.ValueCall(m,"get_Version"));
+                    check();
+                    if(disposed || currentWorld()!=owner || !map.WorldBinding.Matches() ||
+                        N.ValueCall(m,"get_World")!=owner || N.ReadUInt64(N.Field(e,"m_RawData"))!=token)
+                        throw new InvalidOperationException("Changed construction retirement");
+                    // BuildingDestroyRequest alone is only a request.
+                    if(N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))) &&
+                        (!siteTypes.Has(m,e,BuildingBase) || siteTypes.Has(m,e,Prefab) || siteTypes.Has(m,e,Unit) ||
+                        !(siteTypes.Has(m,e,Dead) || siteTypes.Has(m,e,Dying))))
+                        throw new InvalidOperationException("Construction still alive");
+                    check();
+                    if(disposed || currentWorld()!=owner || !map.WorldBinding.Matches() || map.BuildingToken(id,0)!=0 ||
+                        N.ValueCall(m,"get_World")!=owner || N.Int(N.ValueCall(m,"get_Version"))!=revision ||
+                        N.ReadUInt64(N.Field(e,"m_RawData"))!=token)
+                        throw new InvalidOperationException("Changed construction retirement");
+                }
+            }
+            siteSlots.Remove(id);
+            freeSites.Push(slot);
+        }
+
         NativeComponents siteTypes;
         N.Ref facingSetter;
 
         // The requested grid cell and orientation identify the order. Read
         // terrain elevation, quaternion and HP from this exact host building,
         // never from the click preview or the nominal catalog defaults.
-        internal StateRecord CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,bool poll,
+        internal StateRecord CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,bool fresh,bool poll,
             ref int? batchVersion,ref string stage)
         {
             check();
@@ -393,6 +498,12 @@ namespace DnoCoop.Il2Cpp
                 }
                 stage="readback";
                 fence();
+                if(fresh)
+                {
+                    stage="index";
+                    StoreSite(state.Id,token,e);
+                    fence();
+                }
                 return state;
             }
         }

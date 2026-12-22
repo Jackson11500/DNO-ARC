@@ -229,16 +229,9 @@ namespace DnoCoop.Il2Cpp
             if(result.Applied!=(build?1:order.Targets.Length) || result.Created==null ||
                 result.Created.Length!=(build?1:0) || result.BuildItems.Length!=0)
                 throw new InvalidOperationException("Ambiguous town settlement");
-            if(build && order.Build.Fields.Length!=0)Publish(false,order,slot,null,result.Created[0]);
-            else Publish(false);
-            if(build)
-            {
-                ulong id=result.Created[0];
-                if(!created.Contains(id) || !Live(id) || buildings[id]!=order.Build.ObjectId ||
-                    facing[id]!=order.Build.Orientation)throw new InvalidOperationException("Unbound construction");
-            }
-            else foreach(ulong id in order.Targets)
-                if(buildings.ContainsKey(id))throw new InvalidOperationException("Removal not confirmed");
+            // Executed player orders must never enter the deferred birth queue.
+            // Validate the exact result before committing a revision or reply.
+            Publish(false,order,slot,null,build?result.Created[0]:0);
             if(trace.Sample(3))trace.Event("construction",new { revision,slot,order.Sequence,build,
                 recipe=build?order.Build.ObjectId:0,orientation=build?order.Build.Orientation:0,result.Applied });
             return result;
@@ -504,7 +497,7 @@ namespace DnoCoop.Il2Cpp
             ValidateGarrison(changes,next);
         }
 
-        void Accept(Packet[] changes,ResourcesRecord stock,NativeTown.Population population,CommandEnvelope farmOrder=null,ulong farmId=0)
+        void Accept(Packet[] changes,ResourcesRecord stock,NativeTown.Population population,CommandEnvelope siteOrder=null,ulong buildingId=0)
         {
             check();
             Require(stock.Version==revision+1 && stock.Version!=ulong.MaxValue);
@@ -512,7 +505,8 @@ namespace DnoCoop.Il2Cpp
             var replacements=ReadReplacements(changes,stock.Version);
             Validate(changes,stock.Version);
             var wallChanges=ValidateWalls(changes,stock.Version);
-            if(farmOrder!=null)FarmSettlement(farmOrder,farmId,stock.Version,changes);
+            if(siteOrder!=null && siteOrder.Operation==Operation.Build && siteOrder.Build.Fields.Length!=0)
+                FarmSettlement(siteOrder,buildingId,stock.Version,changes);
             if(!host)
             {
                 var display=new Packet[changes.Length-(replacements==null?0:replacements.Count)];
@@ -571,6 +565,19 @@ namespace DnoCoop.Il2Cpp
                 }
             }
             ApplyReplacements(replacements,stock.Version);
+            if(siteOrder!=null)
+            {
+                Require(host);
+                if(siteOrder.Operation==Operation.Build)
+                {
+                    if(!created.Contains(buildingId) || !Live(buildingId) ||
+                        buildings[buildingId]!=siteOrder.Build.ObjectId || facing[buildingId]!=siteOrder.Build.Orientation)
+                        throw new InvalidOperationException("Unbound construction");
+                }
+                else foreach(ulong id in siteOrder.Targets)
+                    if(buildings.ContainsKey(id) || world.BuildingToken(id,0)!=0)
+                        throw new InvalidOperationException("Removal not confirmed");
+            }
             if(!host)
             {
                 native.PresentStock(stock);
@@ -593,7 +600,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0,HashSet<ulong> controlChanges=null,
-            ulong farmId=0,List<BuildingRecord> refresh=null)
+            ulong buildingId=0,List<BuildingRecord> refresh=null)
         {
             check();
             ulong next=checked(revision+1);
@@ -649,23 +656,25 @@ namespace DnoCoop.Il2Cpp
                 if(trace.Sample(3))trace.Event("crew-birth-wait",new {next,holders=holders.Count,records=updates.Length});
                 return;
             }
-            FinishBatch(next,updates,frames,settlement,slot,controlChanges,farmId);
+            FinishBatch(next,updates,frames,settlement,slot,controlChanges,buildingId);
         }
 
         void FinishBatch(ulong next,Packet[] updates,List<byte[]> frames,CommandEnvelope settlement=null,
-            byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)
+            byte slot=0,HashSet<ulong> controlChanges=null,ulong buildingId=0)
         {
             SampleConstructions(next,updates,frames);
             Require(!frames.Contains(null));
             var stock=native.Stock(next,null);
             var population=native.ReadPopulation();
             var end=StockFrame(epoch,stock,population);
+            bool construction=settlement!=null && (settlement.Operation==Operation.Build ||
+                settlement.Operation==Operation.ManageBuilding && settlement.Management.Action==BuildingAction.Demolish);
             if(controlChanges!=null)MaintenanceSettlement(settlement,updates,controlChanges);
             else if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
             else if(settlement!=null && settlement.Operation==Operation.ManageBuilding &&
                 UpgradeAction(settlement.Management.Action))UpgradeSettlement(settlement,updates);
-            else if(settlement!=null && settlement.Operation!=Operation.Build)CheckSettlement(settlement,updates);
-            Accept(updates,stock,population,settlement!=null && settlement.Operation==Operation.Build?settlement:null,farmId);
+            else if(settlement!=null && !construction)CheckSettlement(settlement,updates);
+            Accept(updates,stock,population,construction?settlement:null,buildingId);
             publishedStock=stock.Values;
             lastPopulation=population;
             foreach(var frame in frames)outbound.Enqueue(frame);

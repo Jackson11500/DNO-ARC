@@ -48,6 +48,8 @@ namespace DnoCoop.Il2Cpp
         ulong WallModelToken(ulong model);
         // Copy the local renderer state, or null once the last link is gone.
         WallVisualRecord ReadWallVisual(ulong model);
+        // Resolve a new host site once. Subsequent updates and removals
+        // use the original locally indexed value on both peers.
         Native.Ref ReadBuildingEntity(ulong id,ulong token);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);
         CommandResult ExecuteTown(CommandEnvelope order,byte player);

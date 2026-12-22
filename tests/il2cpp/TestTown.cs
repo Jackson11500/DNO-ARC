@@ -773,7 +773,7 @@ static partial class TestCoopSession
                 }
                 changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=notice});
                 if(c.Build.Fields.Length!=0)PlaceFields(id,c.Build.Fields);
-                result.Created=new[]{id};
+                result.Created=new[]{SiteFault=="wrong-id"?id+1:id};
             }
             else if(Protocol.IsResearch(c.Operation))
             {
@@ -829,7 +829,7 @@ static partial class TestCoopSession
                     RemoveWallLinks(id);
                     RemoveFields(id);
                     Buildings.Remove(id);
-                    changes.Add(new Packet{Kind=MessageKind.Delete,Id=id});
+                    if(SiteFault!="no-delete")changes.Add(new Packet{Kind=MessageKind.Delete,Id=id});
                 }
                 result.Applied=c.Targets.Length;
             }

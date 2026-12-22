@@ -331,6 +331,8 @@ static partial class TestCoopSession
         }
         ulong LocalToken(ulong id)
         {
+            ulong placed;
+            if(!Host && ReplicaSites.TryGetValue(id,out placed))return placed;
             if(id==310)return ResourceToken(id);
             if(id==780)return DropToken;
             if(id==71)return EnemyToken;
@@ -575,6 +577,8 @@ static partial class TestCoopSession
         public bool IsSection(int prefab){return prefab==332;}
         public ulong BuildingToken(ulong id,int prefab)
         {
+            ulong site;
+            if(!Host && ReplicaSites.TryGetValue(id,out site))return site;
             if(id==57 && BuildingFault=="replaced" && FrozenReads>0)return 777;
             BuildingRecord b;
             FarmFieldRecord row;
@@ -890,6 +894,36 @@ static partial class TestCoopSession
             }
             changes.Clear();
         }
+        internal readonly Dictionary<ulong,ulong> ReplicaSites=new Dictionary<ulong,ulong>();
+        internal int SiteInstances,SiteSetters,SiteTurns,SiteHpWrites,SiteBindings;
+        internal ulong SiteSerial;
+        internal bool SiteCreating;
+        internal byte SiteFacing,NextFacing;
+        internal float SiteHp,SiteTimer;
+        internal string SiteFault;
+        internal P NewSite()
+        {
+            if(Host || SiteCreating || TransformReady || Writes!=0 || LocalSteps!=0 || !Replica.IsolatedAtBoundary)
+                throw new Exception("overlapping construction");
+            ++Version;
+            SiteCreating=true;
+            SiteSerial=SiteFault=="alias"?Friendly:(1UL<<37)+(ulong)++SiteInstances;
+            SiteFacing=0;
+            SiteTimer=2.5f;
+            SiteHp=250;
+            return (P)3200;
+        }
+        public void RegisterConstruction(ulong id,int prefab,P local)
+        {
+            if(Host || !SiteCreating || local!=(P)3200 || !TransformReady || Writes!=10 || SiteTimer!=2.5f ||
+                !Replica.IsolatedAtBoundary || LocalSteps!=0 || CurrentBoundary!=RootBoundary.Simulation ||
+                CatalogKey!=prefab || Buildings.ContainsKey(id) || id==57)
+                throw new Exception("wrong construction registration");
+            ++SiteBindings;
+            if(SiteFault!="register")ReplicaSites.Add(id,SiteSerial);
+            Writes=0;
+            SiteCreating=TransformReady=false;
+        }
         public void PresentTown(Packet[] packets,ResourcesRecord totals)
         {
             if(Host || !Replica.FrozenAndBound || LocalSteps!=0)throw new Exception("unsafe town apply");
@@ -903,7 +937,7 @@ static partial class TestCoopSession
                     if(CrewShown!=42 || PassengerGone)throw new Exception("wrong passenger removed");
                     PassengerGone=true;CrewShown=0;
                 }
-                else if(p.Kind==MessageKind.Delete)Buildings.Remove(p.Id);
+                else if(p.Kind==MessageKind.Delete){ReplicaSites.Remove(p.Id);Buildings.Remove(p.Id);}
                 else if(p.Kind==MessageKind.FarmDelete)FieldRows.Remove(p.Id);
                 else if(p.FarmField!=null)FieldRows[p.FarmField.Building.State.Id]=p.FarmField;
                 else if(p.Garrison!=null)
@@ -941,7 +975,18 @@ static partial class TestCoopSession
                 }
                 else if(p.ResearchCatalog!=null)Unlocked=p.ResearchCatalog.Items.Any(item=>!item.Building && item.Id==91);
                 else if(p.Kind==MessageKind.ResearchProgress)ActiveResearch=p.ResearchProgress.Current;
-                else Buildings[p.Building.State.Id]=p.Building;
+                else
+                {
+                    var b=p.Building;
+                    var s=b.State;
+                    if(ReplicaSites.ContainsKey(s.Id) && !Buildings.ContainsKey(s.Id))
+                    {
+                        if(p.Kind!=MessageKind.Building || SiteFacing!=b.Orientation || SiteHp!=s.Health ||
+                            !ShownPose.SequenceEqual(new[]{s.X,s.Y,s.Z,s.RotationX,s.RotationY,s.RotationZ,s.RotationW}))
+                            throw new Exception("duplicate spawn or unplaced building");
+                    }
+                    Buildings[s.Id]=b;
+                }
             }
             for(int i=0;i<6;i++)
             {

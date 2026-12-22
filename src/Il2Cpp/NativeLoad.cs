@@ -137,6 +137,13 @@ namespace DnoCoop.Il2Cpp
             WriteDisplay(setter,manager,entity,value,Health,fence);
         }
 
+        const string Facing=Raw+"Orientation";
+        internal static N.Ref OrientationSetter(){return DisplaySetter(Facing);}
+        internal static void WriteOrientation(N.Ref setter,P manager,P entity,P component,Action fence)
+        {
+            WriteDisplay(setter,manager,entity,component,Facing,fence);
+        }
+
         internal static N.Ref BarSetter(){return DisplaySetter(Bar);}
         const string UnitFog=Raw+"HideUnitInFog";
         internal static N.Ref UnitFogSetter(){return DisplaySetter(UnitFog);}

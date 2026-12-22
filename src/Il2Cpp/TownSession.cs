@@ -519,7 +519,13 @@ namespace DnoCoop.Il2Cpp
                 int index=0;
                 foreach(var change in changes)
                     if(change.Kind!=MessageKind.EntityReplacement)
-                        display[index++]=Protocol.Decode(Protocol.Encode(change,6),6);
+                    {
+                        var view=Protocol.Decode(Protocol.Encode(change,6),6);
+                        if(stock.Version>1 && change.Kind==MessageKind.BuildingSpawn &&
+                            PlaceConstruction(change.Building,stock.Version))
+                            view.Kind=MessageKind.Building;
+                        display[index++]=view;
+                    }
                 world.PresentTown(display,new ResourcesRecord{Version=stock.Version,Values=(int[])stock.Values.Clone()});
             }
             check();

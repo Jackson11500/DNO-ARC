@@ -170,6 +170,7 @@ namespace DnoCoop.Il2Cpp
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
             if(queueTime!=null){queueTime.Dispose();queueTime=null;}
             if(unitFogSetter!=null){unitFogSetter.Dispose();unitFogSetter=null;}
+            if(facingSetter!=null){facingSetter.Dispose();facingSetter=null;}
             if(healthSetter!=null){healthSetter.Dispose();healthSetter=null;}
             if(barSetter!=null){barSetter.Dispose();barSetter=null;}
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
@@ -516,16 +517,36 @@ namespace DnoCoop.Il2Cpp
 
         // Only the existing root's LocalTransform may be changed. Re-read
         // position, orientation and untouched scale before visual effects.
-        static void VerifyTransform(Actor actor,StateRecord state,float scale)
+        static float SetPose(P local,StateRecord state)
         {
-            using(var transform=actor.Copy(Transform))
-            using(var position=Field(transform.Value,"Position",Vector))
-            using(var rotation=Field(transform.Value,"Rotation",Quaternion))
+            using(var position=Field(local,"Position",Vector))
+            using(var rotation=Field(local,"Rotation",Quaternion))
+            using(var v=Field(rotation.Value,"value",Rotation))
+            {
+                float scale=Read(local,"Scale");
+                N.PutFloat(position.Value,"x",state.X);
+                N.PutFloat(position.Value,"y",state.Y);
+                N.PutFloat(position.Value,"z",state.Z);
+                N.PutFloat(v.Value,"x",state.RotationX);
+                N.PutFloat(v.Value,"y",state.RotationY);
+                N.PutFloat(v.Value,"z",state.RotationZ);
+                N.PutFloat(v.Value,"w",state.RotationW);
+                N.PutValue(rotation.Value,"value",v.Value);
+                N.PutValue(local,"Rotation",rotation.Value);
+                N.PutValue(local,"Position",position.Value);
+                return scale;
+            }
+        }
+
+        static void VerifyTransform(P local,StateRecord state,float scale)
+        {
+            using(var position=Field(local,"Position",Vector))
+            using(var rotation=Field(local,"Rotation",Quaternion))
             using(var v=Field(rotation.Value,"value",Rotation))
                 if(Read(position.Value,"x")!=state.X || Read(position.Value,"y")!=state.Y ||
                     Read(position.Value,"z")!=state.Z || Read(v.Value,"x")!=state.RotationX ||
                     Read(v.Value,"y")!=state.RotationY || Read(v.Value,"z")!=state.RotationZ ||
-                    Read(v.Value,"w")!=state.RotationW || Read(transform.Value,"Scale")!=scale)
+                    Read(v.Value,"w")!=state.RotationW || Read(local,"Scale")!=scale)
                     throw new InvalidOperationException("Replica transform readback mismatch");
         }
 
@@ -551,26 +572,13 @@ namespace DnoCoop.Il2Cpp
             if(host) throw new InvalidOperationException("Host cannot apply replica transform");
             using(var actor=new Actor(this,state.Id,token))
             using(var transform=actor.Copy(Transform))
-            using(var position=Field(transform.Value,"Position",Vector))
-            using(var rotation=Field(transform.Value,"Rotation",Quaternion))
-            using(var v=Field(rotation.Value,"value",Rotation))
             {
                 failure="unit-fog-failed";
                 fogChanged=actor.ApplyFog(state);
                 failure="transform-failed";
-                float scale=Read(transform.Value,"Scale");
-                N.PutFloat(position.Value,"x",state.X);
-                N.PutFloat(position.Value,"y",state.Y);
-                N.PutFloat(position.Value,"z",state.Z);
-                N.PutFloat(v.Value,"x",state.RotationX);
-                N.PutFloat(v.Value,"y",state.RotationY);
-                N.PutFloat(v.Value,"z",state.RotationZ);
-                N.PutFloat(v.Value,"w",state.RotationW);
-                N.PutValue(rotation.Value,"value",v.Value);
-                N.PutValue(transform.Value,"Rotation",rotation.Value);
-                N.PutValue(transform.Value,"Position",position.Value);
+                float scale=SetPose(transform.Value,state);
                 actor.SetTransform(transform.Value);
-                VerifyTransform(actor,state,scale);
+                using(var actual=actor.Copy(Transform))VerifyTransform(actual.Value,state,scale);
                 failure="unit-health-failed";
                 healthChanged=actor.ApplyHealth(state.Health);
                 failure="bar-failed";

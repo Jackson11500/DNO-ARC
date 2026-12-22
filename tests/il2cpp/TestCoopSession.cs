@@ -237,6 +237,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
             if(type==(IntPtr)11 && (int)value>=3101 && (int)value<=3103)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)3200)return value;
             if(type==(IntPtr)11 && (value==(IntPtr)2962 || value==(IntPtr)2965 || value==(IntPtr)2966))return value;
             if(type==(IntPtr)198 && (value==(IntPtr)2967 || value==(IntPtr)2968))return value;
             if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892 || value==(IntPtr)893))return value;
@@ -409,12 +410,16 @@ namespace DnoCoop.Il2Cpp
                     !Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0 || Active.RegistryOpen)
                     throw new Exception("unsafe replica instantiation");
                 if(name=="CompleteAllTrackedJobs"){++Active.SpawnFences;return IntPtr.Zero;}
-                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+1 ||
-                    Active.CatalogKey!=17 && Active.CatalogKey!=19)throw new Exception("invalid prefab");
+                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+Active.SiteInstances+1)
+                    throw new Exception("invalid prefab");
+                if(Active.KnownBuilding(Active.CatalogKey))return Active.NewSite();
+                if(Active.CatalogKey!=17 && Active.CatalogKey!=19)throw new Exception("invalid unit prefab");
                 ++Active.Instances;
                 ++Active.Version;
                 return (IntPtr)(Active.BirthFault=="instantiate"?982:2962);
             }
+            if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && args[0]==(IntPtr)3200)
+                return (IntPtr)(Active.SiteSerial==0?0:1);
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 &&
                 (args[0]==(IntPtr)2962 || args[0]==(IntPtr)2966))return (IntPtr)1;
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.SelectedForJob==null)
@@ -611,6 +616,14 @@ namespace DnoCoop.Il2Cpp
             if(v>=3101 && v<=3103 && name=="m_RawData")
                 return (IntPtr)(long)(v==3101?Active.Friendly:v==3102?Active.EnemyToken:1700UL);
             if(v==3111 && name=="value")return Number(Active.QueryPrefab);
+            if(v==3200 && name=="m_RawData")return (IntPtr)(long)Active.SiteSerial;
+            if(Active.SiteCreating && v==12)
+            {
+                if(name=="currentHealth")scalar=Active.SiteHp;
+                else if(name=="underAttackTimerEnd")scalar=Active.SiteTimer;
+                else throw new Exception("unexpected construction health field");
+                return (IntPtr)17;
+            }
             if(v==2962 && name=="m_RawData")return (IntPtr)(Active.CatalogKey==19?805:1900);
             if(v==2965 && name=="m_RawData")return (IntPtr)7100;
             if(v==2966 && name=="m_RawData")return (IntPtr)(Active.BirthFault=="alias"?7100:Active.CatalogKey==19?10071:10420);
@@ -860,6 +873,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static void PutValue(IntPtr obj,string name,IntPtr value)
         {
+            if(obj==(IntPtr)83 && Active.SiteCreating && value==(IntPtr)3201 && name=="value")return;
             if(obj==(IntPtr)2802 && name=="targetPosition" && value==(IntPtr)2807 && Active.Allocated)
             {Active.HasPoint=true;return;}
             if(obj==(IntPtr)991 && name=="_formationUtility" && Active.Allocated &&
@@ -1050,6 +1064,18 @@ namespace DnoCoop.Il2Cpp
         internal static void WriteHealth(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
         {
             var d=Native.Active;
+            if(setter.Value==(IntPtr)2943 && d.SiteCreating)
+            {
+                if(entity!=(IntPtr)3200 || value!=(IntPtr)12 || manager!=(IntPtr)2 || d.Host ||
+                    d.LocalSteps!=0 || !d.Replica.IsolatedAtBoundary || !d.TransformReady)
+                    throw new Exception("unsafe construction health");
+                fence();
+                ++d.SiteHpWrites;
+                d.SiteHp=d.NextHp;
+                if(d.SiteFault=="timer")++d.SiteTimer;
+                fence();
+                return;
+            }
             if(setter.Value==(IntPtr)2943)
             {
                 if(manager!=(IntPtr)2 || entity!=(IntPtr)11 || value!=(IntPtr)12 || d.Host ||
@@ -1101,6 +1127,23 @@ namespace DnoCoop.Il2Cpp
             if(d.BarFault!="ignored")d.BarValues[d.Subject]=d.NextBar;
             fence();
         }
+        internal static Native.Ref OrientationSetter()
+        {
+            if(Native.Active.Host || !Native.Active.SiteCreating || ++Native.Active.SiteSetters!=1)
+                throw new Exception("wrong construction method lifetime");
+            return new Native.Ref((IntPtr)3202);
+        }
+        internal static void WriteOrientation(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
+        {
+            var d=Native.Active;
+            if(d.Host || !d.SiteCreating || !d.TransformReady || d.LocalSteps!=0 || !d.Replica.IsolatedAtBoundary ||
+                manager!=(IntPtr)2 || setter.Value!=(IntPtr)3202 || entity!=(IntPtr)3200 || value!=(IntPtr)83)
+                throw new Exception("invalid construction orientation");
+            fence();
+            if(d.SiteFault!="orientation")d.SiteFacing=d.NextFacing;
+            ++d.SiteTurns;
+            fence();
+        }
         internal static Native.Ref TransformSetter()
         {
             if(Native.Active.Host || ++Native.Active.TransformSetters!=1)throw new Exception("invalid transform method lifetime");
@@ -1109,7 +1152,7 @@ namespace DnoCoop.Il2Cpp
         internal static void WriteTransform(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
         {
             var d=Native.Active;
-            if(setter.Value!=(IntPtr)889 || manager!=(IntPtr)2 || entity!=(IntPtr)11 || value!=(IntPtr)13 ||
+            if(setter.Value!=(IntPtr)889 || manager!=(IntPtr)2 || entity!=(IntPtr)(d.SiteCreating?3200:11) || value!=(IntPtr)13 ||
                 d.Host || d.CurrentBoundary!=RootBoundary.Simulation || !d.Replica.FrozenAndBound ||
                 !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || d.Writes!=10 || d.TransformReady)
                 throw new Exception("unsafe transform invocation");
@@ -1118,6 +1161,8 @@ namespace DnoCoop.Il2Cpp
             ++d.TransformWrites;
             d.ShownPose=(float[])d.NextPose.Clone();
             d.TransformReady=true;
+            if(d.SiteCreating && d.SiteFault=="position")++d.ShownPose[0];
+            if(d.SiteCreating && d.SiteFault=="drift")++d.Version;
             if(d.TransformFault=="after")++d.Version;
             if(d.TransformFault=="gone")d.Missing=true;
             fence();
@@ -2436,6 +2481,20 @@ static partial class TestCoopSession
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("site-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                g.SiteFault=fault.Substring(5);
+                Check(sessions[1].Submit(Build(7,2)),"guest starts placement "+fault);
+                Abort(()=>Wait(()=>g.UiRevision>1,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(log.Contains("construction-place-failed") && !log.Contains("construction-placed") &&
+                    h.TownWrites==1 && h.Stock[1]==20 && g.TownWrites==0 && g.LocalSteps==0 &&
+                    g.UiRevision==1 && g.ReplicaSites.Count==0 && g.SiteBindings==(g.SiteFault=="register"?1:0),
+                    "no partial site, retry or guest debit "+fault);
+                return;
+            }
             if(fault=="scan-hidden" || fault=="scan-bound")
             {
                 var h=drivers[0];var g=drivers[1];
@@ -3402,6 +3461,10 @@ static partial class TestCoopSession
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
+        if(focus=="construction" || focus==null)
+            foreach(string issue in new[]{"unit","alias","missing","position","orientation","timer","drift","register"})
+                Run(2,"site-"+issue);
+        if(focus=="construction"){Run(3,"town");Run(2,"settlement");}
         if(focus=="birth" || focus==null)
         {
             Run(2,"scan-hidden");

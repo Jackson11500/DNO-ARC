@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
         int lines, bytes, skipped;
         // Denied UI gestures must not consume the allowance for valid
         // confirmations and receipts during the same ten-second window.
-        readonly int[] samples=new int[40];
+        readonly int[] samples=new int[41];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -193,6 +193,9 @@ namespace DnoCoop.Il2Cpp
                     case "Incomplete host unit": reason="unit-incomplete";break;
                     case "Retired unit reappeared": reason="unit-reused";break;
                     case "Unit discovery backlog": reason="unit-query-limit";break;
+                    case "Invalid local construction": reason="construction-root";break;
+                    case "Invalid construction display": reason="construction-display";break;
+                    case "Invalid construction registration": reason="construction-registration";break;
                     case "Invalid replica unit index": reason="unit-index";break;
                     case "Missing replica unit health": reason="unit-health-missing";break;
                     case "Invalid replica unit health": reason="unit-health-invalid";break;

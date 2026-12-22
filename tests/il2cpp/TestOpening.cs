@@ -154,6 +154,13 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         const string PrefabRegistry="Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton";
         const string PrefabTable="Unity.Collections.NativeParallelHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Unity.Entities.Entity>";
+        internal static Ref AtomInteger(string type,int value)
+        {
+            if(type!="Utility.EnumsStorage.OrientationType" || value<0 || value>3 || !Active.SiteCreating)
+                throw new Exception("unexpected facing box");
+            Active.NextFacing=(byte)value;
+            return new Ref((P)3201);
+        }
         internal static Ref AtomObjectId(int key)
         {
             Active.CatalogKey=key;
@@ -400,6 +407,15 @@ namespace DnoCoop.Il2Cpp
                 }
                 throw new Exception("unrelated host unit read");
             }
+            if(entity==(P)3200 && method==receiver && Active.SiteCreating)
+            {
+                int key=(int)component-1000;
+                bool present=key==90 || key==87 || key==13 || key==12 ||
+                    key==83 && Active.SiteFault!="missing" || key==89 && Active.SiteFault=="unit";
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver==(P)81 && present)return (P)(key==87?984:key);
+                throw new Exception("unknown construction component");
+            }
             if(entity==(P)394 && method==receiver && Active.Dispatching)
             {
                 int kind=(int)component-1000;
@@ -428,7 +444,7 @@ namespace DnoCoop.Il2Cpp
             {
                 int key=(int)component-1000;
                 bool present=entity==(P)981?key==143:key==91 && Active.CatalogFault!="live" || key==87 ||
-                    key==13 || key==137 && Active.LiveBars ||
+                    key==13 || key==137 && Active.LiveBars && !Active.KnownBuilding(Active.CatalogKey) ||
                     key==86 && Active.CatalogKey==19 && Active.BirthFault!="template" ||
                     key==(Active.CatalogKey==17 || Active.CatalogKey==19?89:90) && Active.CatalogFault!="kind" ||
                     key==90 && Active.CatalogFault=="ambiguous";
@@ -718,6 +734,7 @@ namespace DnoCoop.Il2Cpp
             if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;
             if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));
+            if(v==(P)88 && Active.SiteCreating)return Active.SiteFacing;
             if(v==(P)88 && Active.Dispatching && Active.PreviewFacing!=0)return Active.PreviewFacing;
             if(v!=(P)88 || Active.Subject!=57 && Active.Subject!=58)throw new Exception("orientation");
             return Active.Buildings[Active.Subject].Orientation;

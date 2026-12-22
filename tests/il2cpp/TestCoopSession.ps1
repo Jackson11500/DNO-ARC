@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('frames','birth','crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('frames','birth','construction','crew','timer','counts','population','opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -25,7 +25,7 @@ foreach ($name in 'DnoCoop.Core.dll','DnoCoop.Transport.dll','LiteNetLib.dll'){
     Copy-Item -LiteralPath (Join-Path $repo "artifacts\build\mod\$name") -Destination $out -Force
     $opts+='/r:'+(Join-Path $out $name)
 }
-foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeUnitDiscovery','NativeBattle','NativeHealthBar','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativePrefabs','NativeWorldDriver','PauseFrame','CoopSession'){
+foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeUnitDiscovery','NativeConstruction','NativeBattle','NativeHealthBar','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativePrefabs','NativeWorldDriver','PauseFrame','CoopSession'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 $opts+=Join-Path $PSScriptRoot TestWorldFiles.cs
@@ -805,6 +805,13 @@ if($ProcessPair) {
             ($role -eq 'guest' -and $stockBind.Count -ne 0)){throw "Unexpected $role resource access"}
         $stock=@($rows|Where-Object {$_.action -in 'town-publish','town-apply'})
         $build=@($rows|Where-Object action -eq 'construction')
+        $placed=@($rows|Where-Object action -eq 'construction-placed')
+        if(($role -eq 'host' -and $placed.Count -ne 0) -or ($role -eq 'guest' -and
+            ($placed.Count -ne 2 -or ($placed.data.Id -join ',') -ne '151,152' -or
+            ($placed.data.Version -join ',') -ne '2,4' -or ($placed.data.facing -join ',') -ne '2,3' -or
+            $placed[0].line -ge $stock[1].line -or $placed[1].line -ge $stock[3].line))){
+            throw "Incorrect $role building placement before town confirmation"
+        }
         if(($stock.data.revision -join ',') -ne '1,2,3,4,5' -or
             @($stock|Where-Object {$_.data.food -ne 30 -or $_.data.iron -ne 4 -or $_.data.souls -ne 1 -or $_.data.money -ne 30}).Count -or
             ($stock.data.wood -join ',') -ne '50,20,50,20,50' -or

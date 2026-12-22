@@ -220,6 +220,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 host-units-discovered 记录首轮、新增或退场时的数量、游戏时刻和耗时，host-discovery-failed 给出阶段。-Scenario birth 覆盖编号重用、缺组件和查询中途换代。双进程用合成单位列表先提供初始友军，随后加入新的敌人，核对房主只发现一次，随后从本机查询确认退场，客机从未执行查询。另有过滤仍存活单位、实体消失但登记未解除、退场通知迟到的离线用例。真实游戏需要核对该组件的版本变化、查询覆盖和大规模波次耗时，确认实际全局编号登记与同帧通知来源。
 
+普通单体施工在客机按可靠城镇批次处理。起始建筑已有本地实体，田地、墙段、门和升级替换继续各自处理。新增工地在客机隔离且模拟步数为零时，以本地 PrefabsMapSingleton 查找房主确认的 ObjectId，完成作业后由 EntityManager.Instantiate 创建本地根。检查 BuildingBase、阵营、类型、独立血条和本地代次。按房主数据写入并回读位置、四元数、四向朝向和当前生命，保留缩放和受击计时。RegisterConstruction 只借用本机实体登记选取目标，PresentTown 接收更新，避免再生成一座。刷新矩阵计数含暂停中的建筑。失败停止本局，不向客机开放扣费或建造模拟。按 construction-placed、construction-create-failed、construction-place-failed 和 town-apply 对照建筑号、批次、阶段和用时。用 TestCoopSession.ps1 -Scenario construction 验证错误根、复用代次、缺组件、写回失效、结构变化和漏登记。真实模板是否具备这些组件、施工模型和进度显示、房主原生结算以及实际游戏端的登记和载入仍待接通验证。
+
 房主按开图登记和全员确认过的出生名单采样，跳过未确认和已退场单位。出生、运动、暂停共用房主原版对局时钟，乘员等待也在登记出生前采样。普通状态与出生只保留本地编号和版本，位置、旋转、生命、血条、动画、显示隐藏、驻留和移动限制等从本次 ECS 读取。标记和可选值在每次采样重新建立，缺血条不将默认零写入客机。pose 验证组件出现及移除，暂停用例让本地登记丢失并要求中止。尚未接通所有原版单位的创建和退场通知、动画和渲染应用。新版未按旧版 NonUniformScale 假设写入缩放。
 
 房主从本地单位的 Components.RawComponents.HideUnitInFog.Value 取得可见性，覆盖适配层原始标记。敌人缺组件、值越界时停止同步。客机创建后先按本地完整代次在同一单位上确认组件，再经 SetComponentData 写入并读回，成功后才确认出生。后续位姿和暂停沿用此路径，值未变化跳过写入。不放开客机视野计算、目标搜索、伤害或死亡系统。日志 unit-fog-applied 首次记录，unit-fog、unit-fog-readback、missing-fog 区分异常。pose 专项含缺失、越界、写入未生效和代次变化，-ProcessPair 核对首次出生与后续暂停的写入次数。实际原版组件范围、渲染器和选择系统仍需实测。

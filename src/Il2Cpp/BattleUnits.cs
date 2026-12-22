@@ -100,7 +100,7 @@ namespace DnoCoop.Il2Cpp
         bool collecting;
         internal long Births, Retirements, Acks, Captured, Displayed, BarUpdates, HealthDrops, HealthGains;
         internal SessionTrace Trace;
-        internal Func<bool> CanChangeReplicaUnits;
+        internal Func<bool> CanChangeReplicas;
         bool loggedFog;
         void AppliedFog(StateRecord state,bool birth)
         {
@@ -325,7 +325,7 @@ namespace DnoCoop.Il2Cpp
                 var owner=map.WorldBinding;
                 Action guard=()=>{
                     check();
-                    if(CanChangeReplicaUnits==null || !CanChangeReplicaUnits() || owner==null || owner!=map.WorldBinding || !owner.Matches() || currentWorld()!=owner.Root.Value)
+                    if(CanChangeReplicas==null || !CanChangeReplicas() || owner==null || owner!=map.WorldBinding || !owner.Matches() || currentWorld()!=owner.Root.Value)
                         throw new InvalidOperationException("Lost replica spawn boundary");
                 };
                 ulong local=NativePrefabs.CreateUnit(owner,prefab,enemy,guard,entity=>{
@@ -607,7 +607,7 @@ namespace DnoCoop.Il2Cpp
             item.Retired=true;
             try
             {
-                battle.RemoveReplica(item.Id,item.Token,item.ObjectId,item.Enemy,CanChangeReplicaUnits);
+                battle.RemoveReplica(item.Id,item.Token,item.ObjectId,item.Enemy,CanChangeReplicas);
             }
             catch(Exception ex)
             {

@@ -52,6 +52,10 @@ namespace DnoCoop.Il2Cpp
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);
         CommandResult ExecuteTown(CommandEnvelope order,byte player);
         IEnumerable<Packet> CaptureTown(bool initial,ulong version);
+        // The ordinary construction root is already instantiated and placed.
+        // Borrow it to register the UI target. PresentTown receives an update
+        // for this id, never a second spawn.
+        void RegisterConstruction(ulong id,int prefab,P local);
         void PresentTown(Packet[] changes,ResourcesRecord totals);
     }
 

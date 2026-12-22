@@ -63,6 +63,8 @@ static partial class TestCoopSession
         Wait(()=>d.UiRevision==5,tick);
         Check(d.RetireCalls==4 && d.CommandRetired,"three confirmed actions and one refused replay consumed");
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
+            (d.Host?d.SiteInstances==0:d.SiteInstances==2 && d.SiteBindings==2 && d.SiteHpWrites==2 &&
+                d.SiteTurns==2 && d.SiteSetters==1 && d.ReplicaSites.Count==0 && d.MatrixCount==d.TransformWrites) &&
             d.Stock[1]==50 && d.Stock[2]==8 && d.Spent[1]==60 && d.Income[1]==60 &&
             d.Spent[2]==4 && d.Income[2]==4 && d.TownWrites==(d.Host?4:0) &&
             (d.Host?d.CountWrites==0:d.CountWrites==2 && d.Census.SequenceEqual(new[]{19,14,4,88})) &&

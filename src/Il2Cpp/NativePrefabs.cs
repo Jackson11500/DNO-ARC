@@ -63,12 +63,12 @@ namespace DnoCoop.Il2Cpp
 
         // Copy the template box while the registry is stable. Do not retain
         // a live native map across the structural change or into another tick.
-        static N.Ref Template(NativeWorldBinding world,int kind,Action guard)
+        static N.Ref Template(NativeWorldBinding world,int kind,Action guard,bool building)
         {
             N.Ref copy=null;
             try
             {
-                Inspect(world,null,guard,null,kind,entity=>copy=new N.Ref(entity));
+                Inspect(world,null,guard,null,kind,entity=>copy=new N.Ref(entity),building);
                 Require(copy!=null);
                 return copy;
             }
@@ -81,7 +81,20 @@ namespace DnoCoop.Il2Cpp
         internal static ulong CreateUnit(NativeWorldBinding world,int kind,bool enemy,Action guard,
             Action<P> register,SessionTrace trace)
         {
+            return CreateRoot(world,kind,enemy,false,guard,register,trace);
+        }
+
+        internal static ulong CreateConstruction(NativeWorldBinding world,int kind,Action guard,
+            Action<P> register,SessionTrace trace)
+        {
+            return CreateRoot(world,kind,false,true,guard,register,trace);
+        }
+
+        static ulong CreateRoot(NativeWorldBinding world,int kind,bool enemy,bool building,Action guard,
+            Action<P> register,SessionTrace trace)
+        {
             string phase="boundary";
+            string root=building?Building:Unit;
             try
             {
                 guard();
@@ -99,13 +112,13 @@ namespace DnoCoop.Il2Cpp
                     int before=N.Int(N.ValueCall(m,"get_Version"));
                     phase="template";
                     NativeHealthBar.Contract();
-                    using(var template=Template(world,kind,guard))
+                    using(var template=Template(world,kind,guard,building))
                     {
                         P source=template.Value;
                         ulong original=Token(source),bar;
                         CheckWorld(world,m,before);
                         Require(original!=0 && Exists(m,source) && types.Has(m,source,Prefab) &&
-                            types.Has(m,source,Unit) && types.Has(m,source,Enemy)==enemy &&
+                            types.Has(m,source,root) && types.Has(m,source,Enemy)==enemy &&
                             types.Has(m,source,Transform) && !types.Has(m,source,Parent));
                         using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
                             bar=Bar(types,m,debug.Value,source);
@@ -121,9 +134,9 @@ namespace DnoCoop.Il2Cpp
                             ulong local=Token(e);
                             phase="instance";
                             Require(local!=0 && local!=original && local!=bar && Exists(m,source) && Exists(m,e) &&
-                                types.Has(m,e,Unit) && types.Has(m,e,Transform) && types.Has(m,e,Id) &&
+                                types.Has(m,e,root) && types.Has(m,e,Transform) && types.Has(m,e,Id) &&
                                 types.Has(m,e,Enemy)==enemy && !types.Has(m,e,Prefab) &&
-                                !types.Has(m,e,Building) && !types.Has(m,e,Parent));
+                                !types.Has(m,e,building?Unit:Building) && !types.Has(m,e,Parent));
                             using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
                             using(var id=types.Read(debug.Value,e,Id))
                             {
@@ -154,7 +167,7 @@ namespace DnoCoop.Il2Cpp
                             guard();
                             CheckWorld(world,m,after);
                             Require(Exists(m,e) && Token(e)==local);
-                            if(trace!=null && trace.Sample(37))
+                            if(!building && trace!=null && trace.Sample(37))
                                 trace.Event("spawn-instantiated",new {prefab=kind,enemy,linkedBar=bar!=0});
                             return local;
                         }
@@ -163,13 +176,13 @@ namespace DnoCoop.Il2Cpp
             }
             catch(Exception error)
             {
-                if(trace!=null)trace.Event("spawn-create-failed",new {phase,prefab=kind,enemy,error=error.GetType().Name});
-                throw new InvalidOperationException("Cannot instantiate replica infantry at "+phase,error);
+                if(trace!=null)trace.Event(building?"construction-create-failed":"spawn-create-failed",new {phase,prefab=kind,enemy,error=error.GetType().Name});
+                throw new InvalidOperationException((building?"Cannot instantiate replica building at ":"Cannot instantiate replica infantry at ")+phase,error);
             }
         }
 
         static void Inspect(NativeWorldBinding world,NativeSaveFacts facts,Action guard,SessionTrace trace,
-            int unit=0,Action<P> template=null)
+            int objectId=0,Action<P> template=null,bool building=false)
         {
             bool menu=facts==null;
             string stage="types";
@@ -180,7 +193,7 @@ namespace DnoCoop.Il2Cpp
                 Require(world!=null && world.Matches() &&
                     N.FieldShape(Registry,"PrefabsMap")==Map && N.FieldShape(Id,"value")=="System.Int32");
                 var kinds=new Dictionary<int,string>();
-                if(template!=null)kinds.Add(unit,Unit);
+                if(template!=null)kinds.Add(objectId,building?Building:Unit);
                 if(!menu)foreach(var item in facts.References.Values)
                 {
                     if(item.Kind!="units" && item.Kind!="buildings")continue;

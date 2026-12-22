@@ -153,7 +153,7 @@ namespace DnoCoop.Il2Cpp
 
         bool Linked { get { return !disposed && play!=null && clock!=null && orders!=null; } }
         internal bool Running { get { return Linked && town.Ready; } }
-        internal long DisplayUpdates {get{return units==null?0:units.Displayed;}}
+        internal long DisplayUpdates {get{return units==null?0:units.Displayed+units.PlacedBuildings;}}
         internal void TransformRefreshFailed(long count,Exception error)
         {
             trace.Event("transform-matrices-failed",new {count,tick=driver.CompletedTick,error=error.GetType().Name});
@@ -651,7 +651,7 @@ namespace DnoCoop.Il2Cpp
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,gameplay,CheckOwnership,
                 ()=>native.Handle,native.Index) {
                     Trace=trace,
-                    CanChangeReplicaUnits=()=>!host && busy && Linked && driver.CurrentBoundary==RootBoundary.Simulation &&
+                    CanChangeReplicas=()=>!host && busy && Linked && driver.CurrentBoundary==RootBoundary.Simulation &&
                         driver.WorldBinding==game.WorldBinding && replica.IsolatedAtBoundary && replica.FrozenAndBound &&
                         replica.PartyStarted && driver.SimulatedSteps==0
                 };

@@ -88,7 +88,8 @@ if($Members){
     $kind='Utility.EnumsStorage.UnitQueueCommandType'
     $skill='Utility.EnumsStorage.UnitSkillType'
     $queue='Components.RawComponents.FightComponents.UnitQueueCommand'
-    $enqueue='Systems.FightSystems.UnitCommandSystem/EnqueueCommand'
+    $system='Systems.FightSystems.UnitCommandSystem'
+    $enqueue="$system/EnqueueCommand"
     $wanted=[System.Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
     foreach($line in @(
         'Unity.Entities|Unity.Entities.Entity|field|m_RawData||System.UInt64',
@@ -112,6 +113,8 @@ if($Members){
         "DNO.Main|$enqueue|field|CommandTarget||Unity.Entities.Entity",
         "DNO.Main|$enqueue|field|CommandType||$kind",
         "DNO.Main|$enqueue|field|SourceSkill||$skill",
+        "DNO.Main|$system|field|_selectedUnitQueue||Unity.Entities.EntityQuery",
+        "DNO.Main|$system|method|ScheduleParallelQueueCommandJob|4|Unity.Jobs.JobHandle|$system/Context context, $enqueue enqueueCommand, Unity.Jobs.JobHandle jobHandle, System.Single ecsDeltaTime",
         "DNO.Main|$enqueue|static method|Create|3|$enqueue|System.Boolean isEnqueue, $skill sourceSkill, $kind commandType",
         "DNO.Main|$enqueue|static method|Create|4|$enqueue|System.Boolean isEnqueue, Unity.Entities.Entity target, $skill sourceSkill, $kind commandType",
         "DNO.Main|$queue|field|direction||Unity.Mathematics.float2",
@@ -378,7 +381,10 @@ if($Members){
             throw "Unexpected $loader base type"
         }
     }
-    foreach($control in 'ObjectSelectionSystem','GameStateSystems.UIInputHandler'){
+    if(($parents -ceq ('DNO.Main:'+$system+"/Context`t"+'Utility.SystemJobContext`1<'+$system+'>')).Count -ne 1){
+        throw "Unexpected command context"
+    }
+    foreach($control in 'ObjectSelectionSystem','GameStateSystems.UIInputHandler','FightSystems.UnitCommandSystem'){
         if(($parents -ceq "DNO.Main:Systems.$control`tSystems.SystemBaseSimulation").Count -ne 1){
             throw "Unexpected $control base type"
         }

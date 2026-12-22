@@ -75,9 +75,10 @@ namespace DnoCoop.Il2Cpp
 
         static unsafe P SelectionArray(P value,string name,P[] args)
         {
-            if(!Active.InQuery)throw new Exception("query not owned");
+            if(!Active.InQuery && !Active.JobOpen)throw new Exception("query not owned");
             if(value==(P)650 && !Active.InArray)
             {
+                if(Active.JobOpen && name=="Dispose")throw new Exception("borrowed native query disposed");
                 if(name=="CalculateEntityCount")return Number(Active.SelectionIssue=="large"?100001:Active.Selected.Length);
                 if(name=="Dispose"){Active.InQuery=false;return P.Zero;}
                 if(name=="ToEntityArray" && args[0]==(P)653)

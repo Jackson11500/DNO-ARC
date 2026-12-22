@@ -31,9 +31,11 @@ namespace DnoCoop.Il2Cpp
         // Check target, skill rules, cooldown, garrison range and queue space
         // without casting. Only Commit may enqueue the validated copy.
         ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
-        // Both boxes belong to this synchronous call. Keep queue mode,
-        // formation limits and target identity intact for the original job.
-        CommandResult CommitQueued(CommandEnvelope order,byte slot,IntPtr unitCommand,IntPtr enqueue);
+        // Establish the original per-order selection, navigation, ray and
+        // group scope. Call schedule(context, dependency, ecsDeltaTime) once
+        // inside it. Verify the result and restore the local player's view.
+        CommandResult CommitQueued(CommandEnvelope order,byte slot,IntPtr unitCommand,
+            Action<IntPtr,IntPtr,float> schedule);
         // Borrow UnitQueueCommand for heal and InAttackPoint for AttackPoint.
         // Never retain the boxed pointer.
         CommandResult Commit(CommandEnvelope order,byte slot,IntPtr attack);

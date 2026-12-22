@@ -69,6 +69,21 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // A borrowed query belongs to the original UnitCommandSystem. Only
+        // dispose our temporary array. Never change or dispose its filters.
+        internal ulong[] ReadJobSelection(P manager,P query,int expected)
+        {
+            if(expected<=0 || !N.Bool(N.ValueCall(manager,"IsQueryValid",N.Unbox(query))) ||
+                Count(query)!=expected)throw new InvalidOperationException("Native queue selection mismatch");
+            using(var temp=new N.Ref(N.ExactObject(N.StaticField("Unity.Collections.AllocatorManager","Temp"),allocator)))
+            {
+                var ids=Copy(query,manager,temp.Value,expected,0);
+                if(!N.Bool(N.ValueCall(manager,"IsQueryValid",N.Unbox(query))) || Count(query)!=expected)
+                    throw new InvalidOperationException("Native queue selection changed");
+                return ids;
+            }
+        }
+
         unsafe ulong[] Copy(P query,P manager,P temp,int count,ulong command)
         {
             N.Ref list=null;

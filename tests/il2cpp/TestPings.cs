@@ -64,6 +64,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch(name)
             {
+                case "Systems.FightSystems.UnitCommandSystem":return (P)9910;
                 case "Systems.InputSystems.PlayerInputSystem":return (P)9710;
                 case "Systems.ObjectSelectionSystem":return (P)9730;
                 case "Systems.GameStateSystems.UIInputHandler":return (P)9720;

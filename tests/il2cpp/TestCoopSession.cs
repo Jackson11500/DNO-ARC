@@ -56,6 +56,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.GameStateSystems.GameStateUpdateHandler")return (IntPtr)894;
             if(type==FogType)return (IntPtr)690;
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
+            if(type=="Systems.FightSystems.UnitCommandSystem")return (IntPtr)991;
+            if(type=="Systems.FightSystems.UnitCommandSystem/Context")return (IntPtr)992;
+            if(type=="Systems.FightSystems.UnitCommandSystem/EnqueueCommand")return (IntPtr)990;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
             if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
@@ -164,6 +167,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
+            if(type==(IntPtr)680 && (value==(IntPtr)993 || value==(IntPtr)994))return value;
             if(type==(IntPtr)650 && value==(IntPtr)895)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
@@ -194,6 +198,16 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)992 && name=="get_System")return (IntPtr)991;
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9910)
+                return (IntPtr)(Active.JobFault=="replaced"?0:991);
+            if(value==(IntPtr)991)
+            {
+                if(name=="get_World")return Active.JobFault=="foreign"?(IntPtr)99:Active.Pointer;
+                if(name=="get_Enabled")return (IntPtr)(Active.JobFault=="disabled"?0:1);
+                if(name=="ScheduleParallelQueueCommandJob")return Active.QueueJob(args);
+                throw new Exception("unexpected native queue call");
+            }
             if(value==(IntPtr)969 && name=="get_Length")return (IntPtr)(Active.LoaderFault=="wrong-grid"?5:4);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9770)return (IntPtr)977;
             if(value==(IntPtr)977)
@@ -262,6 +276,21 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)987 || value==(IntPtr)983)return PrefabCall(value,name,args);
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)981 || args[0]==(IntPtr)982))
                 return (IntPtr)(args[0]==(IntPtr)982 && Active.CatalogFault=="gone"?0:1);
+            if(value==(IntPtr)993 || value==(IntPtr)994)
+            {
+                if(!Active.JobOpen)throw new Exception("unowned dependency");
+                if(name=="Complete")
+                {
+                    if(value==(IntPtr)993)Active.BeforeJob=true;
+                    else Active.AfterJob=true;
+                    return IntPtr.Zero;
+                }
+                if(name=="get_IsCompleted")return (IntPtr)((value==(IntPtr)993?
+                    Active.BeforeJob && Active.JobFault!="busy":Active.AfterJob && Active.JobFault!="unfinished")?1:0);
+                throw new Exception("unknown dependency");
+            }
+            if(value==(IntPtr)2 && name=="IsQueryValid" && args.Length==1 && args[0]==(IntPtr)650)
+                return (IntPtr)(Active.JobOpen && Active.JobFault!="query"?1:0);
             if(value==(IntPtr)978 && name=="ToUlong")return (IntPtr)14;
             if(value==(IntPtr)959 && name=="ToUlong")
                 return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);
@@ -369,6 +398,7 @@ namespace DnoCoop.Il2Cpp
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
             }
+            if(v==991 && name=="_selectedUnitQueue")return (IntPtr)650;
             if(v==990)
             {
                 string fault=Active.EnqueueTarget?Active.CombatFault:Active.MoveFault;
@@ -1073,12 +1103,40 @@ static partial class TestCoopSession
             return Full ? ResultCode.QueueFull : ResultCode.Committed;
         }
         public bool EnqueueTarget,EnqueueAppend;
-        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,IntPtr enqueue)
+        internal string JobFault;
+        internal bool JobOpen,BeforeJob,AfterJob;
+        internal int QueueJobs;
+        internal unsafe IntPtr QueueJob(IntPtr[] args)
         {
-            if(!Host || enqueue!=(IntPtr)990 || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
+            if(!Host || !JobOpen || InArray || InQuery || !BeforeJob || AfterJob || args.Length!=4 ||
+                args[0]!=(IntPtr)992 || args[1]!=(IntPtr)990 || args[2]!=(IntPtr)993 ||
+                *(float*)args[3]!=(Paused?0f:.016f))throw new Exception("wrong native scheduler scope");
+            ++QueueJobs;
+            return (IntPtr)994;
+        }
+        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action<IntPtr,IntPtr,float> schedule)
+        {
+            if(!Host || JobOpen || InQuery || InArray || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
                 EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
                 throw new Exception("mismatched unit order and enqueue metadata");
-            return Commit(command,slot,unitCommand);
+            var saved=Selected;
+            JobOpen=true;
+            BeforeJob=AfterJob=false;
+            try
+            {
+                Selected=command.Targets.Select(LocalToken).Reverse().ToArray();
+                if(JobFault=="selection")Selected[0]^=1UL<<32;
+                if(JobFault=="empty")Selected=new ulong[0];
+                if(JobFault=="missing")return new CommandResult{Code=ResultCode.Committed,Applied=1};
+                int before=QueueJobs;
+                float delta=JobFault=="delta"?float.NaN:Paused?0f:.016f;
+                schedule((IntPtr)992,(IntPtr)993,delta);
+                if(JobFault=="duplicate")schedule((IntPtr)992,(IntPtr)993,delta);
+                if(QueueJobs!=before+1 || !AfterJob || InArray || InQuery)
+                    throw new Exception("native job not completed exactly once");
+                return Commit(command,slot,unitCommand);
+            }
+            finally {JobOpen=false;Selected=saved;}
         }
         public CommandResult Commit(CommandEnvelope command,byte slot,IntPtr attack)
         {
@@ -2486,6 +2544,17 @@ static partial class TestCoopSession
             Check(Native.Pins==0 && d.Applied==(fault=="ok"?1:0) && d.Strike==(fault=="ok") &&
                 d.Built==((badCommand || fault=="ok" || fault=="late-fog" || fault=="factory-change" ||
                     fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
+        }
+        foreach(string fault in new[]{"selection","empty","query","busy","foreign","disabled","replaced",
+            "delta","missing","duplicate","unfinished"})
+        {
+            var d=Native.Active=new Driver(true){Enemy=true,JobFault=fault,Selected=new ulong[]{71}};
+            var original=d.Selected;
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+                DeniedSchedule(()=>roster.Commit(attack,1),"reject unsafe job "+fault);
+            Check(Native.Pins==0 && !d.JobOpen && !d.InArray && !d.InQuery && d.Selected==original &&
+                !d.Strike && d.Applied==0 && d.QueueJobs==(fault=="duplicate" || fault=="unfinished"?1:0),
+                "host selection restored and no replay "+fault);
         }
         foreach(string issue in new[]{"full","blocked","prepare","changed","target","skill","kind","group",
             "vector0","vector1","vector2","vector3","queue-empty","queue-mode","queue-target"})

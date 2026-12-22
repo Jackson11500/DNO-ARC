@@ -470,11 +470,113 @@ namespace DnoCoop.Il2Cpp
 
         CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue)
         {
-            var result=world.CommitQueued(order,slot,unit,enqueue);
+            var owner=currentWorld();
+            bool open=true,invoked=false,completed=false,duplicate=false;
+            int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
+            CommandResult result;
+            try
+            {
+                result=world.CommitQueued(order.Freeze(),slot,unit,(context,dependency,delta)=>{
+                    if(thread!=System.Threading.Thread.CurrentThread.ManagedThreadId || !open)
+                        throw new InvalidOperationException("Expired native queue submission");
+                    if(invoked){duplicate=true;throw new InvalidOperationException("Duplicate native queue submission");}
+                    invoked=true;
+                    ScheduleQueue(order,roster,owner,context,dependency,enqueue,delta);
+                    completed=true;
+                });
+            }
+            finally {open=false;}
+            if(duplicate || invoked!=completed || completed!=(result.Code==ResultCode.Committed) ||
+                completed && result.Applied!=order.Targets.Length || !completed && result.Applied!=0)
+                throw new InvalidOperationException("Native queue result mismatch");
             if(roster.Trace!=null && roster.Trace.Sample(31))
                 roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
                     mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
             return result;
+        }
+
+        const string Commands="Systems.FightSystems.UnitCommandSystem",Context=Commands+"/Context",
+            Enqueue=Commands+"/EnqueueCommand",Job="Unity.Jobs.JobHandle",Query="Unity.Entities.EntityQuery";
+        NativeSelection jobSelection;
+
+        static void QueueGuard(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Native queue scope changed");
+        }
+
+        static void CompleteQueue(P job)
+        {
+            N.ValueCall(job,"Complete");
+            QueueGuard(N.Bool(N.ValueCall(job,"get_IsCompleted")));
+        }
+
+        // Only an original, local host command scope can lend the live
+        // Context, including its own formation and command buffers. Neither
+        // fabricate a Context nor append directly to a DynamicBuffer.
+        unsafe void ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P context,P dependency,P enqueue,float delta)
+        {
+            string phase="context";
+            try
+            {
+                check();
+                QueueGuard(host && !disposed && currentWorld()==owner && context!=P.Zero &&
+                    dependency!=P.Zero && delta>=0 && !float.IsInfinity(delta));
+                if(jobSelection==null)
+                {
+                    N.ExactMethod(N.Class(Commands),"ScheduleParallelQueueCommandJob",false,Job,
+                        Context,Enqueue,Job,"System.Single");
+                    N.ExactMethod(N.Class(Job),"Complete",false,"System.Void");
+                    N.ExactMethod(N.Class(Job),"get_IsCompleted",false,"System.Boolean");
+                    N.ExactMethod(N.Class(Manager),"IsQueryValid",false,"System.Boolean",Query);
+                    QueueGuard(N.FieldShape(Commands,"_selectedUnitQueue")==Query);
+                    jobSelection=new NativeSelection();
+                }
+                using(var ctx=new N.Ref(N.ExactObject(context,N.Class(Context))))
+                using(var system=new N.Ref(N.ExactObject(N.Call(ctx.Value,"get_System"),N.Class(Commands))))
+                using(var dep=new N.Ref(N.ExactObject(dependency,N.Class(Job))))
+                {
+                    P instance=system.Value;
+                    QueueGuard(instance!=P.Zero && N.Call(instance,"get_World")==owner &&
+                        N.Call(owner,"GetExistingSystemManaged",N.TypeOf(Commands))==instance &&
+                        N.Bool(N.Call(instance,"get_Enabled")));
+                    phase="dependency";
+                    CompleteQueue(dep.Value);
+                    check();
+                    phase="selection";
+                    using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
+                    using(var query=new N.Ref(N.ExactObject(N.Field(instance,"_selectedUnitQueue"),N.Class(Query))))
+                    {
+                        P m=manager.Value;
+                        int revision=N.Int(N.ValueCall(m,"get_Version"));
+                        QueueGuard(currentWorld()==owner && N.ValueCall(m,"get_World")==owner);
+                        var tokens=new HashSet<ulong>(jobSelection.ReadJobSelection(m,query.Value,order.Targets.Length));
+                        foreach(ulong id in order.Targets)
+                            QueueGuard(tokens.Remove(roster.UnitGeneration(id)));
+                        QueueGuard(tokens.Count==0 && roster.ValidTargets(order) &&
+                            (order.Operation!=Operation.AttackTarget || world.Targetable(order.Target,roster.UnitGeneration(order.Target))));
+                        check();
+                        QueueGuard(currentWorld()==owner && N.Call(ctx.Value,"get_System")==instance &&
+                            N.Call(owner,"GetExistingSystemManaged",N.TypeOf(Commands))==instance &&
+                            N.Bool(N.Call(instance,"get_Enabled")) && N.Call(instance,"get_World")==owner &&
+                            N.Int(N.ValueCall(m,"get_Version"))==revision);
+                    }
+                    phase="schedule";
+                    using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
+                        ctx.Value,N.Unbox(N.ExactObject(enqueue,N.Class(Enqueue))),N.Unbox(dep.Value),(P)(&delta)),N.Class(Job))))
+                    {
+                        phase="complete";
+                        CompleteQueue(fence.Value);
+                    }
+                    check();
+                    QueueGuard(currentWorld()==owner && N.Call(instance,"get_World")==owner);
+                }
+            }
+            catch(Exception ex)
+            {
+                if(roster.Trace!=null)roster.Trace.Event("host-queue-failed",new {phase,order.Sequence,
+                    op=(int)order.Operation,count=order.Targets.Length,error=ex.GetType().Name});
+                throw;
+            }
         }
 
         // Verify the returned value before lending it to the host queue.

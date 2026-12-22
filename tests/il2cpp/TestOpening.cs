@@ -178,6 +178,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==PrefabRegistry && name=="PrefabsMap")return PrefabTable;
             if(type==ClockType && (name=="timeSpeed" || name=="lastTimeSpeed"))return SpeedType;
+            if(type=="Systems.FightSystems.UnitCommandSystem" && name=="_selectedUnitQueue")return "Unity.Entities.EntityQuery";
             if(type=="Systems.GameWorldUnloaderSystem" && name=="_unloadPending")return "System.Boolean";
             if(type=="Systems.GameWorldLoaderSystem" && name=="_worldLoadState")
                 return "Utility.EnumsStorage.WorldLoadState";

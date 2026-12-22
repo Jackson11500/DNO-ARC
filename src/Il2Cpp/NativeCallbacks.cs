@@ -130,8 +130,8 @@ namespace DnoCoop.Il2Cpp
         }
 
         // Only final, exclusively owned, job-free events whose data is on
-        // the command, selection and original formation singleton. Placement
-        // previews still require the typed managed confirmation path.
+        // the command, selection, formation or the current single preview.
+        // Do not infer a farm layout or section route from one ground click.
         int Confirm(ulong id,P world,P producer,ulong serial,ulong revision,P entity)
         {
             if(!Current(id,world) || entity==P.Zero || serial==0)return 0;

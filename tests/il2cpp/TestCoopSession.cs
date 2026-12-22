@@ -77,6 +77,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.InputSystems.PlayerInputSystem")return (IntPtr)971;
             if(type=="Systems.ObjectSelectionSystem")return (IntPtr)973;
             if(type=="Systems.GameStateSystems.UIInputHandler")return (IntPtr)972;
+            if(type==PlacementSystem)return (IntPtr)392;
+            if(type==PlacementSystem+"/ConstructionModeType")return (IntPtr)393;
             if(type=="Systems.GameWorldUnloaderSystem")return (IntPtr)977;
             if(type=="Components.SingletonComponents.CurrentSettingsSingletonManagedWrapper")return (IntPtr)160;
             if(type=="ScriptableObjectDefinitions.MissionConfiguration")return (IntPtr)161;
@@ -207,6 +209,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)11 && value==(IntPtr)997)return value;
             if(type==(IntPtr)680 && (value==(IntPtr)993 || value==(IntPtr)994))return value;
             if(type==(IntPtr)650 && value==(IntPtr)895)return value;
+            if(type==(IntPtr)11 && value==(IntPtr)394 || type==(IntPtr)87 && value==(IntPtr)395)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
@@ -246,6 +249,12 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)992 && name=="get_DestroyEcb")return (IntPtr)996;
             if(value==Active.Pointer && name=="get_TimeSingleton")return (IntPtr)997;
             if(value==(IntPtr)992 && name=="get_System")return (IntPtr)(Active.JobFault=="context"?99:991);
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)3920)
+            {
+                if(!Active.Dispatching || !Active.Bound)throw new Exception("retained local preview");
+                return (IntPtr)(Active.PreviewIssue=="missing"?0:392);
+            }
+            if(value==(IntPtr)392 && name=="get_World")return Active.Pointer;
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9910)
                 return (IntPtr)(Active.JobFault=="replaced"?0:991);
             if(value==(IntPtr)991)
@@ -428,6 +437,8 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)978 && name=="ToUlong")return (IntPtr)14;
             if(value==(IntPtr)959 && name=="ToUlong")
                 return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)394)
+                return (IntPtr)(Active.PreviewIssue=="gone"?0:1);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
                 return (IntPtr)(Active.BarFault=="gone"?0:1);
             if(value==(IntPtr)2 && name=="IsQueryValid" && args.Length==1 && args[0]==(IntPtr)895)
@@ -521,6 +532,15 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==392 && name=="_buildingObjectId")return (IntPtr)395;
+            if(v==392 && name=="_constructionEntity")return (IntPtr)394;
+            if(v==392 && name=="_modeType")return (IntPtr)393;
+            if(v==392 && name=="_isFreeConstruction")return (IntPtr)(Active.PreviewIssue=="grant"?1:0);
+            if(v==392 && name=="_hasDelayDiscardBuild")return (IntPtr)(Active.PreviewIssue=="discard"?1:0);
+            if(v==393 && name=="value__")return Number(Active.PreviewIssue=="multi"?28:27);
+            if(v==394 && name=="m_RawData")return (IntPtr)(Active.PreviewIssue=="alias"?(long)Active.CommandToken:394);
+            if(v==395 && name=="value")return Number(Active.PreviewIssue=="recipe"?331:330);
+            if(v==87 && name=="value" && Active.Dispatching && Active.PreviewFacing!=0)return Number(330);
             if(v==940 && name=="m_RawData")return (IntPtr)(Active.CrewFault=="alias"?1700:Active.Host?1031:2031);
             if(v==941 && name=="m_RawData")return (IntPtr)(Active.CrewFault=="foreign"?1031:Active.Host?1031:2031);
             if(v==942 && name=="m_RawData")return (IntPtr)(long)(Active.CrewFault=="reverse" ||
@@ -2372,6 +2392,18 @@ static partial class TestCoopSession
                         Check(peer.Accepted && queries==peer.Queries,"pause bypasses unrelated unit query host="+peer.Host);
                         peer.Selected=null;
                         Wait(()=>sessions.All(s=>s.TimeState.Paused && !s.AligningPause),poll);
+                        peer.Selected=new[]{peer.Friendly^(1UL<<32)};
+                        foreach(var issue in new[]{"missing","grant","multi","alias","discard","gone","prefab","recipe","facing","invalid"})
+                        {
+                            peer.PreviewIssue=issue;
+                            peer.PreviewFacing=(byte)(issue=="invalid"?4:2);
+                            NoClick(peer,peer.Input("ConstructionCommands.ConstructionBuildCommand",0,0,7,3),poll,
+                                "no quote for foreign or incomplete original preview "+issue+" host="+peer.Host);
+                        }
+                        peer.PreviewIssue=null;
+                        peer.PreviewFacing=0;
+                        peer.Selected=null;
+                        Check(peer.Queries==queries && drivers[0].Quotes==0,"invalid preview neither selects nor charges");
                     }
                     Check(guest.LocalSteps==0 && drivers[0].Applied==0,"no guest simulation or accidental unit orders");
                 }

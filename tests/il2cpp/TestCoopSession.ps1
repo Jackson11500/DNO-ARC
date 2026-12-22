@@ -154,6 +154,13 @@ if($Members){
     foreach($field in 'speed','rotationSpeed','acceleration','speedRotationSlowdown'){
         $wanted.Add("DNO.Main|$agent|field|$field||System.Single".Replace('|',"`t"),0)
     }
+    $placement='Systems.ConstructionSystems.ConstructionSystem'
+    foreach($field in @("_buildingObjectId||Door407.DOTS.Core.Runtime.Components.ObjectId","_constructionEntity||Unity.Entities.Entity",
+        "_modeType||$placement/ConstructionModeType","_isFreeConstruction||System.Boolean","_hasDelayDiscardBuild||System.Boolean")){
+        $wanted.Add("DNO.Main|$placement|field|$field".Replace('|',"`t"),0)
+    }
+    $wanted.Add("DNO.Main|$placement/ConstructionModeType|field|value__||System.Int32".Replace('|',"`t"),0)
+    $wanted.Add("DNO.Main|$placement/ConstructionModeType|field|Single||$placement/ConstructionModeType".Replace('|',"`t"),0)
     $combatCount=$wanted.Count
     foreach($line in @(
         'Unity.Entities|Unity.Entities.EntityManager|method|get_Debug|0|Unity.Entities.EntityManager/EntityManagerDebug',
@@ -594,6 +601,11 @@ if($ProcessPair) {
             ($role -eq 'host' -and ($uploads.Count -ne 0 -or $captures.Count -ne 1 -or $captures[0].line -ge $fog[0].line)) -or
             ($role -eq 'guest' -and ($captures.Count -ne 0 -or $uploads.Count -ne 1 -or $uploads[0].line -ge $fog[0].line))){
             throw "Unverified $role frozen visibility"
+        }
+        $placements=@($rows|Where-Object action -eq 'placement-captured')
+        if(($placements.data.Orientation -join ',') -ne $(if($role -eq 'guest'){'2,3'}else{'3'}) -or
+            @($placements|Where-Object {$_.data.ObjectId -ne 330 -or $_.data.tick -ne 0}).Count -ne 0){
+            throw "Unverified original $role build preview"
         }
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
         $pose=@($rows|Where-Object action -eq 'transform-applied')

@@ -22,6 +22,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static int EnumInt(string type,string name)
         {
+            if(type==PlacementSystem+"/ConstructionModeType" && name=="Single")return 27;
             if(type=="UnityEngine.KeyCode" && name=="J")return 106;
             if(type=="Utility.EnumsStorage.GateParameterType")return name=="Open"?30:31;
             if(type=="Utility.EnumsStorage.UnitQueueCommandType")
@@ -306,9 +307,11 @@ static partial class TestCoopSession
             }
         }
 
+        internal byte PreviewFacing;
+        internal string PreviewIssue;
         internal void EnterInput(NativeInput value)
         {
-            if(Launch!=null && Host && Paused)
+            if(Launch!=null && Paused && (Host || value.Key()=="ConstructionCommands.ConstructionBuildCommand"))
             {
                 if(ProducerEvent.HasValue)throw new Exception("undrained pause input");
                 Accepted=false;

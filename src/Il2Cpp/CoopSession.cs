@@ -784,6 +784,9 @@ namespace DnoCoop.Il2Cpp
                         if(trace.Sample(33))trace.Event("formation-captured",new {input.Serial,count=decoded.Selection.Length,
                             plan.Width,plan.ReferenceCount,plan.Density,groups=plan.Groups.Length});
                     }
+                    if(input.ReadSelected && input.Preview==null && decoded.Preview!=null && trace.Sample(34))
+                        trace.Event("placement-captured",new {input.Serial,input.TownRevision,tick=driver.CompletedTick,
+                            decoded.Preview.ObjectId,decoded.Preview.Orientation});
                     var command=town.Translate(key,decoded);
                     if(command==null)return false;
                     op=(int)command.Operation;

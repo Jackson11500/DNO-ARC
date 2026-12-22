@@ -129,6 +129,73 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        const string Construction="Systems.ConstructionSystems.ConstructionSystem",
+            Mode=Construction+"/ConstructionModeType",ObjectId="Door407.DOTS.Core.Runtime.Components.ObjectId",
+            Facing="Utility.EnumsStorage.OrientationType",Orientation="Components.RawComponents.Orientation";
+
+        static int Recipe(P system)
+        {
+            using(var id=new N.Ref(N.ExactObject(N.Field(system,"_buildingObjectId"),N.Class(ObjectId))))
+                return N.Int(N.ExactObject(N.Field(id.Value,"value"),N.Class("System.Int32")));
+        }
+
+        static bool SinglePlacement(P system)
+        {
+            using(var mode=new N.Ref(N.ExactObject(N.Field(system,"_modeType"),N.Class(Mode))))
+            {
+                int value=N.Int(N.ExactObject(N.Field(mode.Value,"value__"),N.Class("System.Int32")));
+                return value==N.EnumInt(Mode,"Single") && !N.Bool(N.Field(system,"_isFreeConstruction")) &&
+                    !N.Bool(N.Field(system,"_hasDelayDiscardBuild"));
+            }
+        }
+
+        // Read a completed local preview only while its producer owns the
+        // original confirmation. Never create or update ConstructionSystem.
+        // Multi-part, drag and grant modes require their own full recipe.
+        BuildRequest Placement(P manager,P debug,ulong command)
+        {
+            P root=world.Root.Value;
+            P type=N.TypeOf(Construction);
+            P source=N.Call(root,"GetExistingSystemManaged",type);
+            if(source==P.Zero)return null;
+            using(var system=new N.Ref(N.ExactObject(source,N.Class(Construction))))
+            {
+                if(N.Call(system.Value,"get_World")!=root)
+                    throw new InvalidOperationException("Construction preview changed");
+                if(N.FieldShape(Construction,"_buildingObjectId")!=ObjectId ||
+                    N.FieldShape(Construction,"_constructionEntity")!=Entity ||
+                    N.FieldShape(Construction,"_modeType")!=Mode ||
+                    N.FieldShape(Construction,"_isFreeConstruction")!="System.Boolean" ||
+                    N.FieldShape(Construction,"_hasDelayDiscardBuild")!="System.Boolean" ||
+                    N.FieldShape(Mode,"value__")!="System.Int32" ||
+                    N.FieldShape(Orientation,"value")!=Facing || N.FieldShape(Facing,"value__")!="System.Byte")
+                    throw new InvalidOperationException("Construction preview contract");
+                if(!SinglePlacement(source))return null;
+                int recipe=Recipe(source);
+                if(recipe<=0)return null;
+                using(var preview=new N.Ref(N.ExactObject(N.Field(source,"_constructionEntity"),N.Class(Entity))))
+                using(var types=new NativeComponents(new[]{Orientation,ObjectId,Prefab}))
+                {
+                    P e=preview.Value;
+                    ulong token=Token(e);
+                    if(token==0 || token==command || !Exists(manager,e) || types.Has(manager,e,Prefab) ||
+                        !types.Has(manager,e,ObjectId) || !types.Has(manager,e,Orientation))return null;
+                    using(var id=types.Read(debug,e,ObjectId,"Construction preview changed"))
+                        if(N.Int(N.ExactObject(N.Field(id.Value,"value"),N.Class("System.Int32")))!=recipe)return null;
+                    byte facing;
+                    using(var orientation=types.Read(debug,e,Orientation,"Construction preview changed"))
+                    using(var value=new N.Ref(N.ExactObject(N.Field(orientation.Value,"value"),N.Class(Facing))))
+                        facing=N.ComponentByte(N.Field(value.Value,"value__"));
+                    if(facing>3)return null;
+                    if(!world.Matches() || N.Call(root,"GetExistingSystemManaged",type)!=source ||
+                        N.Call(source,"get_World")!=root || !SinglePlacement(source) || Recipe(source)!=recipe ||
+                        Token(N.ExactObject(N.Field(source,"_constructionEntity"),N.Class(Entity)))!=token ||
+                        !Exists(manager,e))throw new InvalidOperationException("Construction preview changed");
+                    return new BuildRequest{ObjectId=recipe,Orientation=facing};
+                }
+            }
+        }
+
         internal bool Read(NativeCommand cmd,Func<ulong,ulong> resolve,Func<NativeInput,bool> submit,out string reason)
         {
             reason="stale-command";
@@ -145,7 +212,7 @@ namespace DnoCoop.Il2Cpp
                 // Command tags may have no storage. Read their type, never a
                 // component payload or an assumed offset for a zero-size tag.
                 P marker=P.Zero;
-                bool independent=false;
+                bool independent=false,build=false;
                 if(components.Has(m,e,View)){reason="preview";return false;}
                 reason="ambiguous-command";
                 foreach(string key in NativeInput.Markers)
@@ -156,7 +223,8 @@ namespace DnoCoop.Il2Cpp
                     marker=N.Class(name);
                     // A teammate may have removed the selected entity while
                     // paused. Time controls never operate on that selection.
-                    independent=key=="TimeControlCommand" || key.StartsWith("SpellCommands.",StringComparison.Ordinal) ||
+                    build=key=="ConstructionCommands.ConstructionBuildCommand";
+                    independent=build || key=="TimeControlCommand" || key.StartsWith("SpellCommands.",StringComparison.Ordinal) ||
                         key=="GateAllOpenCloseCommand" || key=="AutoRepairGlobalCommand";
                 }
                 if(marker==P.Zero){reason="unknown-command";return false;}
@@ -167,6 +235,14 @@ namespace DnoCoop.Il2Cpp
                 using(var modifiers=Optional(m,debug.Value,e,Modifiers))
                 using(var target=Optional(m,debug.Value,e,Target))
                 {
+                    var preview=cmd.Preview;
+                    if(build && cmd.ReadSelected && preview==null)
+                    {
+                        reason="placement-unavailable";
+                        if(point==null || target!=null || direction!=null)return false;
+                        preview=Placement(m,debug.Value,cmd.Token);
+                        if(preview==null)return false;
+                    }
                     reason="stale-selection";
                     // Global actions and ground spells do not consume the
                     // current selection or require an unrelated unit to live.
@@ -206,7 +282,7 @@ namespace DnoCoop.Il2Cpp
                         throw new InvalidOperationException("Command world changed");
                     reason=null;
                     return submit(new NativeInput(cmd.Serial,cmd.World,cmd.TownRevision,marker,Box(point),
-                        Box(parameter),Box(modifiers),ids,id,cmd.Preview,cmd.Formation,false,Box(direction)){Pickable=pickable});
+                        Box(parameter),Box(modifiers),ids,id,preview,cmd.Formation,false,Box(direction)){Pickable=pickable});
                 }
             }
         }

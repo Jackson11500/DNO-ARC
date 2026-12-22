@@ -39,26 +39,27 @@ static partial class TestCoopSession
             Click(d,undo,tick);
             NoClick(d,undo,tick,"replayed host demolition cannot refund twice");
             var input=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,9,3);
-            input.Preview=Build(9,3).Build;
+            d.PreviewFacing=3;
             Click(d,input,tick);
         }
         else
         {
             var input=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,7,3);
-            input.Preview=Build(7,2).Build;
+            d.PreviewFacing=2;
             Click(d,input,tick);
             NoClick(d,input,tick,"replayed guest construction cannot spend twice");
             Wait(()=>d.UiRevision==2,tick);
             if(d.Stock[1]!=20 || d.Stock[2]!=6 || d.Buildings[151].Orientation!=2)
                 throw new Exception("guest price mismatch");
             var extra=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,9,3);
-            extra.Preview=Build(9,3).Build;
+            d.PreviewFacing=3;
             Click(d,extra,tick,ResultCode.InsufficientResources);
             Wait(()=>d.UiRevision==4,tick);
             Check(!d.Buildings.ContainsKey(151) && d.Buildings[152].Orientation==3 &&
                 d.Stock[1]==20 && d.Stock[2]==6,"host replaced cancelled guest building using returned stock");
             Click(d,d.Input("BuildingDestroyCommand",152),tick);
         }
+        d.PreviewFacing=0;
         Wait(()=>d.UiRevision==5,tick);
         Check(d.RetireCalls==4 && d.CommandRetired,"three confirmed actions and one refused replay consumed");
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&

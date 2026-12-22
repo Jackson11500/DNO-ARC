@@ -144,6 +144,7 @@ namespace DnoCoop.Il2Cpp
             return grid;
         }
 
+        internal const string PlacementSystem="Systems.ConstructionSystems.ConstructionSystem";
         internal static readonly string[] VisualNames={"Components.MmAnimationPropertyType","Components.MmAnimationPropertyTime",
             "Components.MmAnimationPropertyLoop","Components.MmAnimationPropertyAttackSpeedModifier",
             "Components.MmAnimationPropertyEmission","Unity.Rendering.DisableRendering","Components.RawComponents.InHold",
@@ -211,6 +212,14 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.ResourceUtility" && name=="EntityContainer")return type+"/CurrentResourceEntityContainer";
             if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")
                 return name=="IsInitialized"?"System.Boolean":"Unity.Entities.Entity";
+            if(type==PlacementSystem)
+            {
+                if(name=="_buildingObjectId")return "Door407.DOTS.Core.Runtime.Components.ObjectId";
+                if(name=="_modeType")return PlacementSystem+"/ConstructionModeType";
+                if(name=="_constructionEntity")return "Unity.Entities.Entity";
+                if(name=="_isFreeConstruction" || name=="_hasDelayDiscardBuild")return "System.Boolean";
+            }
+            if(type==PlacementSystem+"/ConstructionModeType" && name=="value__")return "System.Int32";
             int visual=Array.IndexOf(VisualNames,type);
             if(visual>=0 && visual<=4 && name=="Value" || visual==8)return "System.Single";
             if(visual==7 && name=="navigationLimiter")return VisualNames[8];
@@ -324,6 +333,14 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if(entity==(P)394 && method==receiver && Active.Dispatching)
+            {
+                int kind=(int)component-1000;
+                bool present=kind==83?Active.PreviewIssue!="facing":kind==87 || kind==91 && Active.PreviewIssue=="prefab";
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver==(P)81 && present && (kind==87 || kind==83))return (P)kind;
+                throw new Exception("invalid preview read");
+            }
             if((entity==(P)981 || entity==(P)982) && method==receiver)
             {
                 int key=(int)component-1000;
@@ -608,6 +625,7 @@ namespace DnoCoop.Il2Cpp
             if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;
             if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));
+            if(v==(P)88 && Active.Dispatching && Active.PreviewFacing!=0)return Active.PreviewFacing;
             if(v!=(P)88 || Active.Subject!=57 && Active.Subject!=58)throw new Exception("orientation");
             return Active.Buildings[Active.Subject].Orientation;
         }

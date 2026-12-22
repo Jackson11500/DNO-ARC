@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
         int lines, bytes, skipped;
         // Denied UI gestures must not consume the allowance for valid
         // confirmations and receipts during the same ten-second window.
-        readonly int[] samples=new int[34];
+        readonly int[] samples=new int[35];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -220,6 +220,8 @@ namespace DnoCoop.Il2Cpp
                     case "Native point readback mismatch": reason="ground-readback";break;
                     case "Unit changed without reliable retirement": reason="unit-replaced";break;
                     case "Unregistered unit capture": reason="unknown-actor";break;
+                    case "Construction preview changed": reason="placement-changed";break;
+                    case "Construction preview contract": reason="placement-contract";break;
                     case "Unbound actor clock": reason="actor-clock";break;
                     case "Invalid actor presentation": reason="actor-presentation";break;
                     case "Invalid unit fog": reason="unit-fog";break;

@@ -39,6 +39,7 @@ namespace DnoCoop.Il2Cpp
         bool CaptureContractVerified { get; }
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
+        IOpeningActors OpeningActors {get;set;}
         bool OwnsWorld { get; }
         bool ControlsAllowed { get; }
         // Consume confirmed UI events once, with the revision displayed to the
@@ -533,6 +534,8 @@ namespace DnoCoop.Il2Cpp
             files.VerifyForLoad(loading.Manifest);
             CheckFrozen();
             if(!host)native.SealOpening(files.DirectoryFacts,frame.Value.EntityVersion);
+            native.BindActors();
+            CheckFrozen();
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
                 ()=>native.Handle,native.Index) { Trace=trace };

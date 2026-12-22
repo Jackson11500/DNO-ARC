@@ -525,6 +525,11 @@ static partial class TestCoopSession
             FarmFieldRecord row;
             if(FieldRows.TryGetValue(id,out row))b=row.Building;
             else if(!Buildings.TryGetValue(id,out b))return 0;
+            if(Match!=null && actors!=null && actors.BuildingToken(id,0)!=0)
+            {
+                ++BuildingLookups;
+                return actors.BuildingToken(id,prefab);
+            }
             return prefab==0 || b.ObjectId==prefab?id+(Host?1000UL:2000UL):0;
         }
         public ResultCode QuoteTown(CommandEnvelope c,byte player,out Native.Ref price)

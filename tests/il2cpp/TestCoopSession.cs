@@ -633,7 +633,23 @@ static partial class TestCoopSession
     }
     internal sealed partial class Driver:IWorldHooks,INativeMapWorld,IVisibilityWorld
     {
-        internal bool MenuChanged,SwapOnConnect;
+        internal bool MenuChanged,SwapOnConnect,IgnoreActors;
+        internal int ActorRegistrations,UnitLookups,BuildingLookups;
+        IOpeningActors actors;
+        public IOpeningActors OpeningActors
+        {
+            get{return actors;}
+            set
+            {
+                if(value!=null)
+                {
+                    if(++ActorRegistrations!=1 || value.Generation!=WorldSequence || !OwnsWorld || !Frozen ||
+                        !Host && (!Replica.FrozenAndBound || LocalSteps!=0))throw new Exception("premature actor map");
+                    if(IgnoreActors)return;
+                }
+                actors=value;
+            }
+        }
         internal int CodecChecks,LoadChecks,CaptureChecks;
         public INativeReplicaHooks ReplicaHooks {get{return Host?null:World;}}
         public void Connect(NativeLaunch launch)
@@ -915,6 +931,8 @@ static partial class TestCoopSession
         public ulong EnemyToken {get{return Host ? 103UL : 805UL;}}
         public bool MatchesUnit(ulong id,ulong generation,int objectId,bool enemy)
         {
+            if(Match!=null && actors!=null && actors.UnitToken(id)!=0)
+                return !ChangedSide && UnitGeneration(id)==generation && actors.MatchesUnit(id,generation,objectId,enemy);
             return !ChangedSide && !(ChangeOnStart && World.Starts!=0) && UnitGeneration(id)==generation &&
                 (enemy ? id==71 && objectId==19 : (id==42 || id==420 && Recruit) && objectId==17);
         }
@@ -991,7 +1009,13 @@ static partial class TestCoopSession
             if(Enemy && slice.Contains(71UL))yield return new StateRecord{Id=71,HostTime=Sample,Flags=5,BarFill=EnemyHp/100};
             if(Recruit && slice.Contains(420UL))yield return new StateRecord{Id=420,HostTime=Sample,Flags=1,BarFill=1};
         }
-        public ulong UnitGeneration(ulong id) { return !Bound ? 0UL : id==42 ? Friendly : id==71 && Enemy ? EnemyToken :
+        public ulong UnitGeneration(ulong id) {
+            if(Bound && Match!=null && actors!=null && id==42 && Friendly!=0)
+            {
+                ++UnitLookups;
+                return actors.UnitToken(id);
+            }
+            return !Bound ? 0UL : id==42 ? Friendly : id==71 && Enemy ? EnemyToken :
             id==420 && Recruit ? (Host?1700UL:1900UL) : 0UL; }
         public void DisplayUnit(StateRecord record,ulong generation)
         {
@@ -1319,6 +1343,31 @@ static partial class TestCoopSession
                     log.Contains("opening-display") && !log.Contains("ready-sent") &&
                         (issue=="late"?log.Contains("hello-sent"):!log.Contains("hello-sent"))),
                     "stop before publication or Ready on visual mismatch "+issue);
+                return;
+            }
+            if(fault=="lost-registration")
+            {
+                drivers[1].Released=true;
+                Wait(()=>sessions.All(x=>x.Running),poll);
+                var guest=drivers[1];
+                var old=guest.OpeningActors;
+                guest.OpeningActors=null;
+                Abort(poll,guest,"lost local registration after both ready");
+                DeniedSchedule(()=>old.UnitToken(42),"previous directory unavailable after unload");
+                Check(guest.Applied==0 && guest.LocalSteps==0 && guest.IndexItems==null,
+                    "no input or simulation after losing the local actor map");
+                return;
+            }
+            if(fault=="host-registration" || fault=="guest-registration")
+            {
+                int slot=fault=="host-registration"?0:1;
+                var peer=drivers[slot];
+                drivers[1].Released=peer.IgnoreActors=true;
+                Abort(()=>Wait(()=>sessions[slot].Running,poll),peer,fault);
+                var log=File.ReadAllText(sessions[slot].TracePath);
+                Check(peer.ActorRegistrations==1 && peer.OpeningActors==null && peer.IndexItems==null &&
+                    peer.TimeChanges==0 && drivers[1].LocalSteps==0 && log.Contains("opening-registration") &&
+                    !log.Contains("local-confirmed"),"refused actor directory prevents confirmation "+fault);
                 return;
             }
             if(fault!=null && fault.StartsWith("index-",StringComparison.Ordinal))
@@ -2390,6 +2439,7 @@ static partial class TestCoopSession
         if(handoff || args.Length==0 || focus=="index")
         {
             IndexFailures();
+            Run(2,"host-registration");Run(2,"guest-registration");Run(2,"lost-registration");
             foreach(string fault in new[]{"shape","length","element","swap"})Run(2,"index-"+fault);
         }
         if(handoff || args.Length==0 || focus=="fog")

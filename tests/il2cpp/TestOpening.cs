@@ -531,6 +531,13 @@ static partial class TestCoopSession
             using(index)
             {
                 ++d.Version;
+                IOpeningActors actors=index;
+                Check(actors.Generation==d.WorldSequence && actors.UnitToken(42)==d.Friendly &&
+                    actors.MatchesUnit(42,d.Friendly,17,false) && !actors.MatchesUnit(42,d.Friendly,17,true) &&
+                    !actors.MatchesUnit(42,d.Friendly,18,false) && !actors.MatchesUnit(42,9,17,false) &&
+                    actors.UnitToken(57)==0 && actors.BuildingToken(42,0)==0 && actors.BuildingToken(57,330)==1057 &&
+                    actors.BuildingToken(57,1)==0 && actors.UnitToken(419)==0,
+                    "local generations, prefabs and faction remain distinct after opening release");
                 using(var copy=index.Find(42,d.Friendly,"units"))
                     Check(Native.ReadUInt64(Native.Field(copy.Value,"m_RawData"))==d.Friendly &&
                         index.Find(419,123,"units")==null,"original local actor survives opening release and subsequent world revisions");
@@ -545,6 +552,8 @@ static partial class TestCoopSession
                 reject(()=>index.Find(42,d.Friendly,"units"));
                 index.Dispose();
                 reject(()=>index.Find(419,123,"units"));
+                reject(()=>actors.UnitToken(42));
+                reject(()=>actors.BuildingToken(57,0));
             }
         }
         Check(Native.Pins==pins && d.IndexItems==null && d.IndexReads==1,"index and original boxes released exactly once");

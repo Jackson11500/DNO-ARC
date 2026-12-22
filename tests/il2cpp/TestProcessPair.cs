@@ -121,6 +121,8 @@ static partial class TestCoopSession
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
                 d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==(host?4:3) && d.BarReads==(host?3:2) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
+                d.ActorRegistrations==1 && d.UnitLookups>0 && d.BuildingLookups>0 &&
+                d.OpeningActors.UnitToken(42)==(host?9UL:(1UL<<42)+9) && d.OpeningActors.BuildingToken(57,330)==(host?1057UL:2057UL) &&
                 d.Menu==IntPtr.Zero && d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&
                 launch.CompletedTick==0 && d.LocalSteps==0 && RootDispatch.Active.Simulations==0 &&
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
@@ -182,7 +184,7 @@ static partial class TestCoopSession
         }
         finally
         {
-            Check(d.ReleaseSchedule() && match.Closed && d.IndexItems==null && d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 &&
+            Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null && d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 &&
                 !File.Exists(d.Received),"released private transfer and all world handles");
         }
         // Identify just this run's generated trace. Do not scan previous

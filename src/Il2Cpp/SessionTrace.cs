@@ -167,6 +167,7 @@ namespace DnoCoop.Il2Cpp
                     case "Replica health bar readback mismatch": reason="bar-readback";break;
                     case "Missing opening building view": reason="opening-building-view";break;
                     case "Unexpected new map spells": reason="opening-spells";break;
+                    case "Opening registration mismatch": reason="opening-registration";break;
                     case "Opening index mismatch": reason="opening-index";break;
                     case "Opening entity kind changed": reason="opening-kind";break;
                     case "Parented opening entity": reason="opening-parent";break;

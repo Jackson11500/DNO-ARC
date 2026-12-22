@@ -109,6 +109,24 @@ namespace DnoCoop.Il2Cpp
             trace.Event("opening-index-bound",new {count,revision});
         }
 
+        // Publish only after the final pair check and the local load fence.
+        // A different registration cannot replace an earlier map in place.
+        INativeMapWorld registered;
+        internal void BindActors()
+        {
+            CheckWorld();
+            var game=hooks.Game;
+            if(registered!=null || game.OpeningActors!=null || Index==null || Index.Generation!=sequence ||
+                game.WorldBinding!=binding || !host && (!replica.FrozenAndBound || hooks.SimulatedSteps!=0))
+                throw new InvalidOperationException("Opening registration mismatch");
+            registered=game;
+            game.OpeningActors=Index;
+            if(game.OpeningActors!=Index || hooks.Game!=game || game.WorldBinding!=binding || Index.Generation!=sequence)
+                throw new InvalidOperationException("Opening registration mismatch");
+            CheckWorld();
+            trace.Event("opening-actors-registered",new {generation=sequence,revision=selected.Revision});
+        }
+
         internal void VerifyOrders(MapReplica.Visual[] actors,string phase)
         {
             if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
@@ -197,6 +215,7 @@ namespace DnoCoop.Il2Cpp
             get
             {
                 return !stopped && binding!=null && hooks.WorldBinding==binding && hooks.OwnsWorld &&
+                    (registered==null || hooks.Game==registered && registered.OpeningActors==Index) &&
                     sequence!=0 && hooks.WorldSequence==sequence && binding.Generation==sequence && binding.Matches();
             }
         }
@@ -504,17 +523,23 @@ namespace DnoCoop.Il2Cpp
         {
             if(stopped) return;
             stopped=true;
-            ReleaseOpening();
-            if(Index!=null)
+            try
             {
+                ReleaseOpening();
+                if(Index==null)return;
                 int reads=Index.Reads;
-                Index.Dispose();
-                Index=null;
+                try
+                {
+                    if(registered!=null && registered.OpeningActors==Index)registered.OpeningActors=null;
+                }
+                finally { registered=null;Index.Dispose();Index=null; }
                 trace.Event("opening-index-released",new {reads});
             }
-            // BeginUnload is a signal. UnloadStep still needs the original
-            // inventory and world reference to restore the guarded systems.
-            if(replica==null || replica.Sequence==0)ReleaseBinding();
+            finally
+            {
+                // UnloadStep still needs the guest's original inventory.
+                if(replica==null || replica.Sequence==0)ReleaseBinding();
+            }
         }
     }
 }

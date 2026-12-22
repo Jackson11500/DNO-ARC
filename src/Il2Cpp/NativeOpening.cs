@@ -58,6 +58,17 @@ namespace DnoCoop.Il2Cpp
         }
     }
 
+    // A read-only view of the local opening, available to the original UI
+    // and gameplay adapter after map verification. These tokens are not wire
+    // identifiers or proof of continued life after a unit has been retired.
+    internal interface IOpeningActors
+    {
+        ulong Generation { get; }
+        ulong UnitToken(ulong id);
+        bool MatchesUnit(ulong id,ulong token,int prefab,bool enemy);
+        ulong BuildingToken(ulong id,int prefab);
+    }
+
     // Boxes come from the local save mapping or the local load callback.
     // Never reconstruct an Entity from a network id, index or prefab.
     internal sealed class NativeOpening : IDisposable
@@ -184,14 +195,17 @@ namespace DnoCoop.Il2Cpp
 
         // Copy the actual local Entity values, never the borrowed native map.
         // A single rooted array survives the release of the opening boxes.
-        internal sealed class Index : IDisposable
+        internal sealed class Index : IDisposable,IOpeningActors
         {
             struct Entry
             {
                 internal int Slot;
                 internal ulong Token;
                 internal string Kind;
+                internal int? Prefab;
+                internal bool? Enemy;
             }
+            readonly int owner=Thread.CurrentThread.ManagedThreadId;
             readonly Dictionary<ulong,Entry> slots;
             readonly NativeWorldBinding world;
             N.Ref array;
@@ -208,7 +222,9 @@ namespace DnoCoop.Il2Cpp
                 {
                     int slot=slots.Count;
                     values[slot]=pair.Value.Entity.Value;
-                    slots.Add(pair.Key,new Entry {Slot=slot,Token=pair.Value.Token,Kind=facts.References[(int)pair.Key].Kind});
+                    var saved=facts.References[(int)pair.Key];
+                    slots.Add(pair.Key,new Entry {Slot=slot,Token=pair.Value.Token,Kind=saved.Kind,
+                        Prefab=saved.ObjectId,Enemy=saved.IsEnemy});
                 }
                 try
                 {
@@ -232,6 +248,43 @@ namespace DnoCoop.Il2Cpp
                 P value=N.Call(array.Value,"GetValueImpl",(P)(&slot));
                 Validate(value!=P.Zero && N.ObjectClass(value)==N.Class(Entity));
                 return new N.Ref(value);
+            }
+
+            public ulong Generation
+            {
+                get
+                {
+                    Validate(array!=null && Thread.CurrentThread.ManagedThreadId==owner && world.Matches());
+                    return world.Generation;
+                }
+            }
+
+            // Cheap lookups inside an already fenced operation. The caller
+            // still checks Exists, raw token and components on the actual box.
+            bool Get(ulong id,out Entry entry)
+            {
+                Validate(Thread.CurrentThread.ManagedThreadId==owner && array!=null);
+                return slots.TryGetValue(id,out entry);
+            }
+
+            public ulong UnitToken(ulong id)
+            {
+                Entry item;
+                return Get(id,out item) && item.Kind=="units"?item.Token:0;
+            }
+
+            public bool MatchesUnit(ulong id,ulong token,int prefab,bool enemy)
+            {
+                Entry item;
+                return Get(id,out item) && item.Kind=="units" && item.Token==token &&
+                    item.Prefab==prefab && item.Enemy==enemy;
+            }
+
+            public ulong BuildingToken(ulong id,int prefab)
+            {
+                Entry item;
+                return Get(id,out item) && (item.Kind=="buildings" || item.Kind=="farms") &&
+                    (prefab==0 || item.Prefab==prefab)?item.Token:0;
             }
 
             internal ulong CitizenToken(ulong id)

@@ -500,6 +500,10 @@ if($ProcessPair) {
         $bound=@($rows|Where-Object action -eq 'opening-entities-bound')
         $released=@($rows|Where-Object action -eq 'opening-entities-released')
         $index=@($rows|Where-Object action -eq 'opening-index-bound')
+        $registered=@($rows|Where-Object action -eq 'opening-actors-registered')
+        if($registered.Count -ne 1 -or $registered[0].line -le $index[0].line -or
+            $registered[0].line -ge $initialClock[0].line -or $registered[0].data.generation -ne $start[0].world -or
+            $registered[0].data.revision -ne $start[0].revision){throw "Wrong $role opening registration"}
         $closed=@($rows|Where-Object action -eq 'opening-index-released')
         $mapping=@($rows|Where-Object action -eq 'replica-mapping-copied')
         if($bound.Count -ne 1 -or $bound[0].data.count -ne 3 -or $released.Count -ne 1 -or

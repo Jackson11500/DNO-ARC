@@ -24,6 +24,12 @@ NativeReplicaWorld 在初始化边界解析本局已有的 GameWorldLoaderSystem
 
 NativeBuild 从大厅已有六项文件摘要派生本机游戏和模组指纹，保持原握手值。Room 和 NativeMatch 须使用同一份版本信息。房间提交后，用当前本地 WorldContract 键表和双方确认的 MapContentHash 生成本局清单，换图前的值不得沿用。清单仅表示输入一致，不能替代格式、文件及实际世界复核。TestEntry 使用独立目录和合成文件验证组合顺序，-ProcessPair 使用测试程序及依赖走同一路径，并检验开局时采用客机换图后的内容标识。
 
+## 开图对象登记
+
+在双方各自的冻结世界中，房主从实际采集映射取实体，客机从本地 LoadNavigations 的映射取实体。核验两份载入文件后，在首次暂停回读及发送 Hello 前，游戏适配器通过 OpeningActors 取得本地只读目录。UnitToken、MatchesUnit 和 BuildingToken 提供原始单位、阵营、建筑和田地的初始身份。对象死亡后应由生命周期登记返回已退役，不能用开图目录推断对象仍存活。实际读写保留本机完整代次、EntityManager.Exists 和组件校验。对象编号不写入网络消息。
+
+两端应各出现一次 opening-actors-registered。中途丢失目录会停止该局，退出后原目录不能再次使用。-Scenario index 覆盖拒绝登记、对局中丢失登记和过期读取。双进程测试对同一部队和建筑分别使用不同的本地编号，仍要验证真实游戏映射和新生实体回调。
+
 ## 按改动选择检查
 
 需要 64 位 Windows、.NET Framework 编译器、.NET 8 和项目匹配的本地构建依赖。脚本按 [Il2CppReferences.ps1](../build/Il2CppReferences.ps1) 定位运行库，并从 `artifacts/build/mod` 引用 DnoCoop.Core、DnoCoop.Transport 和 LiteNetLib。公开源码不附带这些二进制文件。

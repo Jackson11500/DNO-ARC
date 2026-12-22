@@ -12,22 +12,80 @@ namespace DnoCoop.Il2Cpp
         internal const string GridType="Unity.Collections.NativeArray`1<System.Int32>";
         internal static P FogField(string member)
         {
-            if(!Active.Host || !Active.Frozen || Active.CurrentBoundary!=RootBoundary.Simulation)
-                throw new Exception("fog map outside host fence");
+            if((Active.Host?!Active.Frozen:!Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0) ||
+                Active.CurrentBoundary!=RootBoundary.Simulation)throw new Exception("fog outside simulation boundary");
+            if(member=="StaticFogComputeBuffer")return (P)691;
+            if(member=="DynamicFogComputeBuffer")return Active.FogFault=="guest-alias"?(P)691:
+                Active.FogFault=="guest-swap" && Active.FogUploads>0?(P)693:(P)692;
             if(member=="FogMapDynamicDependency")return (P)680;
             if(member=="FogMapStatic")return (P)681;
             if(member=="FogMapDynamic")return (P)682;
             throw new Exception(member);
         }
-        internal static P FogCall(P value,string member)
+        internal static P FogObject(P value,string name)
+        {
+            if(Active.Host || !Active.Bound || Active.LocalSteps!=0 ||
+                Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Replica.IsolatedAtBoundary)
+                throw new Exception("unsafe replica fog call");
+            string f=Active.FogFault;
+            if(value==(P)690)
+            {
+                if(name=="get_World")return f=="guest-world"?(P)11:Active.Pointer;
+                if(name=="get_Enabled")return f=="guest-enabled"?(P)1:P.Zero;
+                if(name=="RefreshFogOfWarRenderFeature"){++Active.FogRefresh;return P.Zero;}
+            }
+            else if(value==(P)691 || value==(P)692)
+            {
+                bool live=value==(P)692;
+                if(name=="get_count")return (P)(live && f=="guest-count"?5:4);
+                if(name=="get_stride")return (P)(!live && f=="guest-stride"?8:4);
+                if(name=="IsValid")return live && f=="guest-invalid"?P.Zero:(P)1;
+            }
+            throw new Exception(name);
+        }
+        internal static Ref FogValues(int[] data)
+        {
+            if(Active.Host || data.Length<1 || data.Length>4)throw new Exception("unsafe fog values");
+            int slot=Active.NextFogValue++%2;
+            Active.FogArrays[slot]=(int[])data.Clone();
+            return new Ref((P)(695+slot));
+        }
+        internal static void WriteFog(P view,P buffer,P data,int offset,int count)
+        {
+            bool live=buffer==(P)692;
+            int i=live?1:0;
+            if(Active.Host || Active.GuestWaits==0 || Active.LocalSteps!=0 || !Active.Replica.IsolatedAtBoundary ||
+                (int)view!=(count==4?681:685)+i || (int)buffer!=691+i || (int)data!=695+i ||
+                Active.FogArrays[i].Length!=count || offset<0 || offset+count>4 ||
+                (count<4 && (Active.FogStarts[i]!=offset || Active.FogLengths[i]!=count)))
+                throw new Exception("wrong fog region");
+            if(live && Active.FogFault=="guest-upload")throw new InvalidOperationException("Native fog upload failed");
+            Array.Copy(Active.FogArrays[i],0,live?Active.Visible:Active.Explored,offset,count);
+            Array.Copy(Active.FogArrays[i],0,live?Active.RenderVisible:Active.RenderExplored,offset,count);
+            ++Active.FogUploads;
+            if(live && Active.FogUploads>2)
+            {
+                ++Active.FogWrites;
+                if(Active.FailFog)Active.Visible[offset]^=1;
+            }
+        }
+        internal static unsafe P FogCall(P value,string member,P[] args)
         {
             if(value==(P)680)
             {
-                if(member=="Complete"){++Active.FogFences;return P.Zero;}
+                if(member=="Complete"){if(Active.Host)++Active.FogFences;else ++Active.GuestWaits;return P.Zero;}
                 if(member=="get_IsCompleted")return (P)(Active.FogFault=="job"?0:1);
             }
-            if(Active.FogFences==0)throw new Exception("fog dependency not drained");
-            bool live=value==(P)682;
+            if(Active.FogFences+Active.GuestWaits==0)throw new Exception("fog dependency not drained");
+            bool live=value==(P)682 || value==(P)686;
+            int i=live?1:0;
+            if(member=="GetSubArray")
+            {
+                Active.FogStarts[i]=*(int*)args[0];
+                Active.FogLengths[i]=*(int*)args[1];
+                return (P)(685+i);
+            }
+            if(member=="get_Length" && (int)value>=685)return (P)Active.FogLengths[i];
             if(member=="get_IsCreated")return (P)(live && Active.FogFault=="disposed"?0:1);
             if(member=="get_Length")return (P)(!live && Active.FogFault=="size"?5:4);
             if(member=="ToArray")return (P)(live?684:683);
@@ -35,13 +93,21 @@ namespace DnoCoop.Il2Cpp
         }
         internal static int[] CopyFog(P p,int cells)
         {
-            if(cells!=4 || (p!=(P)683 && p!=(P)684))throw new Exception("fog array");
-            var grid=(int[])(p==(P)683?Active.Explored:Active.Visible).Clone();
-            if(p==(P)684)
+            if(cells<1 || cells>4 || (p!=(P)683 && p!=(P)684))throw new Exception("fog array");
+            bool live=p==(P)684;
+            int[] grid=new int[cells];
+            Array.Copy(live?Active.Visible:Active.Explored,cells==4?0:Active.FogStarts[live?1:0],grid,0,cells);
+            if(live)
             {
                 if(Active.FogFault=="copy")throw new InvalidOperationException("Native fog copy failed");
                 if(Active.FogFault=="late" && Active.FogFences==3)grid[3]^=1;
                 if(Active.FogFault=="version")++Active.Version;
+                if(!Active.Host)
+                {
+                    ++Active.FogReads;
+                    if(Active.FogFault=="guest-late" && Active.FogReads==2)grid[3]^=1;
+                    if(Active.FogFault=="guest-size")return new int[3];
+                }
             }
             return grid;
         }
@@ -50,6 +116,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type==FogType && name.EndsWith("FogComputeBuffer"))return "UnityEngine.ComputeBuffer";
             if(type==FogType)return name=="FogMapDynamicDependency"?"Unity.Jobs.JobHandle":GridType;
             switch(name)
             {

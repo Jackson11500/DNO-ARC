@@ -52,6 +52,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch(name)
             {
+                case FogType:return (P)6900;
                 case "TMPro.TMP_InputField":return (P)6010;
                 case "UnityEngine.UI.InputField":return (P)6011;
                 case "UnityEngine.RectTransform":return (P)6012;

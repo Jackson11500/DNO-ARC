@@ -30,6 +30,12 @@
 
 双方在 hello 和 ready 前分别回读已探索层和当前可见层。客机在 PrepareReplica 前保留独立副本。查看 capture-frozen-fog、frozen-fog-verified、frozen-fog-failed 和 failure，按 phase 与 layer 区分首轮不一致及等待期间漂移。只记录层名和格数。双端都不能靠补零或忽略长度差继续。-Scenario fog 用合成数据核对依赖任务、闭合类型、长度、释放、复制、重复来源、世界漂移、载入改写和后续变化。静态字段、泛型实例、原生复制重载及计算任务完成时机仍待实机验证。
 
+客机在世界隔离且迷雾系统禁用时，通过 NativeFogView 上传初始双层数组。核对现有系统所属的世界、启用位、两个 ComputeBuffer 的身份、格数、步长及可用性。复制给原生地图和渲染缓冲区的数据来自同一份已核验数组。后续只借用变更区域的 GetSubArray 视图，按原偏移上传并回读同一区间。释放包装引用时不释放游戏持有的分配。绝不调用迷雾计算的 OnUpdate。
+
+开局仅客机有 frozen-fog-uploaded，双方都有两次 frozen-fog-verified。开始后的 fog-publish 和 fog-apply 按版本和偏移对照。fog-system 表示系统被启用或换了世界，fog-buffer 表示缓冲区被换掉或规格不符，fog-upload 表示上传失败，fog-display 表示 CPU 地图回读不符。发生部分写入时停止会话并卸载，无本地修补或继续模拟。
+
+离线测试检查空白客机收到初图、暂停中探索和失去视野、非零偏移及相邻格保护、错误上传和系统更换。只核对 CPU 回读、原生调用契约及模拟显存。真实 ComputeBuffer 布局、禁用系统后的刷新资格、渲染管线重建、小地图和实际画面待测。
+
 ## 部队和驻军目标偏好
 
 原版 H 键走 UnitSwitchStateCommand。按 UnitStateCommandType 的枚举名称区分最近、最强、停止和坚守。优先级只在确认时展开塔内人员，与直接选中的部队去重。旧面板、空塔、无可用单位和预览事件不得产生操作。多人可以交叉改变同一支部队的偏好。
@@ -90,6 +96,6 @@
 
 - NativeLaunch 和 NativeReplicaWorld 已对接调度。仍要实现 INativeMapWorld、INativeReplicaHooks 的游戏侧实例，接入更新拦截、非托管系统启用位、原版输入消费和加载器回调。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
 - NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。ReadUnitEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
-- NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算、视野和显示适配仍需接入。
+- NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算、运行中的房主视野读取和其他显示适配仍需接入。
 
 建筑记录按 v112 键 13 的 float2 对应 X、Z 处理，朝向暂限 0 至 3。需用真实地形、施工、城墙及敌方建筑验证这些假设，再核对加载和卸载是否替换默认世界。实机仍保留 ConfigureSelectionOnly，双进程回环没有验证两台电脑上的游戏。

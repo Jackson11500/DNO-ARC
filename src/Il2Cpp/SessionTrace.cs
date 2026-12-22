@@ -180,6 +180,9 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid town revision": reason="town-revision";break;
                     case "Ambiguous town settlement": reason="town-settlement";break;
                     case "Town delivery timeout": reason="town-timeout";break;
+                    case "Invalid native fog buffer": reason="fog-buffer";break;
+                    case "Replica fog system changed": reason="fog-system";break;
+                    case "Native fog upload failed": reason="fog-upload";break;
                     case "Invalid native fog grid": reason="fog-grid";break;
                     case "Invalid native fog dependency": reason="fog-dependency";break;
                     case "Native fog copy failed": reason="fog-copy";break;

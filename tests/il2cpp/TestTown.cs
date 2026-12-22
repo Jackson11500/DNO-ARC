@@ -164,11 +164,11 @@ static partial class TestCoopSession
         public int[] Explored={1,0,1,0},Visible={0,0,1,0};
         public int FogWrites,FogChecks;
         public bool FailFog;
-        public void ReadVisibility(out IReadOnlyList<int> explored,out IReadOnlyList<int> visible)
+        public void ReadVisibility(int offset,int count,out IReadOnlyList<int> explored,out IReadOnlyList<int> visible)
         {
-            ++FogReads;
-            if(FogFault=="guest-late" && FogReads==2)Visible[3]^=1;
-            explored=Explored; visible=FogFault=="guest-size"?new int[3]:Visible;
+            if(offset==0 && count==4){explored=Explored;visible=Visible;return;}
+            explored=new ArraySegment<int>(Explored,offset,count);
+            visible=new ArraySegment<int>(Visible,offset,count);
         }
         public void PresentVisibility(FogRecord p,bool verifyRenderer)
         {
@@ -799,7 +799,7 @@ static partial class TestCoopSession
         Driver h=d[0];
         h.Explored[3]=h.Visible[3]=1;
         Wait(()=>d.All(v=>v.Visible[3]==1 && v.Explored[3]==1),poll);
-        Check(d.Skip(1).All(v=>v.FogWrites==1 && v.FogChecks==1 && v.Paused),"initial fog delta during pause");
+        Check(d.Skip(1).All(v=>v.FogWrites==1 && v.FogRefresh==2 && v.Paused && v.RenderVisible[3]==1 && v.RenderExplored[3]==1),"initial fog delta during pause");
         var build=d[1].Input("ConstructionCommands.ConstructionBuildCommand",0,0,6,3);
         build.Preview=Build(6,1).Build;
         build.ViewUpdate=true;
@@ -842,7 +842,7 @@ static partial class TestCoopSession
         h.Harvest();
         h.Visible[3]=0;
         Wait(()=>d.All(v=>v.Visible[3]==0 && v.Explored[3]==1),poll);
-        Check(d.Skip(1).All(v=>v.FogWrites==2 && v.FogChecks==1 && v.LocalSteps==0) && h.FogWrites==0,
+        Check(d.Skip(1).All(v=>v.FogWrites==2 && v.FogRefresh==2 && v.LocalSteps==0 && v.RenderVisible[3]==0 && v.RenderExplored[3]==1) && h.FogWrites==0,
             "shared vision can recede without leaking or recomputing fog");
         h.Unlocked=true;h.ActiveResearch=-1;h.Tech(true);
         Wait(()=>d.All(v=>v.Stock[1]==30 && v.SourceRemaining==0 && v.Unlocked && v.ActiveResearch==-1),poll);

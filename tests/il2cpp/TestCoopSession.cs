@@ -46,6 +46,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Class(string type)
         {
+            if(type==FogType)return (IntPtr)690;
+            if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Unity.Entities.World")return (IntPtr)1;
             if(type=="Unity.Entities.EntityManager")return (IntPtr)2;
@@ -91,6 +93,8 @@ namespace DnoCoop.Il2Cpp
         {return type;}
         internal static IntPtr ExactObject(IntPtr value,IntPtr type)
         {
+            if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
+                type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
             if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=706))return value;
@@ -107,6 +111,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=690 && (int)value<=692)return FogObject(value,name);
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)6900)return (IntPtr)690;
             if((int)value>=610 && (int)value<=612 || (int)value>=6000)return PingCall(value,name,args);
             if(value!=Active.Pointer)throw new Exception("stale generation");
             if(name=="get_SequenceNumber")return (IntPtr)(long)Active.RawSequence;
@@ -116,7 +122,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
-            if((int)value>=680 && (int)value<=682)return FogCall(value,name);
+            if((int)value>=680 && (int)value<=686)return FogCall(value,name,args);
             if(value==(IntPtr)102 && name=="GetData")return (IntPtr)103;
             if(value==(IntPtr)700)return Loaded(value,name,args);
             if(value==(IntPtr)650 || value==(IntPtr)652)return SelectionArray(value,name,args);
@@ -293,7 +299,7 @@ static partial class TestCoopSession
             Thread.Sleep(4);
         }
     }
-    internal sealed partial class Driver:IWorldHooks,INativeMapWorld
+    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,IVisibilityWorld
     {
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
@@ -341,7 +347,9 @@ static partial class TestCoopSession
         public bool Unloaded {get;set;}
         public int Jobs,Loads;
         public bool ForeignManager,ChangeAtDrain,WrongSchema,Partial,DropIsolation;
-        public int Readbacks,FogFences,FogReads;
+        public int Readbacks,FogFences,FogReads,GuestWaits,FogRefresh,FogUploads,NextFogValue;
+        public int[] RenderExplored=new int[4],RenderVisible=new int[4],FogStarts=new int[2],FogLengths=new int[2];
+        public int[][] FogArrays=new int[2][];
         public string FogFault;
         public bool WrongExplored,WrongBaseline,WrongTerrain,CorruptDuringPrepare;
         string pathToLoad;
@@ -427,8 +435,9 @@ static partial class TestCoopSession
                 throw new InvalidDataException("unverified receipt or duplicate");
             Received=path;
             if(FogFault=="guest-mutate")baseline.Explored[0]^=1;
-            Explored=(int[])baseline.Explored.Clone();
-            Visible=(int[])baseline.Visible.Clone();
+            // A newly loaded guest starts with blank display grids.
+            Explored=new int[4];
+            Visible=new int[4];
             if(CorruptDuringPrepare)baseline.Objects[0].X=Position=14;
         }
         public bool OwnsWorld {get{return Bound;}}
@@ -666,6 +675,9 @@ static partial class TestCoopSession
                 Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
                 string log=File.ReadAllText(sessions[slot].TracePath);
                 string reason=issue=="job"?"fog-dependency":issue=="source"?"fog-source":
+                    issue=="guest-world" || issue=="guest-enabled"?"fog-system":
+                    issue=="guest-alias" || issue=="guest-swap" || issue=="guest-invalid" ||
+                    issue=="guest-count" || issue=="guest-stride"?"fog-buffer":issue=="guest-upload"?"fog-upload":
                     issue=="copy"?"fog-copy":issue=="version"?"frozen-drift":
                     issue=="disposed" || issue=="size" || issue=="shape"?"fog-grid":"fog-drift";
                 bool late=issue=="late" || issue=="guest-late";
@@ -677,6 +689,9 @@ static partial class TestCoopSession
                     Check(log.Contains("frozen-fog-failed") && log.Contains(late?"\"phase\":\"ready\"":"\"phase\":\"hello\"") &&
                         log.Contains(issue=="guest-mutate"?"\"layer\":\"explored\"":"\"layer\":\"visible\"") &&
                         (late || !log.Contains("hello-sent")),"attribute layer and phase "+fault);
+                else if(slot==1)Check(!log.Contains("hello-sent") && peer.FogRefresh==0 &&
+                    peer.FogUploads==(issue=="guest-swap" || issue=="guest-upload"?1:0),
+                    "no render refresh after "+fault);
                 else Check(drivers.All(d=>d.Validated==0 && d.Loads==0) && !log.Contains("host-ready"),
                     "no publication with invalid fog "+fault);
                 return;
@@ -854,9 +869,52 @@ static partial class TestCoopSession
             Wait(()=>sessions.All(s=>s.Running),poll);
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
-                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
+                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players+3*(players-1) &&
+                drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
+                    d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
-                "one world pin and job drain per participant, one native load per guest");
+                "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault=="fogview")
+            {
+                var host=drivers[0];
+                var guest=drivers[1];
+                host.Explored[3]=host.Visible[3]=1;
+                Wait(()=>guest.RenderVisible[3]==1 && guest.RenderExplored[3]==1,poll);
+                host.Visible[3]=0;
+                Wait(()=>guest.RenderVisible[3]==0,poll);
+                Check(guest.FogWrites==2 && guest.FogRefresh==2 && guest.RenderExplored[3]==1 &&
+                    guest.RenderExplored.SequenceEqual(host.Explored) && guest.RenderVisible.SequenceEqual(host.Visible) &&
+                    guest.LocalSteps==0 && host.FogUploads==0 && drivers.All(d=>d.Paused),
+                    "revealed cells become explored while guest simulation stays paused");
+                Native.Active=guest;
+                int pins=Native.Pins;
+                using(var view=new NativeFogView(guest.WorldBinding,4,()=>{if(!guest.Replica.IsolatedAtBoundary)throw new Exception();}))
+                {
+                    view.ApplyInitial(host.Explored,host.Visible);
+                    var region=new FogRecord{Version=9,TotalCells=4,Offset=1,Explored=new[]{1,1},Visible=new[]{1,0}};
+                    view.PresentVisibility(region,false);
+                    System.Collections.Generic.IReadOnlyList<int> history,live;
+                    view.ReadVisibility(1,2,out history,out live);
+                    Check(history.SequenceEqual(region.Explored) && live.SequenceEqual(region.Visible) &&
+                        guest.RenderVisible.SequenceEqual(new[]{0,1,0,0}) && guest.RenderExplored.SequenceEqual(new[]{1,1,1,1}),
+                        "native subarray uploads and reads only requested range");
+                    int writes=guest.FogUploads;
+                    foreach(int offset in new[]{-1,3,int.MaxValue})
+                    {
+                        region.Offset=offset;
+                        try{view.PresentVisibility(region,false);throw new Exception("outside view");}
+                        catch(InvalidOperationException){Check(guest.FogUploads==writes,"no out of range write "+offset);}
+                    }
+                }
+                Check(Native.Pins==pins,"borrowed fog views released without losing session bindings");
+                guest.FailFog=true;
+                int beforeFault=guest.FogWrites;
+                host.Visible[1]=1;
+                Abort(()=>Wait(()=>guest.FogWrites>beforeFault,poll),guest,"live fog readback mismatch");
+                Check(File.ReadAllText(sessions[1].TracePath).Contains("fog-display") && guest.LocalSteps==0,
+                    "corrupt display stops before resuming");
+                return;
+            }
             if(fault!=null && fault.StartsWith("selection",StringComparison.Ordinal))
             {SelectionPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("pickup",StringComparison.Ordinal))
@@ -1416,7 +1474,9 @@ static partial class TestCoopSession
         string focus=scenario?args[1]:null;
         if(handoff || args.Length==0 || focus=="fog")
             foreach(string issue in new[]{"job","shape","size","disposed","copy","source","version",
+                "guest-world","guest-enabled","guest-count","guest-stride","guest-invalid","guest-alias","guest-swap","guest-upload",
                 "guest-mutate","guest-size","guest-late","late"})Run(2,"fog-"+issue);
+        if(args.Length==0 || focus=="fog")Run(2,"fogview");
         if(!handoff)CommandScenarios(focus);
         if(commands || scenario)
         {

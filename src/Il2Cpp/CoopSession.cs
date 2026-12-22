@@ -27,7 +27,7 @@ namespace DnoCoop.Il2Cpp
 
     // The game supplies content and the installed input interceptors. It
     // cannot declare a root boundary, clock tick or successful simulation.
-    internal interface INativeMapWorld : IBattleWorld, ITownWorld, IVisibilityWorld
+    internal interface INativeMapWorld : IBattleWorld, ITownWorld, IVisibilitySource
     {
         bool Armed(bool host, LobbySelection selection);
         bool InputIntercepted { get; }
@@ -88,6 +88,7 @@ namespace DnoCoop.Il2Cpp
         FrozenFrame? frame;
         MapReplica.Visual[] frozenUnits;
         FrozenVisibility frozenFog;
+        NativeFogView fogView;
         ulong simulated;
         readonly WorldFiles files;
         readonly int saveVersion, fogCells;
@@ -287,7 +288,8 @@ namespace DnoCoop.Il2Cpp
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
-            frozenFog.Verify(phase,host,game,CheckFrozen,trace);
+            if(!host && !confirmed)frozenFog.Apply(files.Baseline,fogView,trace);
+            frozenFog.Verify(phase,host,host?(IVisibilitySource)game:fogView,CheckFrozen,trace);
         }
 
         void CaptureHost()
@@ -479,7 +481,9 @@ namespace DnoCoop.Il2Cpp
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
                 ()=>native.Handle) { Trace=trace };
             town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening);
-            visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,game,CheckOwnership,trace);
+            if(!host)fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);
+            visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,
+                host?(IVisibilitySource)game:fogView,CheckOwnership,trace);
             VerifyFrozenUnits("hello");
             files.ReleaseBaseline();
             CheckFrozen();
@@ -790,6 +794,7 @@ namespace DnoCoop.Il2Cpp
         {
             try
             {
+                if(fogView!=null)fogView.Dispose();
                 if(pings!=null)pings.Dispose();
                 if(inputReader!=null)inputReader.Dispose();
                 if(units!=null)units.Dispose();

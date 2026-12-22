@@ -46,6 +46,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownMarket.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeFogView.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeSelection.cs'
 $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
@@ -123,6 +124,17 @@ if($Members){
         'Unity.Entities|Unity.Entities.EntityQuery|method|CalculateEntityCount|0|System.Int32',
         'Unity.Entities|Unity.Entities.EntityQuery|method|Dispose|0|System.Void',
         'UnityEngine.ManagedKernelModule|Unity.Collections.AllocatorManager|field|Temp||Unity.Collections.AllocatorManager/AllocatorHandle',
+        'Unity.Entities|Unity.Entities.World|method|GetExistingSystemManaged|1|Unity.Entities.ComponentSystemBase|System.Type type',
+        'Unity.Entities|Unity.Entities.ComponentSystemBase|method|get_World|0|Unity.Entities.World',
+        'Unity.Entities|Unity.Entities.ComponentSystemBase|method|get_Enabled|0|System.Boolean',
+        'DNO.Main|Systems.FogOfWarCalculationSystem|method|RefreshFogOfWarRenderFeature|0|System.Void',
+        'UnityEngine.CoreModule|UnityEngine.ComputeBuffer|method|IsValid|0|System.Boolean',
+        'UnityEngine.CoreModule|UnityEngine.ComputeBuffer|method|get_count|0|System.Int32',
+        'UnityEngine.CoreModule|UnityEngine.ComputeBuffer|method|get_stride|0|System.Int32',
+        'UnityEngine.CoreModule|UnityEngine.ComputeBuffer|method|SetData|4|System.Void|System.Array data, System.Int32 managedBufferStartIndex, System.Int32 computeBufferStartIndex, System.Int32 count',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|GetSubArray|2|#23405|System.Int32 start, System.Int32 length',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|CopyFrom|1|System.Void|#33769 array',
+        'mscorlib|System.Runtime.InteropServices.Marshal|static method|Copy|4|System.Void|System.IntPtr source, System.Int32[] destination, System.Int32 startIndex, System.Int32 length',
         'UnityEngine.ManagedKernelModule|Unity.Jobs.JobHandle|method|Complete|0|System.Void',
         'UnityEngine.ManagedKernelModule|Unity.Jobs.JobHandle|method|get_IsCompleted|0|System.Boolean',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|ToArray|0|#33769',
@@ -272,7 +284,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 25$') -or !($lines -match '^Checks passed 17$')){
+    if(!($lines -match '^Guest checks passed 26$') -or !($lines -match '^Checks passed 18$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -311,6 +323,15 @@ if($ProcessPair) {
         $rows=@(Get-Content -LiteralPath $path -Encoding UTF8 | ForEach-Object {ConvertFrom-Json -InputObject $_})
         $start=@($rows|Where-Object action -eq 'synchronized-paused')
         $checks=@($rows|Where-Object action -eq 'frozen-units-verified')
+        $fog=@($rows|Where-Object action -eq 'frozen-fog-verified')
+        $uploads=@($rows|Where-Object action -eq 'frozen-fog-uploaded')
+        $captures=@($rows|Where-Object action -eq 'capture-frozen-fog')
+        if($fog.Count -ne 2 -or ($fog.data.phase -join ',') -ne 'hello,ready' -or
+            ($fog.data.cells -join ',') -ne '4,4' -or $fog[1].line -ge $start[0].line -or
+            ($role -eq 'host' -and ($uploads.Count -ne 0 -or $captures.Count -ne 1 -or $captures[0].line -ge $fog[0].line)) -or
+            ($role -eq 'guest' -and ($captures.Count -ne 0 -or $uploads.Count -ne 1 -or $uploads[0].line -ge $fog[0].line))){
+            throw "Unverified $role frozen visibility"
+        }
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
@@ -378,6 +399,7 @@ if($ProcessPair) {
             MapBytes=$directory[0].data.bytes;Rebuilds=$rebuilt.Count;FrozenTick=$start[0].frozenTick
             Buildings=$town[0].data.buildings;BuildingChecks=$buildings.Count
             Defense=$prefs.data.filter;AcceptedInputs=$accepted.Count;Wood=$stock.data.wood;Stone=$stock.data.stone;TownRevisions=$stock.Count
+            FogChecks=$fog.Count;FogCells=$fog[0].data.cells;FogUploads=$uploads.Count
             UnitChecks=$checks.Count;PauseTicks=$ticks;Damage=$hits[0].data;LocalSteps=$rows[-1].localSteps
             Retirements=$rows[-1].data.retirements}
     }

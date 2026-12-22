@@ -10,9 +10,13 @@ namespace DnoCoop.Il2Cpp
 {
     // Complete the native fog dependency before lending the lists. The
     // replica updates only the two display grids and their renderer binding.
-    internal interface IVisibilityWorld
+    internal interface IVisibilitySource
     {
-        void ReadVisibility(out IReadOnlyList<int> explored,out IReadOnlyList<int> visible);
+        void ReadVisibility(int offset,int count,out IReadOnlyList<int> explored,out IReadOnlyList<int> visible);
+    }
+
+    internal interface IVisibilityWorld : IVisibilitySource
+    {
         void PresentVisibility(FogRecord region,bool verifyRenderer);
     }
 
@@ -20,7 +24,7 @@ namespace DnoCoop.Il2Cpp
     // compute buffers nor the jobs' working double buffers are transferable.
     internal sealed class FrozenVisibility
     {
-        const string Fog="Systems.FogOfWarCalculationSystem", Job="Unity.Jobs.JobHandle",
+        internal const string Fog="Systems.FogOfWarCalculationSystem", Job="Unity.Jobs.JobHandle",
             ArrayShape="Unity.Collections.NativeArray`1<System.Int32>";
         readonly int[] explored,visible;
 
@@ -32,9 +36,12 @@ namespace DnoCoop.Il2Cpp
             visible=host?baseline.Visible:(int[])baseline.Visible.Clone();
         }
 
-        static int[] Layer(string field,int cells)
+        // A subarray is a borrowed view. Releasing the box must never call
+        // NativeArray.Dispose on the original allocation or on the slice.
+        internal static unsafe N.Ref Slice(string field,int cells,int offset,int count)
         {
-            if(N.FieldShape(Fog,field)!=ArrayShape)throw new InvalidOperationException("Invalid native fog grid");
+            if(cells<1 || cells>4194304 || offset<0 || count<1 || count>cells || offset>cells-count ||
+                N.FieldShape(Fog,field)!=ArrayShape)throw new InvalidOperationException("Invalid native fog grid");
             using(var map=new N.Ref(N.StaticField(Fog,field)))
             {
                 P value=map.Value,type=N.ObjectClass(value);
@@ -45,12 +52,27 @@ namespace DnoCoop.Il2Cpp
                 N.ExactMethod(type,"ToArray",false,"System.Int32[]");
                 if(!N.Bool(N.ValueCall(value,"get_IsCreated")) || N.Int(N.ValueCall(value,"get_Length"))!=cells)
                     throw new InvalidOperationException("Invalid native fog grid");
-                using(var copy=new N.Ref(N.ValueCall(value,"ToArray")))
-                    return N.CopyFog(copy.Value,cells);
+                if(count==cells)return new N.Ref(value);
+                N.ExactMethod(type,"GetSubArray",false,ArrayShape,"System.Int32","System.Int32");
+                var slice=new N.Ref(N.ExactObject(N.ValueCall(value,"GetSubArray",(P)(&offset),(P)(&count)),type));
+                try
+                {
+                    if(!N.Bool(N.ValueCall(slice.Value,"get_IsCreated")) || N.Int(N.ValueCall(slice.Value,"get_Length"))!=count)
+                        throw new InvalidOperationException("Invalid native fog grid");
+                    return slice;
+                }
+                catch {slice.Dispose();throw;}
             }
         }
 
-        static void ReadHost(int cells,Action check,out int[] history,out int[] live)
+        internal static int[] Layer(string field,int cells,int offset,int count)
+        {
+            using(var slice=Slice(field,cells,offset,count))
+            using(var copy=new N.Ref(N.ValueCall(slice.Value,"ToArray")))
+                return N.CopyFog(copy.Value,count);
+        }
+
+        internal static void Complete(int cells,Action check)
         {
             check();
             if(cells<1 || cells>4194304 || N.FieldShape(Fog,"FogMapDynamicDependency")!=Job)
@@ -66,8 +88,13 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException("Invalid native fog dependency");
             }
             check();
-            history=Layer("FogMapStatic",cells);
-            live=Layer("FogMapDynamic",cells);
+        }
+
+        static void ReadHost(int cells,Action check,out int[] history,out int[] live)
+        {
+            Complete(cells,check);
+            history=Layer("FogMapStatic",cells,0,cells);
+            live=Layer("FogMapDynamic",cells,0,cells);
             check();
         }
 
@@ -81,7 +108,16 @@ namespace DnoCoop.Il2Cpp
             baseline.Visible=live;
         }
 
-        internal void Verify(string phase,bool host,IVisibilityWorld world,Action check,SessionTrace trace)
+        internal void Apply(MapReplica offered,NativeFogView view,SessionTrace trace)
+        {
+            Compare("hello","explored",explored,offered.Explored,trace);
+            Compare("hello","visible",visible,offered.Visible,trace);
+            trace.Mark("bind-frozen-fog",new {cells=visible.Length});
+            view.ApplyInitial(explored,visible);
+            trace.Mark("frozen-fog-uploaded",new {cells=visible.Length});
+        }
+
+        internal void Verify(string phase,bool host,IVisibilitySource world,Action check,SessionTrace trace)
         {
             IReadOnlyList<int> history,live;
             trace.Mark("check-frozen-fog",new {phase,cells=visible.Length});
@@ -95,7 +131,7 @@ namespace DnoCoop.Il2Cpp
             else
             {
                 check();
-                world.ReadVisibility(out history,out live);
+                world.ReadVisibility(0,visible.Length,out history,out live);
                 check();
             }
             Compare(phase,"explored",explored,history,trace);
@@ -122,14 +158,15 @@ namespace DnoCoop.Il2Cpp
     {
         readonly uint epoch;
         readonly int cells;
-        readonly IVisibilityWorld world;
+        readonly IVisibilitySource world;
+        readonly IVisibilityWorld display;
         readonly Action check;
         readonly SessionTrace trace;
         readonly FogSender sender;
         readonly FogVersions versions;
         readonly Queue<FogRecord> pending=new Queue<FogRecord>();
 
-        internal VisibilitySession(bool host,uint epoch,MapReplica baseline,IVisibilityWorld world,
+        internal VisibilitySession(bool host,uint epoch,MapReplica baseline,IVisibilitySource world,
             Action check,SessionTrace trace)
         {
             this.epoch=epoch;
@@ -138,7 +175,12 @@ namespace DnoCoop.Il2Cpp
             this.trace=trace;
             cells=baseline.Explored.Length;
             if(host)sender=new FogSender(baseline.Explored,baseline.Visible);
-            else versions=new FogVersions(cells);
+            else
+            {
+                display=world as IVisibilityWorld;
+                if(display==null)throw new InvalidOperationException("Replica fog system changed");
+                versions=new FogVersions(cells);
+            }
         }
 
         internal bool Receive(Channel channel,Packet p)
@@ -160,11 +202,11 @@ namespace DnoCoop.Il2Cpp
                     region.Version,region.Offset, cells=region.Visible.Length, total=cells });
         }
 
-        void Read(out IReadOnlyList<int> explored,out IReadOnlyList<int> visible)
+        void Read(int offset,int count,out IReadOnlyList<int> explored,out IReadOnlyList<int> visible)
         {
             check();
-            world.ReadVisibility(out explored,out visible);
-            if(explored==null || visible==null || explored.Count!=cells || visible.Count!=cells)
+            world.ReadVisibility(offset,count,out explored,out visible);
+            if(explored==null || visible==null || explored.Count!=count || visible.Count!=count)
                 throw new InvalidDataException("Invalid visibility update");
             check();
         }
@@ -176,7 +218,7 @@ namespace DnoCoop.Il2Cpp
             {
                 int credits=128-transport.ReliableQueued(Channel.Bootstrap);
                 if(credits<=0)return;
-                Read(out explored,out visible);
+                Read(0,cells,out explored,out visible);
                 foreach(var region in sender.Capture(explored,visible,credits))
                 {
                     transport.Send(Channel.Bootstrap,Protocol.Encode(new Packet {
@@ -193,12 +235,12 @@ namespace DnoCoop.Il2Cpp
                     var region=pending.Dequeue();
                     // Compare the rendered data to the original packet, even
                     // if a binding retains or mutates its own staging arrays.
-                    world.PresentVisibility(new FogRecord { Version=region.Version,TotalCells=cells,
+                    display.PresentVisibility(new FogRecord { Version=region.Version,TotalCells=cells,
                         Offset=region.Offset, Explored=(int[])region.Explored.Clone(),
                         Visible=(int[])region.Visible.Clone() },trace.FogRegions==0);
-                    Read(out explored,out visible);
+                    Read(region.Offset,region.Visible.Length,out explored,out visible);
                     for(int i=0;i<region.Visible.Length;i++)
-                        if(explored[region.Offset+i]!=region.Explored[i] || visible[region.Offset+i]!=region.Visible[i])
+                        if(explored[i]!=region.Explored[i] || visible[i]!=region.Visible[i])
                             throw new InvalidOperationException("Visibility display mismatch");
                     Record(region);
                 }

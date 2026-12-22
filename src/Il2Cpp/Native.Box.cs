@@ -69,6 +69,62 @@ namespace DnoCoop.Il2Cpp
             return result;
         }
 
+        // The caller owns only the managed transfer array and the boxed
+        // NativeArray view. Never free or resize the game's backing storage.
+        internal static Ref FogValues(int[] data)
+        {
+            if(data==null || data.Length==0 || data.Length>4194304)
+                throw new InvalidOperationException("Invalid native fog grid");
+            P method=ExactMethod(Class("System.Runtime.InteropServices.Marshal"),"Copy",true,"System.Void",
+                "System.IntPtr","System.Int32[]","System.Int32","System.Int32");
+            int length=data.Length;
+            var result=new Ref(Need(il2cpp_array_new(Class("System.Int32"),(UIntPtr)(uint)length),"fog values"));
+            try
+            {
+                P array=ExactObject(result.Value,ParameterClass(method,1));
+                if(Int(Call(array,"get_Length"))!=length)throw new InvalidOperationException("Invalid native fog grid");
+                fixed(int* source=data)
+                {
+                    P error,address=(P)source;
+                    int start=0;
+                    P* args=stackalloc P[4];
+                    args[0]=(P)(&address);
+                    args[1]=array;
+                    args[2]=(P)(&start);
+                    args[3]=(P)(&length);
+                    il2cpp_runtime_invoke(method,P.Zero,args,out error);
+                    if(error!=P.Zero)throw new InvalidOperationException("Native fog copy failed");
+                }
+                return result;
+            }
+            catch {result.Dispose();throw;}
+        }
+
+        internal static void WriteFog(P view,P buffer,P data,int offset,int count)
+        {
+            P copy=ExactMethod(ObjectClass(view),"CopyFrom",false,"System.Void","System.Int32[]");
+            P upload=ExactMethod(Class("UnityEngine.ComputeBuffer"),"SetData",false,"System.Void",
+                "System.Array","System.Int32","System.Int32","System.Int32");
+            ExactObject(buffer,Class("UnityEngine.ComputeBuffer"));
+            ExactObject(data,ParameterClass(copy,0));
+            if(offset<0 || count<1 || count>4194304 || offset>4194304-count ||
+                !Bool(ValueCall(view,"get_IsCreated")) || Int(ValueCall(view,"get_Length"))!=count ||
+                Int(Call(data,"get_Length"))!=count || !Bool(Call(buffer,"IsValid")) ||
+                Int(Call(buffer,"get_stride"))!=4 || Int(Call(buffer,"get_count"))<offset+count)
+                throw new InvalidOperationException("Invalid native fog buffer");
+            P error;
+            il2cpp_runtime_invoke(copy,Unbox(view),&data,out error);
+            if(error!=P.Zero)throw new InvalidOperationException("Native fog copy failed");
+            int start=0;
+            P* args=stackalloc P[4];
+            args[0]=data;
+            args[1]=(P)(&start);
+            args[2]=(P)(&offset);
+            args[3]=(P)(&count);
+            il2cpp_runtime_invoke(upload,buffer,args,out error);
+            if(error!=P.Zero)throw new InvalidOperationException("Native fog upload failed");
+        }
+
         // An exact overload lookup is also needed for ReadOnly(System.Type)
         // and CreateEntityQuery(ComponentType[]) on the current ECS runtime.
         internal static P ExactMethod(P klass, string name, bool isStatic, string result, params string[] args)

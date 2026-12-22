@@ -644,6 +644,23 @@ static partial class TestCoopSession
             }
             ++World.Starts;
         }
+        internal int PauseInputFrame=-1;
+        internal bool NoRawInput;
+        internal void PausedUpdate(int id)
+        {
+            if(!Host || !Paused || Launch==null || Launch.InHostStep || !Launch.Session.Running ||
+                Launch.Session.AligningPause || CurrentBoundary!=RootBoundary.Simulation || NoRawInput ||
+                id!=971+InputCalls%3 || (id==971 && PauseInputFrame==Frames))
+                throw new Exception("wrong original host pause window");
+            ++InputCalls;
+            PauseInputFrame=Frames;
+            if(id!=972 || !ProducerEvent.HasValue)return;
+            var value=ProducerEvent.Value;
+            ProducerEvent=null;
+            Producing=true;
+            try {Accepted=Confirm(value);}
+            finally {Producing=false;}
+        }
         internal int InputCalls;
         internal NativeInput? ProducerEvent;
         internal int MatrixCount;

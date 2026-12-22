@@ -305,7 +305,13 @@ static partial class TestCoopSession
 
         internal void EnterInput(NativeInput value)
         {
-            if(Launch!=null)Accepted=Confirm(value);
+            if(Launch!=null && Host && Paused)
+            {
+                if(ProducerEvent.HasValue)throw new Exception("undrained pause input");
+                Accepted=false;
+                ProducerEvent=value;
+            }
+            else if(Launch!=null)Accepted=Confirm(value);
             else NextInput=value;
         }
         internal ulong DuplicateToken;

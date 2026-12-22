@@ -59,6 +59,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
             if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
+            if(type=="Systems.InputSystems.PlayerInputSystem")return (IntPtr)971;
+            if(type=="Systems.ObjectSelectionSystem")return (IntPtr)973;
             if(type=="Systems.GameStateSystems.UIInputHandler")return (IntPtr)972;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
@@ -199,10 +201,17 @@ namespace DnoCoop.Il2Cpp
                 if(name=="Update"){Active.UpdateScene(value);return IntPtr.Zero;}
                 throw new Exception("unknown scene call");
             }
-            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9720)
-                return (IntPtr)972;
-            if(value==(IntPtr)972 && name=="get_World")return Active.Pointer;
-            if(value==(IntPtr)972 && name=="get_Enabled")return (IntPtr)1;
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" &&
+                (args[0]==(IntPtr)9710 || args[0]==(IntPtr)9720 || args[0]==(IntPtr)9730))
+                return (IntPtr)((int)args[0]/10);
+            if((int)value>=971 && (int)value<=973)
+            {
+                if(name=="get_World")return Active.Pointer;
+                if(name=="get_Enabled")return (IntPtr)(Active.NoRawInput && (int)value==971?0:1);
+                if(name=="get_SystemHandle")return (IntPtr)((int)value+3);
+                if(name=="Update"){Active.PausedUpdate((int)value);return IntPtr.Zero;}
+                throw new Exception("unexpected host input call");
+            }
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9560)
                 return (IntPtr)(Active.LoaderFault=="missing" || Active.LoaderFault=="lost" &&
                     Active.LoaderUpdates>0 ? 0 : 956);
@@ -237,6 +246,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=974 && (int)value<=976 && name=="ToUlong")return value;
             if(value==(IntPtr)959 && name=="ToUlong")
                 return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
@@ -771,6 +781,7 @@ static partial class TestCoopSession
         {
             if(!Host || Paused || !Bound)throw new Exception("simulation outside authority");
             if(Skip)return false;
+            if(Launch!=null && PauseInputFrame==Frames)throw new Exception("duplicate input on resume");
             if(ProducerEvent.HasValue)
             {
                 if(Launch==null || !Host || CurrentBoundary!=RootBoundary.Simulation)

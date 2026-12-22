@@ -137,19 +137,101 @@ namespace DnoCoop.Il2Cpp
         }
 
         bool hostProducer;
+        IntPtr pausedProducer;
+        bool pausedDispatch,pausedVerified;
+        internal bool InHostStep {get{return host && authority!=null && authority.InOriginalStep;}}
+        bool ProducerWindow(IntPtr sender)
+        {
+            return InHostStep || (pausedDispatch && pausedProducer==sender && sender!=IntPtr.Zero &&
+                CurrentBoundary==RootBoundary.Simulation && session.Running &&
+                !session.AligningPause && session.TimeState.Paused && authority.SchedulingFrozen);
+        }
+
+        // The host does not dispatch SimulationSystemGroup while paused.
+        // Keep only the original local input chain alive. No ECS jobs or
+        // buffers are replayed here on behalf of gameplay processors.
+        static readonly string[] InputTypes={"Systems.InputSystems.PlayerInputSystem",
+            "Systems.GameStateSystems.UIInputHandler","Systems.ObjectSelectionSystem"};
+
+        void CheckPaused()
+        {
+            Require(Owner && host && !busy && Armed(true,selected) && OwnsWorld && session!=null &&
+                session.Running && session.TimeState.Paused && !session.AligningPause && game.ControlsAllowed &&
+                authority.SchedulingFrozen && CurrentBoundary==RootBoundary.Simulation && !InHostStep);
+        }
+
+        ulong InputHandle(IntPtr instance,string type)
+        {
+            IntPtr root=binding.Root.Value;
+            Require(instance!=IntPtr.Zero && Native.ExactObject(instance,Native.Class(type))==instance &&
+                Native.Call(root,"GetExistingSystemManaged",Native.TypeOf(type))==instance &&
+                Native.Call(instance,"get_World")==root);
+            using(var handle=new Native.Ref(Native.Call(instance,"get_SystemHandle")))
+            {
+                var value=Native.ReadUInt64(Native.ValueCall(handle.Value,"ToUlong"));
+                Require(value!=0);
+                return value;
+            }
+        }
+
+        internal int ReadPausedInput()
+        {
+            Require(!pausedDispatch);
+            CheckPaused();
+            if(!pausedVerified)
+            {
+                Native.ExactMethod(Native.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                pausedVerified=true;
+            }
+            pausedDispatch=true;
+            var systems=new Native.Ref[InputTypes.Length];
+            var handles=new ulong[systems.Length];
+            try
+            {
+                int enabled=0;
+                for(int i=0;i<systems.Length;++i)
+                {
+                    string type=InputTypes[i];
+                    var value=Native.Call(binding.Root.Value,"GetExistingSystemManaged",Native.TypeOf(type));
+                    systems[i]=new Native.Ref(value);
+                    handles[i]=InputHandle(value,type);
+                    for(int j=0;j<i;++j)Require(handles[j]!=handles[i]);
+                    if(Native.Bool(Native.Call(value,"get_Enabled")))enabled|=1<<i;
+                }
+                CheckPaused();
+                if(enabled!=7)return enabled;
+                for(int i=0;i<systems.Length;++i)
+                {
+                    var instance=systems[i].Value;
+                    Require(InputHandle(instance,InputTypes[i])==handles[i] &&
+                        Native.Bool(Native.Call(instance,"get_Enabled")));
+                    if(i==1)pausedProducer=instance;
+                    try {Native.Call(instance,"Update");}
+                    finally {pausedProducer=IntPtr.Zero;}
+                    CheckPaused();
+                    Require(InputHandle(instance,InputTypes[i])==handles[i]);
+                }
+                return enabled;
+            }
+            finally
+            {
+                pausedDispatch=false;
+                foreach(var value in systems)if(value!=null)value.Dispose();
+            }
+        }
         internal bool InsideHostInput
         {
-            get {return Owner && host && hostProducer && !failed && !stopping && authority.InOriginalStep;}
+            get {return Owner && host && hostProducer && !failed && !stopping && ProducerWindow(pausedProducer);}
         }
 
         bool HostProducer(IntPtr sender)
         {
             const string type="Systems.GameStateSystems.UIInputHandler";
-            if(sender==IntPtr.Zero || !host || authority==null || !authority.InOriginalStep)return false;
+            if(sender==IntPtr.Zero || !host || authority==null || !ProducerWindow(sender))return false;
             IntPtr root=binding.Root.Value;
             return Native.Call(root,"GetExistingSystemManaged",Native.TypeOf(type))==sender &&
                 Native.ExactObject(sender,Native.Class(type))==sender && Native.Call(sender,"get_World")==root &&
-                Native.Bool(Native.Call(sender,"get_Enabled")) && binding.Matches() && authority.InOriginalStep;
+                Native.Bool(Native.Call(sender,"get_Enabled")) && binding.Matches() && ProducerWindow(sender);
         }
 
         internal int ReadGuestInput()

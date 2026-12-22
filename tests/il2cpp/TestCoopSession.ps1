@@ -419,7 +419,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 22$')){
+    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 23$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -577,6 +577,14 @@ if($ProcessPair) {
                 $retired[$i].data.accepted -ne $confirmed[$i].data.queued){throw "Wrong $role retirement order"}
         }
         $accepted=@($ui|Where-Object {$_.data.accepted})
+        $pausedInput=@($rows|Where-Object action -eq 'host-paused-input')
+        $pausedOrders=@($confirmed|Where-Object {$_.data.hostPaused})
+        if($role -eq 'host'){
+            if(($pausedInput.data.mask -join ',') -notmatch '^(7,)?6,7$' -or
+                $pausedOrders.Count -ne 4 -or @($pausedOrders|Where-Object {$_.data.tick -ne 0}).Count){
+                throw "Invalid paused host input"
+            }
+        }elseif($pausedInput.Count -or $pausedOrders.Count){throw "Guest ran paused host controls"}
         $inStep=@($confirmed|Where-Object {$_.data.hostStep})
         if($role -eq 'host'){
             $sent=@($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'})

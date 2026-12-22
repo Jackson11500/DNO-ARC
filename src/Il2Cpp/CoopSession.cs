@@ -646,21 +646,22 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        void ReadGuestInput()
+        bool ReadLocalInput()
         {
             var launch=driver as NativeLaunch;
-            if(host || launch==null || AligningPause || !CanControl())return;
-            collectingGuestInput=true;
+            if(launch==null || AligningPause || !CanControl() || (host && !TimeState.Paused))return false;
+            collectingGuestInput=!host;
             try
             {
-                int mask=launch.ReadGuestInput();
+                int mask=host?launch.ReadPausedInput():launch.ReadGuestInput();
                 if(mask!=lastInputMask && trace.Sample(30))
-                    trace.Event("guest-input",new {mask,tick=driver.CompletedTick});
+                    trace.Event(host?"host-paused-input":"guest-input",new {mask,tick=driver.CompletedTick});
                 lastInputMask=mask;
+                return host && mask==7;
             }
             catch(Exception error)
             {
-                trace.Event("guest-input-failed",new {tick=driver.CompletedTick,error=error.GetType().Name});
+                trace.Event(host?"host-paused-input-failed":"guest-input-failed",new {tick=driver.CompletedTick,error=error.GetType().Name});
                 throw;
             }
             finally {collectingGuestInput=false;}
@@ -774,7 +775,8 @@ namespace DnoCoop.Il2Cpp
             {
                 if(deferred && trace.Sample(accepted?19:26))trace.Event("ui-confirm",new { key,input.Serial,input.TownRevision,
                     current=town.Revision,op,queued=accepted,reason,depth=controls.Count,
-                    hostStep=host && InsideNativeInput,tick=driver.CompletedTick });
+                    hostStep=host && InsideNativeInput && ((NativeLaunch)driver).InHostStep,
+                    hostPaused=host && InsideNativeInput && TimeState.Paused,tick=driver.CompletedTick });
                 if((!deferred || !accepted) && trace.Sample(accepted?5:27))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
                     current=town.Revision,op,accepted,deferred,sequence=op!=0 && accepted?orders.SubmittedSequence:0UL });
                 CheckInputSource(deferred);
@@ -895,11 +897,12 @@ namespace DnoCoop.Il2Cpp
                 CheckOwnership();
                 trace.Stage="running-world";
                 native.CheckPlaying();
+                bool polledPause=false;
                 if(Running)
                 {
                     pings.Prepare();
                     trace.Stage="ui-input";
-                    ReadGuestInput();
+                    polledPause=ReadLocalInput();
                     CheckOwnership();
                     DrainControls();
                     inputBudget=64;
@@ -958,7 +961,9 @@ namespace DnoCoop.Il2Cpp
                 CheckOwnership();
                 // Publish the previous completed step before entering the
                 // next one. Reliable changes are drained on the next boundary.
-                if(host && !clock.State.Paused && !disposed)
+                // If input resumed the clock here, the next simulation
+                // opportunity must sample raw input only once.
+                if(host && !clock.State.Paused && !disposed && !polledPause)
                 {
                     trace.Stage="host-step";
                     if(simulated==ulong.MaxValue) throw new OverflowException("Simulation counter exhausted");

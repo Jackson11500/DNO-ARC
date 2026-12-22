@@ -144,7 +144,16 @@ static partial class TestCoopSession
             Check(host?d.FogFences>=3 && d.FogUploads==0:d.FogFences==0 && d.FogReads==2 &&
                 d.FogRefresh==1 && d.FogUploads==2 && d.RenderVisible[2]==1 && d.RenderExplored[0]==1,
                 "both frozen fog layers confirmed before first shared operation");
-            if(!host)
+            if(host)
+            {
+                int calls=d.InputCalls;
+                d.NoRawInput=true;
+                tick();
+                Check(d.InputCalls==calls && d.Paused && d.LocalSteps==0,
+                    "paused host respects disabled raw input");
+                d.NoRawInput=false;
+            }
+            else
             {
                 int calls=d.InputCalls;
                 d.World.State[11]=false;

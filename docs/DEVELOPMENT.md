@@ -12,7 +12,11 @@ NativeGameScenes 以本机 GameWorldSceneIndex、GameUISceneIndex 和 GameWorldL
 
 开局优先处理两端进入同一张新图、确认冻结帧、恢复后能共同操作。特定建筑和技能的补充场景后置。双方都能从同一按钮发起开局。Menu 等 Room.Started 后才将连接交给 NativeMatch，自己的 UI 和图标可立即释放。Entrypoint 继续在 Unity 主线程轮询，先撤除观察器，再安装三组根回调并读回，最后将网络轮询交给 CoopSession。暂停和恢复必须经对局帧调度。菜单计时器不能直接运行模拟。异常退出须保留必要的拦截，直至确认卸载。
 
-正式入口和双进程测试共用 NativeMapWorld.Prepare。先核对开局所需的本机接口，取得默认 Unity 世界强引用，核对菜单空闲状态。游戏端须通过 NativeMapWorld.Register 在本进程登记一次，提供原版调用位置、真实的输入和更新拦截及战场对象。本局绑定由开局流程创建，游戏端不能另选世界。当前仅测试提供 INativeGamePort。未登记时日志显示 missing-game-port，仍只允许选图。若本地实现无法取得已安装的拦截器，记录 sites-not-installed。成功时记录 Room adapter stage=bound 和本地代次。正式入口没有测试替身或强制放行开关。
+正式入口和双进程测试共用 NativeMapWorld.Prepare。先核对开局所需的本机接口，取得默认 Unity 世界强引用，核对菜单空闲状态。游戏端须通过 NativeMapWorld.Register 在本进程登记一次，提供原版调用位置、真实的输入和更新拦截及战场对象。本局绑定由开局流程创建，游戏端不能另选世界。当前已有 NativeGamePort 连接实现，只有测试提供原版调用源和 INativeBattlefield 战场操作。未登记时日志显示 missing-game-port，仍只允许选图。若本地实现无法取得已安装的拦截器，记录 sites-not-installed。成功时记录 Room adapter stage=bound 和本地代次。正式入口没有测试替身或强制放行开关。
+
+NativeGamePort 对每局单独绑定原生状态和控制调用，禁止重入。Inspect(int schema, int bytes, out NativeGameState state) 只接受版本 1 和 40 字节结构。逐次核对端别、绑定时的 Unity 世界、原始序号和本地代次。可用、持有世界、解码和房主采集是分别核实的能力。游戏端仍须独立证明这些条件，接口签名和合成样本不能代替。已停止或已卸载的连接不能回到运行中。客机恢复调度的两个特殊条件由独立检查提供，真实来源缺失时应保持关闭。
+
+Control(int schema, Operation operation, ulong generation, IntPtr world) 只向本局发出 Stop 或客机 RequestUnload。Stop 返回 1 后等待停止回读，不因回执延迟重复发出。客机请求卸载还须满足原有初始化边界和停止条件。查 Game port 的 connected、stop-issued、stop-wait、stopped、unload-issued 和 world-left，记录角色、本地代次和累计耗时。world-left 后仍要核对菜单与原版场景，确认清空后才释放。foreign-state、invalid-state 与 state-unavailable 表示读回不属于本局、矛盾或缺失。原版安装代码及具体战场操作尚未登记。
 
 NativeLoad.CurrentMenu 在 Unity 主线程读取原版菜单实例，排除游戏中、编辑器和失效实例。开图前和卸载确认都核对菜单所属世界、原始序号、任务状态和七项场景标志，读取期间实体管理器结构版本不得变化。已提交的会话收到原版卸载信号后，若菜单尚未空闲，记录一次 menu-return-wait，保留客机隔离并停止重复调用卸载系统。返回不同世界的菜单还需看到原世界已经销毁。加载器持有客机载入对象时继续等待。读回通过记录 menu-return-verified，原世界强引用保留至回调全部撤销。确认过程不会释放载入对象，仍由各自的退出路径处理。
 
@@ -38,7 +42,7 @@ NativeCallbacks 在 Unity 主线程为每次交接建立一张进程内回调表
 
 ConstructionBuildCommand 只在最终确认时用本机 ConstructionSystem 的 Single 模式、_buildingObjectId 和 _constructionEntity 的 ObjectId、Orientation 构造请求，另读原事件的地面位置。忽略与建造无关的旧选择。免费、延迟取消、已销毁或类型不符的预览、缺少位置或特殊布局不按普通请求提交。房主和客机均由房主进程按原规则报价和结算。日志 placement-captured 只记录确认序号、城镇版本、帧号、建筑编号和方向。placement-unavailable 表示预览不适用，placement-contract 和 placement-changed 表示原版结构或所属关系异常。-ProcessPair 对照双方预览、交叉拆除、费用与返还。该路径假设原版确认点存在有效的预览实体和上述组件。尚未证实客机隔离后原版能维护预览，也未接入真实游戏的确认拦截和建造执行。
 
-NativeMapWorld.Connect 通过 NativeGameHooks 为每个原版来源构造一个本局专用 Listener。客机依次绑定 RunGame 前、托管更新前、非托管更新前、资源载入前、导航完成后、系统准备后、世界载入完成后、确认输入。房主只绑定确认输入。游戏端只接收本机原生值。INativeGamePort.Producers 提供同一组 Cdecl Inspect、Attach、Detach 函数。Listener 留在本模块内，直至原版回调全部退出。Inspect 一次回读已安装的原版方法、实际实参尺寸、输入拦截状态和各个调用点的订阅值。不从收到的地址构造委托。每次订阅后回读八个位置，对照原方法、本地参数大小、本局代次及回调。任何丢失、串位或安装失败在 hook-install-failed- 后标出出错的位置。未全部就绪不转发。
+NativeMapWorld.Connect 通过 NativeGameHooks 为每个原版来源构造一个本局专用 Listener。客机依次绑定 RunGame 前、托管更新前、非托管更新前、资源载入前、导航完成后、系统准备后、世界载入完成后、确认输入。房主只绑定确认输入。游戏端只接收本机原生值。NativeGamePort.Producers 提供同一组 Cdecl Inspect、Attach、Detach 函数。Listener 留在本模块内，直至原版回调全部退出。Inspect 一次回读已安装的原版方法、实际实参尺寸、输入拦截状态和各个调用点的订阅值。不从收到的地址构造委托。每次订阅后回读八个位置，对照原方法、本地参数大小、本局代次及回调。任何丢失、串位或安装失败在 hook-install-failed- 后标出出错的位置。未全部就绪不转发。
 
 NativeProducers 只接受受信任的本机安装代码提供的有类型函数。仅支持 x64 和版本 1，按 8 字节对齐。Inspect(int schema, int bytes, out NativeProducerState state) 接收 408 字节结构，首两个 int 为版本和输入拦截状态，其后为 NativeSites 和按 NativeHookPoint 顺序排列的八个订阅值。Attach(int schema, int bytes, ref NativeProducerSlot slot) 接收 40 字节结构，依次为本局代次、世界、方法、本模块提供的受保护入口、实参字节数、位置编号。只能复制该值，未订阅位置全部为零。前两个操作成功返回 1。Detach(int schema, ulong generation, IntPtr world) 只撤销匹配的本局，尚有调用返回 0，排空返回 1，回读全空后才可释放。撤销完成后禁止调用旧地址。此协议只在本进程使用。合成来源通过 Cdecl 调用验证双向传参，实际游戏调用点仍待安装。
 
@@ -508,7 +512,7 @@ TestNativeReplicaAccess 在合成世界检查初始化、反复隔离、卸载�
 
 ## 仍缺的原生适配
 
-- NativeLaunch 和 NativeReplicaWorld 已对接调度。NativeMapWorld 已实现 INativeReplicaHooks 的调度和登记。仍要接入真实 INativeGamePort 的游戏侧实现，安装逐系统更新拦截器、接入原版确认拦截和命令回收及加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
+- NativeLaunch 和 NativeReplicaWorld 已对接调度。NativeMapWorld 已实现 INativeReplicaHooks 的调度和登记。仍要为 NativeGamePort 接入本机状态、控制来源和真实 INativeBattlefield 实现，安装逐系统更新拦截器、接入原版确认拦截和命令回收及加载器回调，实测非托管系统启用位。客机必须在 LoadNavigations 回调有效期间提供真实映射。不得从网络编号拼装实体。
 - NativeOpening 和 NativeBattle 通过 EntityManager 核对实体存在性并读取组件副本。还需要实测原版运行库的装箱接口、对象目录、根实体和世界切换。开局后新生成对象的 ReadUnitEntity 和 ReadBuildingEntity 必须返回本地登记的实体。客机只接收变换和显示数据，不能自行计算伤害、AI 和经济。
 - NativeCommandReader 辨认命令标签并读取坐标、参数、修饰键和目标。原版拦截器仍要提供命令实体、建造预览、编队和确认时版本。延迟事件还要提供选中对象的完整本地编号。请求被拒绝也不能退回本地模拟。原生队列提交、资源结算和其他显示适配仍需接入。
 

@@ -33,7 +33,7 @@ $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
 $opts+=Join-Path $PSScriptRoot TestOpening.cs
-foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeMapWorld','NativeBuild','NativeLoader','NativeCallbacks','NativeProducers','NativeGameHooks','ReplicaAccessContracts','NativeReplicaWorld'){
+foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeGamePort','NativeMapWorld','NativeBuild','NativeLoader','NativeCallbacks','NativeProducers','NativeGameHooks','ReplicaAccessContracts','NativeReplicaWorld'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaCheck','WorldDirectory','WorldTransfer','WorldRecordReader'){
@@ -534,6 +534,18 @@ if($ProcessPair) {
         $stages=@($lines | Where-Object {$_ -cmatch ('^Coop launch stage=\S+ role='+$role+' ')})
         $bound=@($lines | Where-Object {$_ -cmatch ('^Room adapter stage=bound role='+$role+' generation=[1-9][0-9]*$')})
         if($bound.Count -ne 1){throw "Missing native world acquisition for $role"}
+        $portLines=@($lines|Where-Object {$_ -cmatch ('^Game port stage=\S+ role='+$role+' ')})
+        $portStages=@('connected','stop-issued','stopped')
+        if($role -eq 'guest'){$portStages+='unload-issued'}
+        $portStages+='world-left'
+        if($portLines.Count -ne $portStages.Count){throw "Unexpected $role game port lifetime"}
+        $elapsed=0L
+        for($i=0;$i -lt $portStages.Count;$i++){
+            if($portLines[$i] -cnotmatch ('^Game port stage='+$portStages[$i]+' role='+$role+
+                ' (generation=[1-9]\d*) elapsedMs=(\d+)$') -or !$bound[0].EndsWith($Matches[1]) -or
+                [long]$Matches[2] -lt $elapsed){throw "Wrong $role native port transition $i"}
+            $elapsed=[long]$Matches[2]
+        }
         $handoffs=@($lines | Where-Object {$_ -cmatch ('^Room handoff stage=\S+ role='+$role+' ')})
         if($handoffs.Count -ne 4){throw "Unexpected $role handoff count"}
         $last=0L

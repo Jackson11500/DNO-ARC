@@ -1284,7 +1284,7 @@ static partial class TestCoopSession
             Thread.Sleep(4);
         }
     }
-    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeGamePort,IVisibilityWorld
+    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeBattlefield,IVisibilityWorld
     {
         internal bool MenuChanged,SwapOnConnect,IgnoreActors;
         internal int ActorRegistrations,UnitLookups,BuildingLookups;
@@ -1453,6 +1453,7 @@ static partial class TestCoopSession
         internal Action LastHostPoll;
         public int Started, Validated, Applied, Seen, TimeChanges, Stopped;
         public bool Released, Host, Bound=true, Enabled=true;
+        public bool Supports(LobbySelection selected){return selected.Map<0 && Enabled;}
         public bool Armed(bool host,LobbySelection s) { Native.Active=this;return Host==host && Enabled; }
         public void BeginHost(Room room,LobbySelection s)
         {
@@ -1870,7 +1871,7 @@ static partial class TestCoopSession
         {
             if(FailStop){FailStop=false;throw new InvalidOperationException("stop failed");}
             Stopped++;
-            if(WorldBinding!=null && (Launch==null || !(Launch.Game is NativeMapWorld)) &&
+            if(producers==null && WorldBinding!=null && (Launch==null || !(Launch.Game is NativeMapWorld)) &&
                 (Host || Replica.Sequence==0))WorldBinding.Dispose();
         }
     }
@@ -3747,7 +3748,7 @@ static partial class TestCoopSession
         {Driver.EventOwnership();Run(2,"command-filter");Run(2,"command-version");Run(2,"command-wrong-box");}
     }
 
-    static INativeGamePort AcquireGame(bool host,NativeWorldBinding binding)
+    static NativeGamePort AcquireGame(bool host,NativeWorldBinding binding)
     {
         var old=Native.Active;
         if(old.Host!=host || old.RawSequence!=binding.RawSequence || !binding.Matches())
@@ -3758,7 +3759,7 @@ static partial class TestCoopSession
         driver.CaptureChecks=old.CaptureChecks;
         driver.Tick=driver.LocalSteps=0;
         if(!host)driver.World.Binding=binding;
-        return driver;
+        return driver.CreateGamePort();
     }
 
     static void Main(string[] args)
@@ -3796,6 +3797,9 @@ static partial class TestCoopSession
             Run(2,"claim-guest-partial");
             Run(2,"claim-guest-displaced");
             Run(2,"claim-guest-table");
+            foreach(string side in new[]{"host","guest"})
+                foreach(string fault in new[]{"generation","role","closed","stop-receipt"})
+                    Run(2,"claim-"+side+"-state-"+fault);
             foreach(string issue in new[]{"world","generation","entry","size","empty"})Run(2,"claim-guest-slot-"+issue);
             Run(2,"schedule-host-drain");
             Run(2,"schedule-guest-drain");

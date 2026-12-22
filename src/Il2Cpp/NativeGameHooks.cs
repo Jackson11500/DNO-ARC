@@ -155,7 +155,7 @@ namespace DnoCoop.Il2Cpp
 
         readonly int thread=Thread.CurrentThread.ManagedThreadId;
         readonly NativeProducers producers;
-        readonly INativeGamePort source;
+        readonly NativeGamePort source;
         readonly ulong generation;
         readonly P origin;
         // A partially failed producer can retain a function pointer even
@@ -165,7 +165,7 @@ namespace DnoCoop.Il2Cpp
         int inside;
         bool live,closing;
 
-        internal NativeGameHooks(INativeGamePort source,NativeWorldBinding binding)
+        internal NativeGameHooks(NativeGamePort source,NativeWorldBinding binding)
         {
             this.source=source;
             producers=source.Producers;

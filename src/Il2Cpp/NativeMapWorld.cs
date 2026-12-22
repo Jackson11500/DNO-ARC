@@ -12,30 +12,9 @@ namespace DnoCoop.Il2Cpp
         AfterNavigations, AfterPrepare, AfterWorldLoaded, Confirm
     }
 
-    // The in-process game integration supplies the original callback sites
-    // and ECS operations. It cannot choose a world, a map or a launch tick.
-    internal interface INativeGamePort : INativeGameplay
-    {
-        // The producer functions belong to the current game process and
-        // remain stable through disconnect. Read obtains live site state.
-        NativeProducers Producers {get;}
-        bool DecoderVerified {get;}
-        bool CaptureContractVerified {get;}
-        bool OwnsWorld {get;}
-        bool Armed(bool role,LobbySelection selected);
-        bool RecoveryInitialization {get;}
-        bool NoPendingPlayerLoopWrites {get;}
-        bool ConfirmedUnload(ulong generation);
-        void RequestUnload();
-        bool Unloaded {get;}
-        void ValidatePayload(string path,SessionManifest manifest);
-        void PrepareReplica(ulong tick,MapReplica baseline,NativeSaveFacts facts);
-        void Stop();
-    }
-
     internal sealed class NativeMapWorld : INativeMapWorld, INativeReplicaHooks
     {
-        internal delegate INativeGamePort Acquire(bool host,NativeWorldBinding binding);
+        internal delegate NativeGamePort Acquire(bool host,NativeWorldBinding binding);
         static Acquire source;
         static int opening;
 
@@ -64,17 +43,19 @@ namespace DnoCoop.Il2Cpp
                 else NativeLoad.VerifyContract();
                 var sites=NativeSites.Resolve(host);
                 var binding=new NativeWorldBinding();
-                INativeGamePort port=null;
+                NativeGamePort port=null;
                 try
                 {
                     Require(NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence));
-                    port=acquire(host,binding);
-                    if(port==null)
+                    var acquired=acquire(host,binding);
+                    if(acquired==null)
                     {
                         binding.Dispose();
                         if(log!=null)log("Room adapter stage=unavailable role="+(host?"host":"guest")+" reason=sites-not-installed");
                         return null;
                     }
+                    acquired.Bind(host,binding,log);
+                    port=acquired;
                     var game=new NativeMapWorld(host,menu,build,binding,port,sites);
                     if(log!=null)log("Room adapter stage=bound role="+(host?"host":"guest")+" generation="+binding.Generation);
                     return new NativeMatch(host,menu,game,directory,build,log);
@@ -95,7 +76,7 @@ namespace DnoCoop.Il2Cpp
         readonly NativeBuild build;
         readonly NativeWorldBinding binding;
         readonly NativeGameHooks hooks;
-        readonly INativeGamePort port;
+        readonly NativeGamePort port;
         readonly NativeSites sites;
         NativeLaunch launch;
         LobbySelection selected;
@@ -106,7 +87,7 @@ namespace DnoCoop.Il2Cpp
             if(!ok)throw new InvalidOperationException("Invalid native map binding");
         }
 
-        NativeMapWorld(bool host,P menu,NativeBuild build,NativeWorldBinding binding,INativeGamePort port,NativeSites expected)
+        NativeMapWorld(bool host,P menu,NativeBuild build,NativeWorldBinding binding,NativeGamePort port,NativeSites expected)
         {
             this.host=host;
             this.menu=menu;
@@ -116,7 +97,7 @@ namespace DnoCoop.Il2Cpp
             hooks=new NativeGameHooks(port,binding);
             sites=expected;
             Require(Owner &&
-                Menu==menu && port.OpeningActors==null && !port.Unloaded &&
+                Menu==menu && port.Battlefield.OpeningActors==null && !port.Unloaded &&
                 hooks.Snapshot().Same(default(NativeCallbackTable)) && Live && InputIntercepted &&
                 NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence));
         }
@@ -127,20 +108,20 @@ namespace DnoCoop.Il2Cpp
         // A live registration still guards the loop. Only a live world can play.
         bool Registered {get{return Owner && !disconnected && port.WorldBinding==binding;}}
         bool Live {get{return Registered && binding.Matches();}}
-        public INativeGameplay Gameplay {get{return port;}}
+        public INativeGameplay Gameplay {get{return port.Battlefield;}}
         public NativeWorldBinding WorldBinding {get{return binding;}}
         public INativeReplicaHooks ReplicaHooks {get{return host?null:this;}}
         public bool InputIntercepted {get{return Registered && hooks.Ready(sites);}}
-        public bool DecoderVerified {get{return !stopping && Live && !port.Unloaded && port.DecoderVerified;}}
-        public bool CaptureContractVerified {get{return host && DecoderVerified && port.CaptureContractVerified;}}
+        public bool DecoderVerified {get{return !stopping && Registered && port.DecoderVerified;}}
+        public bool CaptureContractVerified {get{return host && !stopping && Registered && port.CaptureContractVerified;}}
         public bool Unloaded {get{return Owner && port.Unloaded;}}
-        public bool OwnsWorld {get{return Live && !port.Unloaded && launch!=null && port.OwnsWorld;}}
+        public bool OwnsWorld {get{return Registered && launch!=null && port.OwnsWorld;}}
         public P Menu {get{return Owner && !disconnected?NativeLoad.CurrentMenu():P.Zero;}}
 
         bool reportedReturnWait,reportedReturn;
         bool UnloadReported
         {
-            get{return Registered && port.Unloaded && (host || port.ConfirmedUnload(binding.Generation));}
+            get{return Registered && port.CanRelease;}
         }
         public bool CanReleaseAfterUnload
         {
@@ -184,19 +165,19 @@ namespace DnoCoop.Il2Cpp
         bool INativeReplicaHooks.BoundToHost
         {
             get {return Registered && !host && mapped!=null && launch!=null && launch.SimulatedSteps==0 &&
-                (port.OpeningActors==null || port.OpeningActors==mapped);}
+                (port.Battlefield.OpeningActors==null || port.Battlefield.OpeningActors==mapped);}
         }
 
         void INativeReplicaHooks.ApplyBaseline(IOpeningActors actors)
         {
             var index=actors as NativeOpening.Index;
             Require(!host && prepared && validated && !stopping && mapped==null && expected!=null &&
-                index!=null && port.OpeningActors==null && launch!=null && launch.CallbacksInstalled &&
+                index!=null && port.Battlefield.OpeningActors==null && launch!=null && launch.CallbacksInstalled &&
                 launch.Loader.Mapped && launch.CurrentBoundary==RootBoundary.Simulation &&
                 launch.SimulatedSteps==0 && launch.Replica.ApplyingBaseline && OwnsWorld);
             index.CheckReplica(binding,expected);
             Require(launch.Replica.ApplyingBaseline && launch.SimulatedSteps==0 && OwnsWorld &&
-                port.OpeningActors==null && launch.CallbacksInstalled);
+                port.Battlefield.OpeningActors==null && launch.CallbacksInstalled);
             mapped=index;
             expected=null;
             launch.Report("guest-map-bound");
@@ -213,7 +194,7 @@ namespace DnoCoop.Il2Cpp
         public bool Armed(bool role,LobbySelection choice)
         {
             if(!Owner || role!=host || stopping || choice==null || !port.Armed(role,choice.Freeze()) ||
-                !Live || !InputIntercepted || port.Unloaded)return false;
+                !Registered || !InputIntercepted || port.Unloaded)return false;
             if(launch!=null)return selected.Same(choice) && launch.Callbacks.Table.Same(ReadCallbacks());
             return Menu==menu && hooks.Snapshot().Same(default(NativeCallbackTable)) &&
                 NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence);
@@ -314,7 +295,7 @@ namespace DnoCoop.Il2Cpp
                 manifest.ContentHash!=local.ContentHash || manifest.SchemaHash!=local.SchemaHash ||
                 manifest.Map!=selected.Map || manifest.Difficulty!=selected.Difficulty || manifest.Epoch!=selected.Epoch)
                 throw new InvalidDataException("Payload differs from committed native map");
-            port.ValidatePayload(path,manifest);
+            port.Battlefield.ValidatePayload(path,manifest);
             Require(Armed(host,selected));
             validated=true;
         }
@@ -324,25 +305,25 @@ namespace DnoCoop.Il2Cpp
             Require(!host && validated && !prepared && Armed(false,selected) && baseline!=null && facts!=null &&
                 launch.CurrentBoundary==RootBoundary.Simulation && launch.CompletedTick==tick &&
                 launch.SimulatedSteps==0 && launch.Replica.IsolatedAtBoundary &&
-                facts.Map==selected.Map && facts.Difficulty==selected.Difficulty && port.OpeningActors==null);
+                facts.Map==selected.Map && facts.Difficulty==selected.Difficulty && port.Battlefield.OpeningActors==null);
             prepared=true;
             expected=facts;
-            port.PrepareReplica(tick,baseline,facts);
+            port.Battlefield.PrepareReplica(tick,baseline,facts);
             Require(Armed(false,selected) && launch.CompletedTick==tick && launch.SimulatedSteps==0 &&
-                launch.Replica.IsolatedAtBoundary && port.OpeningActors==null);
+                launch.Replica.IsolatedAtBoundary && port.Battlefield.OpeningActors==null);
         }
 
         public IOpeningActors OpeningActors
         {
-            get{return port.OpeningActors;}
+            get{return port.Battlefield.OpeningActors;}
             set
             {
                 Require(Owner);
                 if(value!=null)Require(validated && Armed(host,selected) && value.Generation==binding.Generation &&
-                    launch.CurrentBoundary==RootBoundary.Simulation && port.OpeningActors==null &&
+                    launch.CurrentBoundary==RootBoundary.Simulation && port.Battlefield.OpeningActors==null &&
                     (host || prepared && value==mapped && launch.Replica.FrozenAndBound && launch.SimulatedSteps==0));
-                port.OpeningActors=value;
-                Require(port.OpeningActors==value);
+                port.Battlefield.OpeningActors=value;
+                Require(port.Battlefield.OpeningActors==value);
             }
         }
 

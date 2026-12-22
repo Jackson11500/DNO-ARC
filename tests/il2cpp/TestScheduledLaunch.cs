@@ -547,6 +547,20 @@ static partial class TestCoopSession
                 RootDispatch.Active==null && d.ReadCallbacks().Same(default(NativeCallbackTable)),
                 "reject displaced native mapping slot and drain "+d.SlotFault);
         }
+        else if(fault.Contains("-state-"))
+        {
+            var issue=fault.Substring(fault.IndexOf("-state-",StringComparison.Ordinal)+7);
+            d.GameStateIssue=issue;
+            pending=match.Poll(4,true,issue=="stop-receipt");
+            Check(d.Installs==0 && d.Captures==0 && RootDispatch.Active==null &&
+                (issue!="stop-receipt" || pending && d.Stopped==1 && d.WorldBinding.Root.Value==d.Pointer),
+                "hold game state until scope and stop read back "+fault);
+            if(issue=="stop-receipt")
+            {
+                Check(match.Poll(5,true,true) && d.StopRequests==1 && d.HeldReceipts==3 &&
+                    d.WorldBinding.Root.Value==d.Pointer && !match.Closed,"do not resend stop or drop ownership "+fault);
+            }
+        }
         else if(fault=="claim-guest-table")
         {
             d.WrongTable=true;
@@ -848,7 +862,70 @@ static partial class TestCoopSession
         bool Connected {get{return Launch!=null && Launch.Game is NativeMapWorld;}}
         public NativeProducerSlot ReadHook(NativeHookPoint point){return sources[(int)point];}
         NativeProducers producers;
-        readonly Delegate[] exports=new Delegate[3];
+        readonly Delegate[] exports=new Delegate[5];
+        internal string GameStateIssue;
+        internal int HeldReceipts,StopRequests;
+        internal NativeGamePort CreateGamePort()
+        {
+            exports[3]=new NativeGamePort.Inspect(GameState);
+            exports[4]=new NativeGamePort.Control(Control);
+            return new NativeGamePort(Host,WorldBinding,this,Producers,
+                (NativeGamePort.Inspect)InvokeExport(exports[3]),(NativeGamePort.Control)InvokeExport(exports[4]));
+        }
+
+        int GameState(int schema,int bytes,out NativeGameState state)
+        {
+            state=default(NativeGameState);
+            if(schema!=1 || bytes!=40)return -1;
+            try
+            {
+                Native.Active=this;
+                state.Schema=1;state.Generation=Generation;state.RawSequence=RawSequence;
+                state.Host=Host?1:0;state.World=Pointer;
+                if(Enabled && Stopped==0)state.Flags|=NativeGameFlags.Available;
+                if(DecoderVerified)state.Flags|=NativeGameFlags.DecoderVerified;
+                if(CaptureContractVerified)state.Flags|=NativeGameFlags.CaptureVerified;
+                if(Unloaded)state.Flags|=NativeGameFlags.Unloaded;
+                else if(Bound)state.Flags|=NativeGameFlags.OwnsWorld;
+                if(!Host)
+                {
+                    if(Unloaded && ConfirmedUnload(Generation))state.Flags|=NativeGameFlags.ConfirmedUnload;
+                    if(World.UnloadSteps!=0)state.Flags|=NativeGameFlags.UnloadRequested;
+                    if(RecoveryInitialization)state.Flags|=NativeGameFlags.RecoveryInitialization;
+                    if(NoPendingPlayerLoopWrites)state.Flags|=NativeGameFlags.NoPendingLoopWrites;
+                }
+                if(Stopped!=0)state.Flags|=NativeGameFlags.Stopped;
+                if(GameStateIssue=="stop-receipt" && Stopped==0)return 1;
+                if(GameStateIssue=="generation")++state.Generation;
+                if(GameStateIssue=="role")state.Host=1-state.Host;
+                if(GameStateIssue=="closed")state.Flags|=NativeGameFlags.Unloaded;
+                if(GameStateIssue=="stop-receipt")
+                {
+                    state.Flags&=~NativeGameFlags.Stopped;
+                    if(++HeldReceipts<3)return 1;
+                }
+                GameStateIssue=null;
+                return 1;
+            }
+            catch{return -1;}
+        }
+
+        int Control(int schema,NativeGamePort.Operation operation,ulong generation,IntPtr world)
+        {
+            if(schema!=1 || generation!=Generation || world!=Pointer)return -1;
+            try
+            {
+                if(operation==NativeGamePort.Operation.Stop)
+                {
+                    if(++StopRequests!=1)return -1;
+                    Stop();
+                }
+                else if(operation==NativeGamePort.Operation.RequestUnload && !Host && Stopped==1)RequestUnload();
+                else return -1;
+                return 1;
+            }
+            catch{return -1;}
+        }
         internal string SlotFault;
         internal bool DrainBlocked;
         public NativeProducers Producers

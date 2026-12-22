@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Reflection.Emit;
 using System.Runtime.InteropServices;
 using DnoCoop.Core;
 using DnoCoop.Il2Cpp;
@@ -867,15 +868,41 @@ static partial class TestCoopSession
             ++DrainAttempts;
             if(HoldDrain){HoldDrain=false;return false;}
             if(DrainReadback){DrainReadback=false;return true;}
+            Array.Clear(calls,0,calls.Length);
             Array.Clear(sources,0,sources.Length);
             callbacks=default(NativeCallbackTable);
             return true;
         }
 
+        // Exercise the C calling convention, including the reverse transition.
+        // Marshal.GetDelegateForFunctionPointer on a managed thunk can just
+        // return the original delegate. Use only our own fixture's live slot.
+        readonly Delegate[] calls=new Delegate[8];
+        Delegate TestNativeDelivery(NativeHookPoint point)
+        {
+            var listener=ReadHook(point);
+            if(listener==null || listener.Owner!=Launch || listener.Point!=point || listener.Address==IntPtr.Zero)
+                throw new Exception("unbound test producer");
+            int index=(int)point;
+            if(calls[index]!=null)return calls[index];
+            Type signature=point==NativeHookPoint.Confirm?typeof(NativeCallbacks.Command):
+                point==NativeHookPoint.BeforeUnmanaged?typeof(NativeCallbacks.Update):
+                point==NativeHookPoint.AfterNavigations?typeof(NativeCallbacks.Mapping):typeof(NativeCallbacks.Dispatch);
+            var parameters=signature.GetMethod("Invoke").GetParameters().Select(p=>p.ParameterType).ToArray();
+            var bridge=new DynamicMethod("Synthetic"+point,typeof(int),parameters);
+            var il=bridge.GetILGenerator();
+            for(short i=0;i<parameters.Length;i++)il.Emit(OpCodes.Ldarg,i);
+            il.Emit(OpCodes.Ldc_I8,listener.Address.ToInt64());
+            il.Emit(OpCodes.Conv_I);
+            il.EmitCalli(OpCodes.Calli,CallingConvention.Cdecl,typeof(int),parameters);
+            il.Emit(OpCodes.Ret);
+            return calls[index]=bridge.CreateDelegate(signature);
+        }
+
         bool CallSite(NativeHookPoint point,IntPtr world,IntPtr method,IntPtr instance,IntPtr address)
         {
-            if(Connected)return ReadHook(point).Dispatch(world,method,instance);
-            return Dispatch(address)(Generation,world,method,instance)==1;
+            var call=Connected?(NativeCallbacks.Dispatch)TestNativeDelivery(point):Dispatch(address);
+            return call(Generation,world,method,instance)==1;
         }
         static NativeCallbacks.Dispatch Dispatch(IntPtr address)
         {
@@ -888,13 +915,8 @@ static partial class TestCoopSession
         internal unsafe bool Unmanaged(IntPtr world,IntPtr handle)
         {
             long value=(long)handle;
-            if(Connected)
-            {
-                var source=ReadHook(NativeHookPoint.BeforeUnmanaged);
-                if(source.Update(world,callbacks.Sites.Managed,IntPtr.Zero,0))throw new Exception("wrong update site");
-                return source.Update(world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long));
-            }
-            var call=(NativeCallbacks.Update)Marshal.GetDelegateForFunctionPointer(callbacks.Unmanaged,typeof(NativeCallbacks.Update));
+            var call=Connected?(NativeCallbacks.Update)TestNativeDelivery(NativeHookPoint.BeforeUnmanaged):
+                (NativeCallbacks.Update)Marshal.GetDelegateForFunctionPointer(callbacks.Unmanaged,typeof(NativeCallbacks.Update));
             if(call(Generation,world,callbacks.Sites.Managed,IntPtr.Zero,0)!=0)throw new Exception("wrong system site");
             return call(Generation,world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long))==1;
         }
@@ -903,19 +925,8 @@ static partial class TestCoopSession
         {
             long entity=703;
             var site=callbacks.Sites.Input;
-            if(Connected)
-            {
-                var source=ReadHook(NativeHookPoint.Confirm);
-                if(source.Confirm((IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=NativeLaunch.Confirmation.Suppressed ||
-                    source.Confirm(Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=NativeLaunch.Confirmation.Suppressed ||
-                    source.Confirm(Pointer,site,(IntPtr)(Host?971:11),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=NativeLaunch.Confirmation.Suppressed ||
-                    source.Confirm(Pointer,site,(IntPtr)(Host?973:13),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=NativeLaunch.Confirmation.Suppressed ||
-                    Launch.Faulted || CommandRetired)throw new Exception("wrong input producer reached command data");
-                ++NativeConfirms;
-                return source.Confirm(Pointer,site,producer,value.Serial,value.TownRevision,(IntPtr)(&entity),sizeof(long))==
-                    NativeLaunch.Confirmation.Queued;
-            }
-            var call=(NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
+            var call=Connected?(NativeCallbacks.Command)TestNativeDelivery(NativeHookPoint.Confirm):
+                (NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
             if(call(Generation+1,Pointer,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
                 call(Generation,(IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0)
@@ -932,17 +943,8 @@ static partial class TestCoopSession
         {
             long mapping=(long)map;
             var site=callbacks.Sites.Mapped;
-            if(Connected)
-            {
-                var source=ReadHook(NativeHookPoint.AfterNavigations);
-                if(source.Mapped((IntPtr)90,site,loader,IntPtr.Zero,0) ||
-                    source.Mapped(Pointer,callbacks.Sites.Prepared,loader,IntPtr.Zero,0) ||
-                    !source.Mapped(Pointer,site,loader,(IntPtr)(&mapping),LoaderFault=="map-size"?1:sizeof(long)))
-                    throw new Exception("rejected native mapping");
-                ++NativeMaps;
-                return;
-            }
-            var call=(NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
+            var call=Connected?(NativeCallbacks.Mapping)TestNativeDelivery(NativeHookPoint.AfterNavigations):
+                (NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
             if(call(Generation+1,Pointer,site,loader,IntPtr.Zero,0)!=0 || call(Generation,(IntPtr)90,site,loader,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,callbacks.Sites.Prepared,loader,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,site,loader,(IntPtr)(&mapping),LoaderFault=="map-size"?1:sizeof(long))!=1)

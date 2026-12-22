@@ -135,13 +135,17 @@ static partial class TestCoopSession
         var launch=match.Launch;
         var confirm=d.ReadHook(NativeHookPoint.Confirm);
         var originalWorld=d.Pointer;
-        if(confirm==null || confirm.ArgumentBytes!=sizeof(long) || confirm.Method!=(IntPtr)972)
+        if(confirm==null || confirm.ArgumentBytes!=sizeof(long) || confirm.Method!=(IntPtr)972 ||
+            confirm.Address==IntPtr.Zero || confirm.Address==launch.Callbacks.Table.Confirm)
             throw new Exception("missing game command listener");
         var session=launch.Session;
         Action tick=d.Frame;
         Exception original=null;
         try
         {
+            // Force a collection before either peer enters the simulated game.
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             if(host)
             {
                 // The game marker is present before the last scene completes.

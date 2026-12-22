@@ -17,8 +17,10 @@ namespace DnoCoop.Il2Cpp
             internal readonly P Method;
             internal readonly int ArgumentBytes;
             internal readonly NativeLaunch Owner;
-            internal readonly P Entry;
-            readonly Delegate handler;
+            // Address is the guarded C ABI entry for the local producer.
+            // Target is only for comparison against the launch's rooted table.
+            internal readonly P Address,Target;
+            readonly Delegate handler,ingress;
             bool reported;
 
             internal Listener(NativeGameHooks hooks,NativeLaunch owner,NativeHookPoint point)
@@ -42,7 +44,35 @@ namespace DnoCoop.Il2Cpp
                 }
                 handler=callbacks.Handler(point);
                 if(handler==null || Method==P.Zero)throw new InvalidOperationException("Inactive native producer");
-                Entry=Marshal.GetFunctionPointerForDelegate(handler);
+                Target=Marshal.GetFunctionPointerForDelegate(handler);
+                if(handler is NativeCallbacks.Dispatch)ingress=new NativeCallbacks.Dispatch(FromDispatch);
+                else if(handler is NativeCallbacks.Update)ingress=new NativeCallbacks.Update(FromUpdate);
+                else if(handler is NativeCallbacks.Mapping)ingress=new NativeCallbacks.Mapping(FromMapping);
+                else if(handler is NativeCallbacks.Command)ingress=new NativeCallbacks.Command(FromCommand);
+                else throw new InvalidOperationException("Unknown native producer signature");
+                Address=Marshal.GetFunctionPointerForDelegate(ingress);
+                if(Address==P.Zero || Address==Target)throw new InvalidOperationException("Invalid producer entry");
+            }
+
+            int FromDispatch(ulong generation,P world,P method,P instance)
+            {
+                return generation==hooks.generation && Dispatch(world,method,instance)?1:0;
+            }
+
+            int FromUpdate(ulong generation,P world,P method,P handle,int bytes)
+            {
+                return generation==hooks.generation && Update(world,method,handle,bytes)?1:0;
+            }
+
+            int FromMapping(ulong generation,P world,P method,P loader,P map,int bytes)
+            {
+                return generation==hooks.generation && Mapped(world,method,loader,map,bytes)?1:0;
+            }
+
+            int FromCommand(ulong generation,P world,P method,P producer,ulong serial,ulong revision,P entity,int bytes)
+            {
+                return generation==hooks.generation && Confirm(world,method,producer,serial,revision,entity,bytes)==
+                    NativeLaunch.Confirmation.Queued?1:0;
             }
 
             internal bool BelongsTo(NativeGameHooks group,NativeHookPoint point)
@@ -123,6 +153,9 @@ namespace DnoCoop.Il2Cpp
         readonly INativeGamePort source;
         readonly ulong generation;
         readonly P origin;
+        // A partially failed producer can retain a function pointer even
+        // after its slot disappears. Hold every thunk through confirmed drain.
+        readonly Listener[] owned=new Listener[(int)NativeHookPoint.Confirm+1];
         NativeLaunch launch;
         int inside;
         bool live,closing;
@@ -145,8 +178,8 @@ namespace DnoCoop.Il2Cpp
         {
             var listener=source.ReadHook(point);
             if(listener==null)return P.Zero;
-            Require(listener.BelongsTo(this,point));
-            return listener.Entry;
+            Require(listener==owned[(int)point] && listener.BelongsTo(this,point));
+            return listener.Target;
         }
 
         // Independent readback from all eight source slots also detects
@@ -179,7 +212,9 @@ namespace DnoCoop.Il2Cpp
                 (launch==null || launch==owner) && source.ReadHook(point)==null);
             launch=owner;
             var listener=new Listener(this,owner,point);
-            Require(listener.Method==method && listener.ArgumentBytes==size && listener.Entry==entry);
+            Require(owned[(int)point]==null && listener.Method==method &&
+                listener.ArgumentBytes==size && listener.Target==entry);
+            owned[(int)point]=listener;
             source.Subscribe(listener);
             Require(source.ReadHook(point)==listener);
         }
@@ -197,6 +232,7 @@ namespace DnoCoop.Il2Cpp
             closing=true;
             live=false;
             if(inside!=0 || !source.Disconnect(owner) || !Snapshot().Same(default(NativeCallbackTable)))return false;
+            Array.Clear(owned,0,owned.Length);
             launch=null;
             owner.Report("producers-released");
             return true;

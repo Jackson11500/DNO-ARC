@@ -74,6 +74,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.SingletonComponents.GameRunningSingleton")return (IntPtr)175;
             if(type=="Components.RawComponents.LoadSceneData")return (IntPtr)166;
             if(type=="Components.RawComponents.UnloadSceneData")return (IntPtr)167;
+            if(type=="UnityEngine.SceneManagement.SceneManager")return (IntPtr)2950;
+            if(type=="UnityEngine.SceneManagement.SceneHandle")return (IntPtr)2951;
+            if(type=="UnityEngine.EntityId")return (IntPtr)2952;
             if(type=="UnityEngine.SceneManagement.Scene")return (IntPtr)171;
             if(type=="Systems.SceneLoadingSystem")return (IntPtr)958;
             if(type=="Systems.InputSystems.PlayerInputSystem")return (IntPtr)971;
@@ -214,6 +217,8 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)11 && value==(IntPtr)180 || type==(IntPtr)87 && value==(IntPtr)185)return value;
             if(type==(IntPtr)191 && (int)value>=192 && (int)value<=194)return value;
             if(type==(IntPtr)11 && value==(IntPtr)169)return value;
+            if(type==(IntPtr)2951 && (int)value>=2953 && (int)value<=2954 ||
+                type==(IntPtr)2952 && (int)value>=2955 && (int)value<=2956)return value;
             if(type==(IntPtr)171 && (int)value>=172 && (int)value<=174)return value;
             if(type==(IntPtr)160 && value==(IntPtr)165)return value;
             if(type==(IntPtr)146 && (value==(IntPtr)995 || value==(IntPtr)996))return value;
@@ -393,8 +398,10 @@ namespace DnoCoop.Il2Cpp
             }
             if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)965)return (IntPtr)Active.RunMarker;
             if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)169)return (IntPtr)1;
+            if((value==(IntPtr)2955 || value==(IntPtr)2956) && name=="IsValid")return (IntPtr)1;
             if((int)value>=172 && (int)value<=174)
             {
+                if(name=="get_handle" && (int)value<=173)return (IntPtr)((int)value+2781);
                 if(name=="Equals")return (IntPtr)(args[0]==value?1:0);
                 if(name=="IsValid")return (IntPtr)1;
                 if(name=="get_isLoaded")return (IntPtr)((value==(IntPtr)172?Active.GameScene:
@@ -561,6 +568,9 @@ namespace DnoCoop.Il2Cpp
         {
             int v=(int)value;
             if(v==991 && name=="_formationUtility" || v>=2800 && v<=2810)return DestinationField(v,name);
+            if((v==2953 || v==2954) && name=="m_Value")return (IntPtr)(v+2);
+            if(v==2955 && name=="m_rawData")return (IntPtr)Active.GameSceneId;
+            if(v==2956 && name=="m_rawData")return (IntPtr)Active.HudSceneId;
             if(v==392 && name=="_buildingObjectId")return (IntPtr)395;
             if(v==392 && name=="_constructionEntity")return (IntPtr)394;
             if(v==392 && name=="_modeType")return (IntPtr)393;

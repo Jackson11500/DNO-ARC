@@ -347,6 +347,8 @@ namespace DnoCoop.Il2Cpp
         void VerifyFrozenUnits(string phase)
         {
             CheckFrozen();
+            var launch=driver as NativeLaunch;
+            if(launch!=null)launch.CheckOpeningScenes();
             trace.Mark("check-frozen-units",new {phase,count=frozenUnits.Length});
             units.SampleTime(frame.Value.Tick,native.FrozenSeconds,phase);
             if(confirmed)VerifyOpeningPause();
@@ -421,6 +423,8 @@ namespace DnoCoop.Il2Cpp
                 FrozenVisibility.Capture(baseline,fogCells,CheckFrozen);
             }
             if(!guarded()) throw new InvalidOperationException("Lost world during baseline capture");
+            var launch=driver as NativeLaunch;
+            if(launch!=null)launch.CheckOpeningScenes();
             trace.Mark("stage-pair");
             files.StageFrozen(bytes,facts,baseline,frame.Value.Tick);
             native.CheckOpening(files.Baseline,files.DirectoryFacts);

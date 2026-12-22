@@ -117,13 +117,77 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // Waiting for an empty request queue is insufficient. A scene may
+        // finish between polls, or the final HUD request may appear later.
+        // Bind both actual Unity scene generations, never the peer's IDs.
+        const string Handle="UnityEngine.SceneManagement.SceneHandle",Id="UnityEngine.EntityId";
+        ulong gameId,hudId;
+        int observed=-1,reports;
+        bool verified;
+
+        static unsafe ulong SceneId(int index)
+        {
+            using(var box=new N.Ref(N.ExactObject(N.Static(Scenes,"GetSceneByBuildIndex",(P)(&index)),N.Class(Scene))))
+            {
+                if(!N.Bool(N.ValueCall(box.Value,"IsValid")) || !N.Bool(N.ValueCall(box.Value,"get_isLoaded")))return 0;
+                using(var handle=new N.Ref(N.ExactObject(N.ValueCall(box.Value,"get_handle"),N.Class(Handle))))
+                using(var id=new N.Ref(N.ExactObject(N.Field(handle.Value,"m_Value"),N.Class(Id))))
+                {
+                    ulong key=N.ReadUInt64(N.Field(id.Value,"m_rawData"));
+                    Require(key!=0 && N.Bool(N.ValueCall(id.Value,"IsValid")),"handle");
+                    return key;
+                }
+            }
+        }
+
+        internal bool Playable(NativeWorldBinding binding,Action<string> report)
+        {
+            Require(binding.Matches(),"binding");
+            if(!verified)
+            {
+                N.ExactMethod(N.Class(Scenes),"GetSceneByBuildIndex",true,Scene,"System.Int32");
+                N.ExactMethod(N.Class(Scene),"IsValid",false,"System.Boolean");
+                N.ExactMethod(N.Class(Scene),"get_isLoaded",false,"System.Boolean");
+                N.ExactMethod(N.Class(Scene),"get_handle",false,Handle);
+                N.ExactMethod(N.Class(Id),"IsValid",false,"System.Boolean");
+                Require(N.FieldShape(Handle,"m_Value")==Id && N.FieldShape(Id,"m_rawData")=="System.UInt64","identity");
+                verified=true;
+            }
+            int game=N.Int(N.StaticField(Constants,"GameWorldSceneIndex"));
+            int ui=N.Int(N.StaticField(Constants,"GameUISceneIndex"));
+            int loader=N.Int(N.StaticField(Constants,"GameWorldLoaderSceneIndex"));
+            Require(game>0 && ui>0 && loader>0 && game!=ui && loader!=game && loader!=ui,"indices");
+            ulong current=SceneId(game),hud=SceneId(ui);
+            bool loading=Loaded(loader,false);
+            Require(binding.Matches(),"binding");
+            if(gameId!=0)
+            {
+                Require(gameId==current && hudId==hud && !loading,"replaced");
+                return true;
+            }
+            int state=current==0?1:hud==0?2:loading?3:0;
+            if(state!=0)
+            {
+                if(observed!=state && reports++<6)
+                    report(state==1?"scene-wait-world":state==2?"scene-wait-ui":"scene-wait-loader");
+                observed=state;
+                return false;
+            }
+            Require(current!=hud,"alias");
+            gameId=current;
+            hudId=hud;
+            report("scenes-bound");
+            return true;
+        }
+
         // On the host, Unity owns scene dispatch. Only start tracking when
         // we see an unload at the end of this submitted game. Keep watching
         // through the last completion even after both ECS requests disappear.
         internal bool HostPending(bool unloading,NativeWorldBinding binding,Action<string> report)
         {
-            if(!unloading && entering.Target==0 && leaving.Target==0 && done==0)return false;
-            return Pending(binding,report);
+            if((unloading || entering.Target!=0 || leaving.Target!=0 || done!=0) && Pending(binding,report))
+                return true;
+            return !Playable(binding,report);
         }
 
         internal bool Pending(NativeWorldBinding binding,Action<string> report)
@@ -528,6 +592,12 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
+        internal void VerifyScenes()
+        {
+            try {Require(finished && scenes.Playable(binding,report),"unbound-scenes");}
+            catch(NativeGameScenes.SceneFailure error){Fail("game-scene-"+error.Reason);throw;}
+        }
+
         void StartGame()
         {
             try
@@ -539,6 +609,7 @@ namespace DnoCoop.Il2Cpp
                 Require(actual==expected,"run-state-"+actual);
                 CheckSettings();
                 Check(RootBoundary.Simulation);
+                VerifyScenes();
                 var before=ReadMarker();
                 startWorld=binding.Root.Value;
                 startLoader=loader.Value;
@@ -547,6 +618,7 @@ namespace DnoCoop.Il2Cpp
                 finally {starting=false;startWorld=startLoader=P.Zero;}
                 Require(startAdmitted,"run-not-intercepted");
                 Require(binding.Matches(),"marker-owner");
+                VerifyScenes();
                 var after=ReadMarker();
                 if(before.Version!=after.Version)
                 {
@@ -579,6 +651,7 @@ namespace DnoCoop.Il2Cpp
         void Finish(ReplicaLifecycle lifecycle)
         {
             Check(RootBoundary.Initialization);
+            if(!scenes.Playable(binding,report))return;
             CheckSettings();
             Check(RootBoundary.Initialization);
             lifecycle.AfterWorldLoadingFinished(binding.Generation,StartGame);

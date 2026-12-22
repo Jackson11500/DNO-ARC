@@ -187,6 +187,8 @@ namespace DnoCoop.Il2Cpp
             if(type==DestType && name=="_initializeData")return DestType+"/InitializeData";
             if(type==DestType && name=="CurrentSettings")return DestType+"/Settings";
             if(type==DestType+"/Settings" && name=="targetPosition")return "Unity.Mathematics.float2";
+            if(type=="UnityEngine.SceneManagement.SceneHandle" && name=="m_Value")return "UnityEngine.EntityId";
+            if(type=="UnityEngine.EntityId" && name=="m_rawData")return "System.UInt64";
             if(type==LayoutComponent && name=="Container")return LayoutData;
             if((type=="Systems.GameStateSystems.GameState" || type=="Systems.FightSystems.UnitCommandSystem/QueueCommandJob")
                 && name=="RayState")return "Unity.Collections.NativeReference`1<Systems.GameStateSystems.RayState>";

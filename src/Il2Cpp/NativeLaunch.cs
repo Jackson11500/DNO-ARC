@@ -221,6 +221,16 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        NativeGameScenes hostScenes;
+        internal void CheckOpeningScenes()
+        {
+            Require(Owner && installed && !stopping && !failed && session!=null &&
+                CurrentBoundary==RootBoundary.Simulation && SchedulingFrozen);
+            if(!host){Loader.VerifyScenes();return;}
+            try {Require(hostScenes.Playable(binding,phase=>Report(phase)));}
+            catch(Exception ex){Report("host-scenes-changed",ex);throw;}
+        }
+
         int hudState=-1,hudReports;
         internal void RefreshPausedHud()
         {
@@ -448,10 +458,10 @@ namespace DnoCoop.Il2Cpp
                 CheckSelection();
                 if(host)
                 {
-                    var scenes=new NativeGameScenes();
+                    hostScenes=new NativeGameScenes();
                     authority=new HostFrameGate(binding,selected,version,cells,ContentReady,log,
                         ()=>game.WorldBinding==binding && game.InputIntercepted,()=>NativeStart.SubmittedSettings(selected),Report,
-                        unloading=>scenes.HostPending(unloading,binding,phase=>Report(phase)));
+                        unloading=>hostScenes.HostPending(unloading,binding,phase=>Report(phase)));
                 }
                 else guest.Arm();
                 installed=true;

@@ -202,6 +202,10 @@ if($Members){
         'DNO.Main|Systems.GameWorldLoaderSystem|method|PrepareSystems|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|WorldLoadingFinished|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|RunGame|0|System.Void',
+        'UnityEngine.CoreModule|UnityEngine.SceneManagement.Scene|method|get_handle|0|UnityEngine.SceneManagement.SceneHandle',
+        'UnityEngine.CoreModule|UnityEngine.SceneManagement.SceneHandle|field|m_Value||UnityEngine.EntityId',
+        'UnityEngine.CoreModule|UnityEngine.EntityId|field|m_rawData||System.UInt64',
+        'UnityEngine.CoreModule|UnityEngine.EntityId|method|IsValid|0|System.Boolean',
         'DNO.Main|Utility.Constants|field|GameWorldSceneIndex||System.Int32',
         'DNO.Main|Utility.Constants|field|GameUISceneIndex||System.Int32',
         'DNO.Main|Components.RawComponents.UnloadSceneData|field|sceneIndex||System.Int32',
@@ -543,12 +547,12 @@ if($ProcessPair) {
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
         $expected=@('registered','attached')
-        if($role -eq 'host'){$expected+='host-hold-simulation'}
+        if($role -eq 'host'){$expected+=@('host-hold-simulation','scene-wait-ui','scenes-bound')}
         $expected+=$middle
         if($role -eq 'host'){$expected+=@('host-hud-refresh','host-hud-disabled','host-hud-refresh')}
         if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
             'scene-world','scene-transition-ready','run-game-held','scene-ui','scene-leave-loader',
-            'scene-transition-ready','scene-transition-ready','loader-held','loader-started',
+            'scene-transition-ready','scene-transition-ready','scenes-bound','loader-held','loader-started',
             'guest-hud-refresh','managed-display','managed-blocked','unmanaged-blocked',
             'guest-hud-disabled','guest-hud-refresh')}
         $expected+='stopping'

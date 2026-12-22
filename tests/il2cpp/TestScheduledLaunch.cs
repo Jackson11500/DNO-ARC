@@ -249,7 +249,7 @@ namespace DnoCoop.Il2Cpp
         internal static bool HasRunningGame(NativeWorldBinding binding)
         {
             var d=Native.Active;
-            if(!d.Host || d.WorldBinding!=binding || d.Started!=1 || d.Released)
+            if(!d.Host || d.WorldBinding!=binding || d.Started!=1 || d.Released && d.HudScene)
                 throw new Exception("unexpected submitted game marker lookup");
             return d.Started==1;
         }
@@ -262,7 +262,7 @@ namespace DnoCoop.Il2Cpp
                 throw new Exception("unexpected generation observation");
             tick=0;
             revision=d.Version;
-            return d.Frozen=d.Released && d.Started==1;
+            return d.Frozen=d.Released && d.Started==1 && !scenes(false);
         }
     }
 }
@@ -336,12 +336,12 @@ static partial class TestCoopSession
 
     static void LoaderWindows()
     {
-        foreach(string fault in new[]{"ok","reordered","wrong-order","run-duplicate","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
+        foreach(string fault in new[]{"ok","reordered","delayed-ui","run-world-replaced","run-hud-replaced","run-loader-returned","wrong-order","run-duplicate","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
             "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","transition-foreign","transition-mode","transition-overlap","transition-unowned","run-settings","run-perks","run-growth","run-marker-duplicate","run-marker-extra","run-marker-foreign","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
-            bool valid=fault=="ok" || fault=="reordered";
+            bool valid=fault=="ok" || fault=="reordered" || fault=="delayed-ui";
             var lifecycle=d.Replica;
             var binding=d.WorldBinding;
             d.CurrentBoundary=RootBoundary.Initialization;
@@ -397,6 +397,14 @@ static partial class TestCoopSession
                     continue;
                 }
                 lifecycle.LoadStep();
+                if(fault=="delayed-ui")
+                {
+                    lifecycle.LoadStep();
+                    Check(lifecycle.NeedsLoader && !lifecycle.NeedsBinding && d.LoaderUpdates==2 && d.World.Baselines==0 &&
+                        d.StartAttempts==0 && !d.HudScene,"wait without redispatch while a late HUD is absent");
+                    d.HudScene=true;
+                    lifecycle.LoadStep();
+                }
                 Check(copied==1 && d.World.Starts==0 && lifecycle.NeedsBinding && !loader.Admit(d.Pointer,(IntPtr)956),
                     "mapping captured exactly once without simulation "+fault);
                 d.CurrentBoundary=RootBoundary.Simulation;
@@ -409,6 +417,9 @@ static partial class TestCoopSession
                 if(fault=="run-settings")d.LoaderFault="settings-replaced";
                 if(fault=="run-growth")d.LoaderFault="settings-growth";
                 if(fault=="run-perks")d.LoaderFault="settings-perks";
+                if(fault=="run-world-replaced")d.GameSceneId+=1L<<32;
+                if(fault=="run-hud-replaced")d.HudSceneId+=1L<<32;
+                if(fault=="run-loader-returned")d.LeftLoader=false;
                 if(fault=="run-duplicate")d.LoaderFault="settings-duplicate";
                 if(!valid)
                 {
@@ -457,7 +468,7 @@ static partial class TestCoopSession
             }
         }
         {
-            var d=new Driver(true,true){Stream=5,GameScene=true,CurrentBoundary=RootBoundary.Initialization};
+            var d=new Driver(true,true){Stream=5,GameScene=true,HudScene=true,CurrentBoundary=RootBoundary.Initialization};
             using(d.WorldBinding)
             {
                 var scenes=new NativeGameScenes();
@@ -467,6 +478,9 @@ static partial class TestCoopSession
                 Check(poll(true),"host does not dispatch scene system while awaiting exit");
                 d.Stream=0;d.LeftLoader=true;
                 Check(!poll(false) && !d.SceneQuery && d.ExtraSceneUpdates==0,"host observes completed exit");
+                d.GameSceneId+=1L<<32;
+                DeniedSchedule(()=>poll(false),"a new world at the same scene index invalidates the host freeze");
+                d.GameSceneId-=1L<<32;
                 d.Stream=6;
                 DeniedSchedule(()=>poll(true),"unobserved host scene cannot authorize a freeze");
             }
@@ -747,6 +761,7 @@ static partial class TestCoopSession
         {
             rooms[1].ReportGuestFrame(14,4);
             Wait(()=>room.ConfirmedFrames(14,4)==room.PartyRoster,()=>{rooms[1].Tick();room.Tick();});
+            d.GameScene=d.HudScene=d.LeftLoader=true;
             d.Released=d.DriftAtDrain=true;
             loop.Frame();
             Check(d.Started==1 && loop.Simulations==0 && d.Frozen,"synchronous generation holds first step");
@@ -833,6 +848,7 @@ static partial class TestCoopSession
         internal string LoaderFault;
         internal NativeLoader TestLoader;
         internal int LoaderUpdates,SceneUpdates,Stream,ExtraSceneUpdates;
+        internal long GameSceneId=113,HudSceneId=114;
         internal bool SceneQuery,GameScene,HudScene,LeftLoader,QueryUnload,ParallelHud;
         internal int SceneCount(string name)
         {
@@ -917,7 +933,12 @@ static partial class TestCoopSession
             }
             if(Launch!=null && (LoaderUpdates!=3 || !ParallelHud && !LeftLoader || !World.State[9] || World.State[10]))
                 throw new Exception("lost active loader before WorldLoadingFinished");
-            if(Launch==null)window.AfterWorldLoadingFinished(loader);
+            if(Launch==null)
+            {
+                window.AfterWorldLoadingFinished(loader);
+                GameScene=LeftLoader=true;
+                HudScene=LoaderFault!="delayed-ui";
+            }
             else if(Dispatch(callbacks.Finished)(Generation,Pointer,callbacks.Sites.Finished,loader)!=1)throw new Exception("not finished");
             if(Launch!=null)Stream=ParallelHud?7:3;
             else if(LoaderFault.StartsWith("transition-",StringComparison.Ordinal))Stream=LoaderFault=="transition-unowned"?2:1;

@@ -40,8 +40,8 @@ namespace DnoCoop.Il2Cpp
             else
             {
                 NativeLoad.VerifyContract();
-                NativeLoader.VerifyContract();
             }
+            NativeSites.Resolve(host);
             var game=open(host,owner);
             if(game==null)return null;
             try {return new NativeMatch(host,owner,game,directory,build,log);}
@@ -181,7 +181,13 @@ namespace DnoCoop.Il2Cpp
                                 if(!observersGone)return true;
                                 launch=host?new NativeLaunch(room,game,null,log):NativeReplicaWorld.Create(room,game,replica,log);
                                 game.Connect(launch);
-                                Require(InMenu(menu.Value) && launch.WorldBinding==binding && launch.CallbacksInstalled);
+                                if(!launch.CallbacksInstalled)
+                                {
+                                    Report("callback-registration-mismatch",now,null);
+                                    throw new InvalidOperationException("Native callback registration mismatch");
+                                }
+                                Require(InMenu(menu.Value) && launch.WorldBinding==binding);
+                                Report("callbacks-verified",now,null);
                                 arming=true;
                                 launch.Arm();
                                 return true;

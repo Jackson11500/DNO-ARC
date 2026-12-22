@@ -223,6 +223,7 @@ if($Members){
         'DNO.Main|Systems.GameStateSystems.UIInputHandler|method|OnUpdateSimulation|0|System.Void',
         'DNO.Main|Systems.ObjectSelectionSystem|method|OnUpdateSimulation|0|System.Void',
         'DNO.Main|Systems.SceneLoadingSystem|method|OnUpdate|0|System.Void',
+        'Unity.Entities|Unity.Entities.WorldUnmanagedImpl|method|UpdateSystem|1|System.Void|Unity.Entities.SystemHandle sh',
         'Unity.Entities|Unity.Entities.SystemBase|method|Update|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadNavigations|1|System.Void|Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity> mapping',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|ContainsKey|1|System.Boolean|#4062 key',
@@ -526,10 +527,10 @@ if($ProcessPair) {
     foreach($role in 'host','guest'){
         $stages=@($lines | Where-Object {$_ -cmatch ('^Coop launch stage=\S+ role='+$role+' ')})
         $handoffs=@($lines | Where-Object {$_ -cmatch ('^Room handoff stage=\S+ role='+$role+' ')})
-        if($handoffs.Count -ne 3){throw "Unexpected $role handoff count"}
+        if($handoffs.Count -ne 4){throw "Unexpected $role handoff count"}
         $last=0L
-        for($step=0;$step -lt 3;$step++){
-            $stage=@('claimed','attached','released')[$step]
+        for($step=0;$step -lt 4;$step++){
+            $stage=@('claimed','callbacks-verified','attached','released')[$step]
             if($handoffs[$step] -cnotmatch ('^Room handoff stage='+$stage+' role='+$role+
                 ' (epoch=\d+ revision=\d+) elapsedMs=(\d+)$')){
                 throw "Invalid $role handoff stage $stage"

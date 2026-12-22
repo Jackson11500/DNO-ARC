@@ -10,7 +10,7 @@
 
 开局优先处理两端进入同一张新图、确认冻结帧、恢复后能共同操作。特定建筑和技能的补充场景后置。双方都能从同一按钮发起开局。Menu 等 Room.Started 后才将连接交给 NativeMatch，自己的 UI 和图标可立即释放。Entrypoint 继续在 Unity 主线程轮询，先撤除观察器，再安装三组根回调并读回，最后将网络轮询交给 CoopSession。暂停和恢复必须经对局帧调度。菜单计时器不能直接运行模拟。异常退出须保留必要的拦截，直至确认卸载。
 
-目前 Entrypoint.OpenWorld 没有生产注册。NativeMatch.Prepare 对两端都核对编码契约，房主另检查采集接口，客机检查载入接口。原版菜单强引用独立于多人页，核对默认世界、原始序号与菜单实体管理器，在注册调度和原生提交前再次检查。提交后释放原版菜单引用，退出时重新查找卸载后的菜单。原版接口签名一致不足以证明实际解码、输入和隔离安全。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、attached、released 顺序，Unity 与世界仍由测试替身提供。
+目前 Entrypoint.OpenWorld 没有生产注册。NativeMatch.Prepare 对两端都核对编码契约，房主另检查采集接口，客机检查载入接口。原版菜单强引用独立于多人页，核对默认世界、原始序号与菜单实体管理器，在注册调度和原生提交前再次检查。提交后释放原版菜单引用，退出时重新查找卸载后的菜单。原版接口签名一致不足以证明实际解码、输入和隔离安全。没有原版输入、客机逐系统和生命周期拦截时继续选图确认，不提供强制开局开关。两种房间的握手指纹相互隔离。TestMenu 覆盖双方发起、延迟收到提交、菜单释放和拒绝交接。TestCoopSession -Handoff 覆盖观察器恢复、丢拦截、重复接管与 15 秒超时。-ProcessPair 使用真实 Room、NativeMatch 和 NativeLaunch，核对双方日志的 epoch、revision 和 claimed、callbacks-verified、attached、released 顺序，Unity 与世界仍由测试替身提供。
 
 客机报到与房主复核可能落在网络轮询之间。若名单、连接或准备状态在复核时变化，按连接中断处理，停止开图并记录 launch-party-lost。仍在线的参与者报出的地图结构不符、相互冲突的回执、失去原版后端保留各自的拒绝路径。只有原菜单仍空闲且没有提交原版开图时才允许按菜单取消。
 
@@ -20,11 +20,11 @@
 
 ### 本局回调的交接
 
-NativeCallbacks 在 Unity 主线程为每次交接建立一张进程内回调表。房主只有原版确认事件，客机另有托管和非托管系统更新、资源载入前、导航映射、系统准备完成、世界载入完成与 RunGame。表中的函数是供本地安装器调用的 Cdecl 入口，不能直接当作游戏方法使用。安装器必须从原版接收合法的装箱参数并且只在其有效期内传入。表和地址均不允许写入网络或日志。调度与 RunGame 只有返回 1 时才允许原调用。生命周期事件返回 0 时应中止载入。最终确认事件返回值只表示是否入队，禁止落回本地模拟。普通单体建筑和编队可在本机确认点读取。复合预览仍走带类型的确认入口。
+NativeCallbacks 在 Unity 主线程为每次交接建立一张进程内回调表。房主只有原版确认事件，客机另有托管和非托管系统更新、资源载入前、导航映射、系统准备完成、世界载入完成与 RunGame。表中的函数是供本地安装器调用的 Cdecl 入口，不能直接当作游戏方法使用。NativeSites 从本机取得 UIInputHandler.OnUpdateSimulation 的方法描述。客机另取 SystemBase.Update、WorldUnmanagedImpl.UpdateSystem 和加载器五个方法的确切重载。输入方法标识仅用于限定来源，不代表该方法内任一事件都可消费。必须由原版最终确认点交出独占、已完成作业的命令。安装器须传入实际来源的 MethodInfo、所属世界、本局代次。对实体、非托管句柄和导航映射，只在调用期间借用原版值的有效地址与尺寸，不能传已装箱对象或网络内容。接收端先核对方法和本局，再按本地类型与 il2cpp_class_value_size 验证尺寸，调用 il2cpp_value_box 复制，回调结束释放引用。地址可读性必须由本机生产方保证。表和地址均不允许写入网络或日志。调度与 RunGame 只有返回 1 时才允许原调用。生命周期事件返回 0 时应中止载入。最终确认事件返回值只表示是否入队，禁止落回本地模拟。普通单体建筑和编队可在本机确认点读取。复合预览仍走带类型的确认入口。
 
 ConstructionBuildCommand 只在最终确认时用本机 ConstructionSystem 的 Single 模式、_buildingObjectId 和 _constructionEntity 的 ObjectId、Orientation 构造请求，另读原事件的地面位置。忽略与建造无关的旧选择。免费、延迟取消、已销毁或类型不符的预览、缺少位置或特殊布局不按普通请求提交。房主和客机均由房主进程按原规则报价和结算。日志 placement-captured 只记录确认序号、城镇版本、帧号、建筑编号和方向。placement-unavailable 表示预览不适用，placement-contract 和 placement-changed 表示原版结构或所属关系异常。-ProcessPair 对照双方预览、交叉拆除、费用与返还。该路径假设原版确认点存在有效的预览实体和上述组件。尚未证实客机隔离后原版能维护预览，也未接入真实游戏的确认拦截和建造执行。
 
-Connect 后、Arm 前以及运行中核对 ReadCallbacks 的本机实装回读，包括世界代次和每一项地址。根回调恢复后才能 Disconnect，要求所有在途回调结束并读回空表，等待期间保留委托并记录一次 callbacks-draining。取消等待时不能重新访问已释放的调度。原版安装器尚未接通。TestCoopSession 的 frames 检查安装错位、房主与客机延迟撤销和回读失败。双进程夹具从回调地址取回委托，走实际接收代码，未覆盖 IL2CPP 到 CoreCLR 的跨运行时调用。
+Connect 后、Arm 前以及运行中核对 ReadCallbacks 的本机实装回读，包括方法、实参尺寸、世界代次和每一项回调地址。失败看 callback-registration-mismatch，成功看 callbacks-verified。根回调恢复后才能 Disconnect，要求所有在途回调结束并读回空表，等待期间保留委托并记录一次 callbacks-draining。取消等待时不能重新访问已释放的调度。原版安装器尚未接通。TestCoopSession 的 frames 检查安装错位、房主与客机延迟撤销和回读失败。双进程夹具从回调地址取回委托，走实际接收代码，未覆盖 IL2CPP 到 CoreCLR 的跨运行时调用。
 
 ### 两端的原版单位和建筑目录
 

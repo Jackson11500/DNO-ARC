@@ -88,6 +88,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverride")return (IntPtr)162;
             if(type=="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverrideSaveData")return (IntPtr)163;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
+            if(type=="Unity.Entities.WorldUnmanagedImpl")return (IntPtr)2900;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
             if(type==ClockType)return (IntPtr)140;
             if(type==SpeedType)return (IntPtr)142;
@@ -157,6 +158,11 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
         {
+            if(type==(IntPtr)956)
+            {
+                int i=Array.IndexOf(new[]{"LoadPickableResources","LoadNavigations","PrepareSystems","WorldLoadingFinished","RunGame"},name);
+                if(i>=0)return (IntPtr)(2901+i);
+            }
             if(name=="GetComponentOrderVersion")
             {
                 if(type!=(IntPtr)2 || isStatic || result!="System.Int32" || args.Length!=1 ||
@@ -3204,11 +3210,14 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-submitted-fault");
             Run(2,"schedule-guest-inactive-scene");
             Run(2,"schedule-guest-inactive-ui");
+            Run(2,"schedule-guest-map-size");
             Run(2,"schedule-guest-bind-drift");
             Run(2,"schedule-guest-bind-lost");
             Run(2,"schedule-guest-marker-components");
             Run(2,"schedule-guest-marker-lost-unit");
             Run(2,"schedule-guest-duplicate-unload");
+            Run(2,"claim-guest-sites");
+            Run(2,"claim-host-sites");
             Run(2,"claim-guest-table");
             Run(2,"schedule-host-drain");
             Run(2,"schedule-guest-drain");

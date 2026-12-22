@@ -216,6 +216,26 @@ namespace DnoCoop.Il2Cpp
             return FormationTarget(left)==FormationTarget(right);
         }
 
+        [DllImport(Lib)] static extern int il2cpp_class_value_size(P klass,out uint alignment);
+
+        internal static int LocalArgumentSize(P klass)
+        {
+            ValueClass(klass);
+            uint alignment;
+            int bytes=il2cpp_class_value_size(klass,out alignment);
+            if(bytes<=0 || bytes>4096)throw new InvalidOperationException("Unexpected local value size");
+            return bytes;
+        }
+
+        // For synchronous native producers only. The caller owns a readable
+        // value for this call. Never use the copy for incoming network bytes.
+        internal static Ref BoxLocalArgument(P klass,P source,int size)
+        {
+            if(source==P.Zero || LocalArgumentSize(klass)!=size)
+                throw new InvalidOperationException("Unexpected local argument size");
+            return new Ref(ExactObject(Need(il2cpp_value_box(klass,source),"local argument"),klass));
+        }
+
         internal static P ParameterClass(P method, uint index)
         {
             if (index >= il2cpp_method_get_param_count(Need(method, "method"))) throw new ArgumentOutOfRangeException("index");

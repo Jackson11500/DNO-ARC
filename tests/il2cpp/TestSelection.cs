@@ -12,6 +12,8 @@ namespace DnoCoop.Il2Cpp
         internal static P ReturnClass(P method){if(method!=(P)650)throw new Exception();return (P)652;}
         internal static P ParameterClass(P method,uint index)
         {
+            if(method==(P)2900 && index==0)return (P)2910;
+            if(method==(P)2902 && index==0)return (P)2911;
             if(method==(P)186 && index<=2)return index==2?(P)188:(P)87;
             if(method!=(P)650 || index!=0)throw new Exception();
             return (P)653;

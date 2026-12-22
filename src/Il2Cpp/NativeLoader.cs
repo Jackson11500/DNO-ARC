@@ -201,14 +201,14 @@ namespace DnoCoop.Il2Cpp
             this.report=report;
         }
 
-        internal static void VerifyContract()
+        internal static void ResolveSites(ref NativeSites sites)
         {
             P type=N.Class(Type);
-            N.ExactMethod(type,"LoadPickableResources",false,"System.Void","Unity.Entities.EntityCommandBuffer&");
-            N.ExactMethod(type,"LoadNavigations",false,"System.Void",MapType);
-            N.ExactMethod(type,"PrepareSystems",false,"System.Void");
-            N.ExactMethod(type,"WorldLoadingFinished",false,"System.Void");
-            N.ExactMethod(type,"RunGame",false,"System.Void");
+            sites.Pickables=N.ExactMethod(type,"LoadPickableResources",false,"System.Void","Unity.Entities.EntityCommandBuffer&");
+            sites.Mapped=N.ExactMethod(type,"LoadNavigations",false,"System.Void",MapType);
+            sites.Prepared=N.ExactMethod(type,"PrepareSystems",false,"System.Void");
+            sites.Finished=N.ExactMethod(type,"WorldLoadingFinished",false,"System.Void");
+            sites.RunGame=N.ExactMethod(type,"RunGame",false,"System.Void");
         }
 
         internal void Expect(NativeSaveFacts facts)

@@ -9,6 +9,25 @@ using DnoCoop.Il2Cpp;
 // observation. Both frame gates, session, startup and transport are real.
 namespace DnoCoop.Il2Cpp
 {
+    internal static partial class Native
+    {
+        // Opaque caller-owned arguments here are test tokens, not assumed
+        // Unity struct layouts. No local pointer is sent to the peer.
+        internal static int LocalArgumentSize(IntPtr type)
+        {
+            if(type!=(IntPtr)11 && type!=(IntPtr)2910 && type!=(IntPtr)2911)
+                throw new Exception("unknown local type");
+            return sizeof(long);
+        }
+        internal static unsafe Ref BoxLocalArgument(IntPtr type,IntPtr source,int size)
+        {
+            if(source==IntPtr.Zero || size!=LocalArgumentSize(type))throw new InvalidOperationException("argument size");
+            long value=*(long*)source;
+            if(type==(IntPtr)11 && value==703 || type==(IntPtr)2910 && (value==3 || value==8) ||
+                type==(IntPtr)2911 && value==700)return new Ref((IntPtr)value);
+            throw new Exception("unexpected local callback argument");
+        }
+    }
     // Component reads and native system handles are supplied by the synthetic
     // inventory. The adapter, frame, lifecycle and restore code are unchanged.
     internal sealed class NativeReplicaAccess
@@ -472,7 +491,14 @@ static partial class TestCoopSession
         var duplicate=rooms[slot];
         DeniedSchedule(()=>match.Claim(ref duplicate,3),"no second claim");
         bool pending;
-        if(fault=="claim-guest-table")
+        if(fault.EndsWith("-sites",StringComparison.Ordinal))
+        {
+            d.WrongSite=true;
+            pending=match.Poll(4,true,false);
+            Check(d.Launch!=null && d.DrainAttempts==1 && RootDispatch.Active==null &&
+                d.ReadCallbacks().Same(default(NativeCallbackTable)),"wrong original method prevents arming");
+        }
+        else if(fault=="claim-guest-table")
         {
             d.WrongTable=true;
             pending=match.Poll(4,true,false);
@@ -523,8 +549,9 @@ static partial class TestCoopSession
         bool ui=fault=="schedule-guest-inactive-ui";
         bool marker=fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit";
         bool binding=fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost";
-        guest.Released=ui || marker || binding;
-        guest.LoaderFault=marker || binding?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
+        bool mapSize=fault=="schedule-guest-map-size";
+        guest.Released=ui || marker || binding || mapSize;
+        guest.LoaderFault=marker || binding || mapSize?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
         {
@@ -543,7 +570,7 @@ static partial class TestCoopSession
             });
             Check(guest.Validated>0 && guest.Replica.Sequence==guest.Generation &&
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
-                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker || binding?2:0),
+                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker || binding || mapSize?2:0),
                 "guest failure at native submission boundary "+submitted);
             if(binding)
             {
@@ -562,6 +589,10 @@ static partial class TestCoopSession
                     log.Contains(guest.LoaderFault=="marker-components"?"guest-run-drift":"opening-binding"),
                     "no guest ready after the running marker or an actor changed "+fault);
             }
+            if(mapSize)
+                Check(guest.LoaderUpdates==1 && guest.NativeMaps==0 && guest.World.Baselines==0 &&
+                    guest.StartAttempts==0 && !target.Running && guest.LocalSteps==0 && guest.ActorRegistrations==0,
+                    "wrong native map size never reaches actor mapping or starts local simulation");
             if(ui)
                 Check(guest.ExtraSceneUpdates==6 && guest.NativeMaps==1 && !guest.SceneQuery &&
                     guest.GameScene && !guest.HudScene && guest.World.Baselines==0 && guest.StartAttempts==0 &&
@@ -611,6 +642,7 @@ static partial class TestCoopSession
         var room=rooms[host?0:1];
         if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
             fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui" ||
+            fault=="schedule-guest-map-size" ||
             fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost" ||
             fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit")
         {
@@ -743,7 +775,7 @@ static partial class TestCoopSession
         internal NativeLaunch Launch;
         internal NativeMatch Match;
         NativeCallbackTable callbacks;
-        internal bool WrongTable,HoldDrain,DrainReadback;
+        internal bool WrongTable,WrongSite,HoldDrain,DrainReadback;
         internal int DrainAttempts,NativeConfirms,NativeMaps;
 
         public NativeCallbackTable ReadCallbacks(){return callbacks;}
@@ -764,28 +796,37 @@ static partial class TestCoopSession
         }
         internal bool Managed(IntPtr world,IntPtr component)
         {
-            return Dispatch(callbacks.Managed)(Generation,world,component)==1;
+            return Dispatch(callbacks.Managed)(Generation,world,callbacks.Sites.Managed,component)==1;
         }
-        internal bool Unmanaged(IntPtr world,IntPtr handle)
+        internal unsafe bool Unmanaged(IntPtr world,IntPtr handle)
         {
-            return Dispatch(callbacks.Unmanaged)(Generation,world,handle)==1;
+            var call=(NativeCallbacks.Update)Marshal.GetDelegateForFunctionPointer(callbacks.Unmanaged,typeof(NativeCallbacks.Update));
+            long value=(long)handle;
+            if(call(Generation,world,callbacks.Sites.Managed,IntPtr.Zero,0)!=0)throw new Exception("wrong system site");
+            return call(Generation,world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long))==1;
         }
 
-        internal bool ConfirmOriginal(NativeInput value,IntPtr producer)
+        internal unsafe bool ConfirmOriginal(NativeInput value,IntPtr producer)
         {
             var call=(NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
-            if(call(Generation+1,Pointer,producer,value.Serial,value.TownRevision,(IntPtr)703)!=0 ||
-                call(Generation,(IntPtr)90,producer,value.Serial,value.TownRevision,(IntPtr)703)!=0)
+            long entity=703;
+            var site=callbacks.Sites.Input;
+            if(call(Generation+1,Pointer,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
+                call(Generation,(IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
+                call(Generation,Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0)
                 throw new Exception("stale command callback");
             ++NativeConfirms;
-            return call(Generation,Pointer,producer,value.Serial,value.TownRevision,(IntPtr)703)==1;
+            return call(Generation,Pointer,site,producer,value.Serial,value.TownRevision,(IntPtr)(&entity),sizeof(long))==1;
         }
 
-        void MapLoaded(IntPtr loader,IntPtr map)
+        unsafe void MapLoaded(IntPtr loader,IntPtr map)
         {
             var call=(NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
-            if(call(Generation+1,Pointer,loader,map)!=0 || call(Generation,(IntPtr)90,loader,map)!=0 ||
-                call(Generation,Pointer,loader,map)!=1)
+            long mapping=(long)map;
+            var site=callbacks.Sites.Mapped;
+            if(call(Generation+1,Pointer,site,loader,IntPtr.Zero,0)!=0 || call(Generation,(IntPtr)90,site,loader,IntPtr.Zero,0)!=0 ||
+                call(Generation,Pointer,callbacks.Sites.Prepared,loader,IntPtr.Zero,0)!=0 ||
+                call(Generation,Pointer,site,loader,(IntPtr)(&mapping),LoaderFault=="map-size"?1:sizeof(long))!=1)
                 throw new Exception("rejected loader mapping");
             ++NativeMaps;
         }
@@ -858,9 +899,9 @@ static partial class TestCoopSession
                 }
                 else
                 {
-                    if(Dispatch(callbacks.Pickables)(Generation,Pointer,loader)!=1)throw new Exception("no pickables");
+                    if(Dispatch(callbacks.Pickables)(Generation,Pointer,callbacks.Sites.Pickables,loader)!=1)throw new Exception("no pickables");
                     MapLoaded(loader,(IntPtr)700);
-                    if(Dispatch(callbacks.Prepared)(Generation,Pointer,loader)!=1)throw new Exception("not prepared");
+                    if(Dispatch(callbacks.Prepared)(Generation,Pointer,callbacks.Sites.Prepared,loader)!=1)throw new Exception("not prepared");
                     Stream=1;
                     if(!World.State[9] || World.State[10] || !World.State[15] || World.State[2] || World.State[8] ||
                         World.Systems.Any(Replica.AllowUpdate))
@@ -877,7 +918,7 @@ static partial class TestCoopSession
             if(Launch!=null && (LoaderUpdates!=3 || !ParallelHud && !LeftLoader || !World.State[9] || World.State[10]))
                 throw new Exception("lost active loader before WorldLoadingFinished");
             if(Launch==null)window.AfterWorldLoadingFinished(loader);
-            else if(Dispatch(callbacks.Finished)(Generation,Pointer,loader)!=1)throw new Exception("not finished");
+            else if(Dispatch(callbacks.Finished)(Generation,Pointer,callbacks.Sites.Finished,loader)!=1)throw new Exception("not finished");
             if(Launch!=null)Stream=ParallelHud?7:3;
             else if(LoaderFault.StartsWith("transition-",StringComparison.Ordinal))Stream=LoaderFault=="transition-unowned"?2:1;
             if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
@@ -885,7 +926,7 @@ static partial class TestCoopSession
         internal int StartAttempts,RunMarker,MarkerOrder;
         bool AdmitRunGame(IntPtr world,IntPtr loader)
         {
-            return Launch==null?TestLoader.AdmitStart(world,loader):Dispatch(callbacks.RunGame)(Generation,world,loader)==1;
+            return Launch==null?TestLoader.AdmitStart(world,loader):Dispatch(callbacks.RunGame)(Generation,world,callbacks.Sites.RunGame,loader)==1;
         }
         internal void RunGame(IntPtr loader)
         {
@@ -964,6 +1005,16 @@ static partial class TestCoopSession
             if(callbacks.Generation!=Generation || callbacks.Confirm==IntPtr.Zero ||
                 Host!=(callbacks.Managed==IntPtr.Zero) || Host!=(callbacks.RunGame==IntPtr.Zero))
                 throw new Exception("wrong callback table");
+            if(callbacks.Sites.Input!=(IntPtr)972 || callbacks.Sites.EntityBytes!=sizeof(long) ||
+                callbacks.Sites.MapBytes!=(Host?0:sizeof(long)) || callbacks.Sites.HandleBytes!=(Host?0:sizeof(long)) || !Host &&
+                (callbacks.Sites.Managed!=(IntPtr)957 || callbacks.Sites.Unmanaged!=(IntPtr)2900 ||
+                callbacks.Sites.Mapped!=(IntPtr)2902 || callbacks.Sites.RunGame!=(IntPtr)2905))
+                throw new Exception("missing original method identity");
+            if(WrongSite)
+            {
+                if(Host)callbacks.Sites.Input=IntPtr.Zero;
+                else callbacks.Sites.Mapped=callbacks.Sites.Prepared;
+            }
             if(WrongTable)callbacks.Mapped=callbacks.Prepared;
             if(!Host)
             {

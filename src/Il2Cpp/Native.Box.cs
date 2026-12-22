@@ -270,14 +270,19 @@ namespace DnoCoop.Il2Cpp
                 ExactMethod(query, "Dispose", false, "System.Void");
             }
 
-            internal int Count(P managerValue, string marker)
+            internal P Open(P managerValue, string marker)
             {
                 ExactObject(managerValue, manager);
                 P read = ExactObject(InvokeQueryMethod(readOnly, P.Zero, TypeOf(marker)), component);
                 P array = Need(il2cpp_array_new(component, (UIntPtr)1u), "component array");
                 int i = 0;
                 Call(array, "SetValueImpl", read, (P)(&i));
-                P value = ExactObject(InvokeQueryMethod(create, Unbox(managerValue), array), query);
+                return ExactObject(InvokeQueryMethod(create, Unbox(managerValue), array), query);
+            }
+
+            internal int Count(P managerValue, string marker)
+            {
+                P value = Open(managerValue,marker);
                 try { return Int(ValueCall(value, "CalculateEntityCount")); }
                 finally { ValueCall(value, "Dispose"); }
             }

@@ -82,6 +82,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.GameStateSystems.UIState")return (IntPtr)620;
             if(type=="Components.Structs.MarketDeal")return (IntPtr)621;
             if(type=="Utility.EnumsStorage.ResourceType")return (IntPtr)622;
+            if(type=="Unity.Entities.EntityQuery")return (IntPtr)650;
+            if(type=="Components.RawComponents.Selected")return (IntPtr)651;
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
@@ -90,7 +92,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
-            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=704))return value;
+            if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=706))return value;
             if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
             if(value!=type)throw new InvalidOperationException("wrong class");
@@ -115,6 +117,9 @@ namespace DnoCoop.Il2Cpp
         {
             if(value==(IntPtr)102 && name=="GetData")return (IntPtr)103;
             if(value==(IntPtr)700)return Loaded(value,name,args);
+            if(value==(IntPtr)650 || value==(IntPtr)652)return SelectionArray(value,name,args);
+            if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)705 || args[0]==(IntPtr)706))
+                return (IntPtr)(Active.SelectionIssue=="gone"?0:1);
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
@@ -142,6 +147,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
             if(v>=620 && v<=622)return MarketField(v,name);
             if(v>=110 && v<=121)return SkillField(v,name);
             if(v>=601 && v<=603)return PingField(v,name);
@@ -819,6 +825,8 @@ static partial class TestCoopSession
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault!=null && fault.StartsWith("selection",StringComparison.Ordinal))
+            {SelectionPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("pickup",StringComparison.Ordinal))
             {PickupPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("market",StringComparison.Ordinal))
@@ -1348,6 +1356,7 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            Run(3,"selection");Run(2,"selection-length");Run(2,"selection-revision");
             Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");
             Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");
             SkillFailures();

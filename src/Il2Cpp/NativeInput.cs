@@ -16,13 +16,26 @@ namespace DnoCoop.Il2Cpp
         internal readonly ulong[] SelectionTokens;
         internal readonly BuildRequest Preview;
         internal readonly FormationPlan Formation;
-        internal readonly bool ViewUpdate;
+        internal readonly bool ViewUpdate,ReadSelected;
 
         internal NativeCommand(ulong serial,ulong world,ulong revision,P entity,ulong token,
-            ulong[] selection,BuildRequest preview,FormationPlan formation,bool viewUpdate)
+            ulong[] selection,BuildRequest preview,FormationPlan formation,bool viewUpdate,bool readSelected=false)
         {
             Serial=serial;World=world;TownRevision=revision;Entity=entity;Token=token;
             SelectionTokens=selection;Preview=preview;Formation=formation;ViewUpdate=viewUpdate;
+            ReadSelected=readSelected;
+        }
+
+        // The original synchronous dispatcher can supply just the command
+        // entity. Never use this path to reconstruct a delayed UI gesture.
+        internal static NativeCommand AtDispatch(ulong serial,ulong generation,ulong revision,P entity,
+            BuildRequest preview,FormationPlan formation,bool viewUpdate)
+        {
+            using(var value=new N.Ref(N.ExactObject(entity,N.Class("Unity.Entities.Entity"))))
+            {
+                ulong token=N.ReadUInt64(N.Field(value.Value,"m_RawData"));
+                return new NativeCommand(serial,generation,revision,entity,token,null,preview,formation,viewUpdate,true);
+            }
         }
     }
 
@@ -36,6 +49,7 @@ namespace DnoCoop.Il2Cpp
             Drop="Components.PickableResource", Disabled="Unity.Entities.Disabled", View=NativeInput.Prefix+"CommandViewUpdateTag";
         readonly NativeComponents components;
         readonly NativeWorldBinding world;
+        NativeSelection selection;
 
         internal NativeCommandReader(NativeWorldBinding world)
         {
@@ -95,6 +109,12 @@ namespace DnoCoop.Il2Cpp
                 {
                     reason="stale-selection";
                     var selected=cmd.SelectionTokens;
+                    if(cmd.ReadSelected)
+                    {
+                        if(selected!=null)return false;
+                        if(selection==null)selection=new NativeSelection();
+                        selected=selection.Read(world,m,revision,cmd.Token);
+                    }
                     if(selected!=null && selected.Length>100000)return false;
                     var ids=new ulong[selected==null?0:selected.Length];
                     var seen=ids.Length>1?new HashSet<ulong>():null;

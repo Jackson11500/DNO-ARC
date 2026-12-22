@@ -41,6 +41,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeSelection.cs'
 $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
 $opts+=Join-Path $PSScriptRoot TestCoopSession.cs
 $opts+=Join-Path $PSScriptRoot TestTown.cs
@@ -54,6 +55,7 @@ $opts+=Join-Path $PSScriptRoot TestHealing.cs
 $opts+=Join-Path $PSScriptRoot TestSkills.cs
 $opts+=Join-Path $PSScriptRoot TestMarket.cs
 $opts+=Join-Path $PSScriptRoot TestPickup.cs
+$opts+=Join-Path $PSScriptRoot TestSelection.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
 if($Members){
@@ -110,6 +112,16 @@ if($Members){
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|Count|0|System.Int32'
     )){$wanted.Add($line.Replace('|',"`t"),0)}
     $openingCount=$wanted.Count-$combatCount
+    foreach($line in @(
+        'Unity.Entities|Unity.Entities.EntityQuery|method|ToEntityArray|1|Unity.Collections.NativeArray`1<Unity.Entities.Entity>|Unity.Collections.AllocatorManager/AllocatorHandle allocator',
+        'Unity.Entities|Unity.Entities.EntityQuery|method|CalculateEntityCount|0|System.Int32',
+        'Unity.Entities|Unity.Entities.EntityQuery|method|Dispose|0|System.Void',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.AllocatorManager|field|Temp||Unity.Collections.AllocatorManager/AllocatorHandle',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|get_Item|1|#4050|System.Int32 index',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|get_Length|0|System.Int32',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|get_IsCreated|0|System.Boolean',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|Dispose|0|System.Void'
+    )){$wanted.Add($line.Replace('|',"`t"),0)}
     $timers='Components.Skills.SkillsData'
     foreach($name in 'Heal','MassHeal','Berserk','Rage','LastStand','Speeds','HorseDose','ExplosiveArrows'){
         $type="Components.Skills.$($name)SkillData"
@@ -215,7 +227,7 @@ if($Members){
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
-        'DNO.Main:Components.PickableResource','DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
+        'DNO.Main:Components.RawComponents.Selected','DNO.Main:Components.PickableResource','DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
         'DNO.Main:Components.RawComponents.Summoned','DNO.Main:Components.RawComponents.Exploded',
         'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',

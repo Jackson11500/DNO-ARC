@@ -152,7 +152,9 @@ static partial class TestCoopSession
             {
                 var local=value.Selection.Select(LocalToken).ToArray();
                 if(CommandFault=="stale-selection")local[0]^=1UL<<32;
-                LastEvent=new NativeCommand(value.Serial,value.World,value.TownRevision,(P)703,
+                LastEvent=Selected!=null?NativeCommand.AtDispatch(value.Serial,value.World,value.TownRevision,
+                    (P)703,value.Preview,value.Formation,value.ViewUpdate):
+                    new NativeCommand(value.Serial,value.World,value.TownRevision,(P)703,
                     CommandFault=="recycled"?CommandToken^(1UL<<32):CommandToken,local,
                     value.Preview,value.Formation,value.ViewUpdate);
                 Accepted=receive(LastEvent);

@@ -129,7 +129,7 @@ namespace DnoCoop.Il2Cpp
         public IWorldHooks SessionHooks { get { return LostAdapter ? null : this; } }
         public bool InstalledFor(ReplicaFrameGate gate) { return Installed && gate==Gate; }
         internal int MatrixBatches;
-        public void RefreshTransforms()
+        public void RefreshPresentation()
         {
             if(CurrentBoundary!=RootBoundary.Simulation || !Replica.FrozenAndBound ||
                 Gate.AllowUpdate(Systems[6]) || Gate.SimulatedSteps!=0)

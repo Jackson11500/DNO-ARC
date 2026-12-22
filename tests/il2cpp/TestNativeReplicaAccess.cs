@@ -471,6 +471,43 @@ namespace DnoCoop.Il2Cpp
                 Reject(update,"revision changed before callback");
             }
         }
+        static void LocalHud()
+        {
+            string previous=N.Types[1];
+            try
+            {
+                N.Types[1]="Systems.GameStateSystems.UIUpdateHandler";
+                foreach(string fault in new[]{"ok","disabled","missing","foreign","nested","drift"})
+                using(var f=new Fixture())
+                {
+                    N.Enabled[1]=fault!="disabled";
+                    f.Guard.Arm();
+                    var access=(NativeReplicaAccess)f.Access;
+                    var row=Array.Find(access.Snapshot(),s=>s.FullName==N.Types[1]);
+                    int calls=0;
+                    N.InputUpdate=i=>{
+                        if(++calls!=1 || i!=11 || access.InsideInput)throw new Exception("bad HUD window");
+                        if(fault=="missing")return;
+                        if(access.AdmitInput((P)(fault=="foreign"?2:1),(P)i)!=(fault!="foreign") || access.InsideInput)
+                            throw new Exception("HUD accepted command");
+                        if(fault=="nested" && access.AdmitInput((P)1,(P)i))throw new Exception("nested HUD");
+                        if(fault=="drift")++N.Version;
+                    };
+                    Reject(()=>access.UpdateInput(row),"HUD is not an input producer");
+                    if(fault=="ok" || fault=="disabled")
+                    {
+                        Check(access.RefreshUi(row)==(fault=="ok") && calls==(fault=="ok"?1:0),
+                            "refresh only enabled HUD "+fault);
+                        Reject(()=>access.RefreshUi(row),"no repeated HUD refresh");
+                    }
+                    else Reject(()=>access.RefreshUi(row),"reject invalid original HUD "+fault);
+                    Check(!access.InsideInput && !access.AdmitInput((P)1,(P)11) && N.Live==1,
+                        "HUD releases callback and handles "+fault);
+                }
+            }
+            finally {N.Types[1]=previous;}
+        }
+
         static void LocalInput()
         {
             var saved=(string[])N.Types.Clone();
@@ -641,6 +678,7 @@ namespace DnoCoop.Il2Cpp
                 Timeline();
                 DispatchIdentity();
                 LocalInput();
+                LocalHud();
                 TransformBatches();
                 Isolation();
                 Failures();

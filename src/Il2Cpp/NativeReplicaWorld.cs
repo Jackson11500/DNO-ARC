@@ -33,7 +33,8 @@ namespace DnoCoop.Il2Cpp
         readonly INativeReplicaHooks hooks;
         readonly NativeReplicaAccess access;
         readonly NativeLaunch launch;
-        ReplicaSystem presentation,transforms;
+        ReplicaSystem presentation,transforms,ui;
+        int uiState=-1,uiReports;
         readonly ReplicaSystem[] input=new ReplicaSystem[3];
         long displayed;
         int presentationVersion;
@@ -109,6 +110,7 @@ namespace DnoCoop.Il2Cpp
             int version=Version;
             var result=access.Snapshot();
             var root=default(ReplicaSystem);
+            var consumer=default(ReplicaSystem);
             var matrix=default(ReplicaSystem);
             var exit=default(ReplicaSystem);
             Array.Clear(input,0,input.Length);
@@ -118,6 +120,12 @@ namespace DnoCoop.Il2Cpp
                 {
                     Require(exit.Handle==0 && system.Handle!=0 && system.World==SequenceNumber);
                     exit=system;
+                }
+                if(system.Managed && system.Assembly=="DNO.Main" &&
+                    system.FullName=="Systems.GameStateSystems.UIUpdateHandler")
+                {
+                    Require(consumer.Handle==0 && system.Handle!=0 && system.World==SequenceNumber);
+                    consumer=system;
                 }
                 int stage=ReplicaGuard.InputStage(system);
                 if(stage>=0)
@@ -145,6 +153,7 @@ namespace DnoCoop.Il2Cpp
             presentationVersion=version;
             presentation=root;
             transforms=matrix;
+            ui=consumer;
             return result;
         }
 
@@ -183,7 +192,33 @@ namespace DnoCoop.Il2Cpp
             return enabled;
         }
 
-        public void RefreshTransforms()
+        public void RefreshPresentation()
+        {
+            RefreshTransforms();
+            try
+            {
+                int state=0;
+                if(ui.Handle!=0)
+                {
+                    CheckInput(ui);
+                    state=access.RefreshUi(ui)?2:1;
+                    CheckInput(ui);
+                }
+                if(state!=uiState && uiReports<8)
+                {
+                    ++uiReports;
+                    launch.Report(state==2?"guest-hud-refresh":state==1?"guest-hud-disabled":"guest-hud-missing");
+                }
+                uiState=state;
+            }
+            catch(Exception error)
+            {
+                launch.Report("guest-hud-failed",error);
+                throw;
+            }
+        }
+
+        void RefreshTransforms()
         {
             long received=launch.Session.DisplayUpdates;
             if(received==displayed)return;

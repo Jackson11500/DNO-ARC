@@ -170,11 +170,19 @@ static partial class TestCoopSession
             else
             {
                 int calls=d.InputCalls;
+                int views=d.UiRefreshes;
                 d.World.State[11]=false;
                 tick();
-                Check(d.InputCalls==calls && !d.World.State[11] && !launch.InsideGuestInput &&
+                Check(d.UiRefreshes==views+1 && d.InputCalls==calls && !d.World.State[11] && !launch.InsideGuestInput &&
                     d.Paused && d.LocalSteps==0,"disabled raw input stops the whole local input chain");
                 d.World.State[11]=true;
+                d.World.State[16]=false;
+                tick();
+                Check(d.UiRefreshes==views+1 && !d.World.State[16] && d.LocalSteps==0,
+                    "disabled HUD never forced on");
+                d.World.State[16]=true;
+                tick();
+                Check(d.UiRefreshes==views+2 && !launch.InsideGuestInput,"HUD resumes without opening input");
             }
             SharedTown(d,tick);
             if(!host)

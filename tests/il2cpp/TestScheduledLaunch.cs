@@ -39,12 +39,13 @@ namespace DnoCoop.Il2Cpp
             return world.Snapshot();
         }
         IntPtr inputInstance;
-        internal bool InsideInput {get;private set;}
+        bool hud,accepted;
+        internal bool InsideInput {get{return accepted && !hud;}}
         internal bool AdmitInput(IntPtr origin,IntPtr instance)
         {
             if(inputInstance==IntPtr.Zero || instance!=inputInstance || origin!=fence.Binding.Root.Value ||
-                InsideInput)return false;
-            InsideInput=true;
+                accepted)return false;
+            accepted=true;
             return true;
         }
         internal bool UpdateInput(ReplicaSystem system)
@@ -70,7 +71,28 @@ namespace DnoCoop.Il2Cpp
                 }
                 return true;
             }
-            finally {InsideInput=false;inputInstance=IntPtr.Zero;}
+            finally {accepted=false;inputInstance=IntPtr.Zero;}
+        }
+        internal bool RefreshUi(ReplicaSystem system)
+        {
+            var d=Native.Active;
+            if(!AtBoundary || !system.Managed || system.Handle!=16 || !world.Launch.Replica.AllowUpdate(system) ||
+                d.Host || d.LocalSteps!=0 || d.CurrentBoundary!=RootBoundary.Simulation || !d.Launch.Session.Running ||
+                d.Launch.Session.AligningPause || d.HudBoundary>=fence.BoundaryId || d.MatrixCount!=d.TransformWrites)
+                throw new Exception("unsafe HUD refresh");
+            d.HudBoundary=fence.BoundaryId;
+            if(!world.State[16])return false;
+            hud=true;
+            inputInstance=(IntPtr)16;
+            try
+            {
+                if(!d.Managed(d.Pointer,inputInstance) || d.Launch.InsideGuestInput ||
+                    d.Managed(d.Pointer,(IntPtr)12) || d.Unmanaged(d.Pointer,(IntPtr)8))
+                    throw new Exception("HUD dispatch admitted local input or simulation");
+                ++d.UiRefreshes;
+                return true;
+            }
+            finally {accepted=hud=false;inputInstance=IntPtr.Zero;}
         }
         bool pendingMatrix;
         internal void RefreshTransforms(ReplicaSystem system)
@@ -904,6 +926,8 @@ static partial class TestCoopSession
             try {Accepted=Confirm(value);}
             finally {Producing=false;}
         }
+        internal ulong HudBoundary;
+        internal int UiRefreshes;
         internal int InputCalls;
         internal NativeInput? ProducerEvent;
         internal int MatrixCount;
@@ -939,6 +963,7 @@ static partial class TestCoopSession
                 World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
                 World.Add(14,true,"DNO.Main","Systems.GameWorldUnloaderSystem",true);
                 World.Add(15,true,"DNO.Main","Systems.SceneLoadingSystem",true);
+                World.Add(16,true,"DNO.Main","Systems.GameStateSystems.UIUpdateHandler",true);
                 World.Add(13,true,"DNO.Main","Systems.ObjectSelectionSystem",true);
                 World.Add(11,true,"DNO.Main","Systems.InputSystems.PlayerInputSystem",true);
                 World.Add(12,true,"DNO.Main","Systems.GameStateSystems.UIInputHandler",true);

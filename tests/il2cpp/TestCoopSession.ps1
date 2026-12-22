@@ -161,6 +161,7 @@ if($Members){
     }
     $wanted.Add("DNO.Main|$placement/ConstructionModeType|field|value__||System.Int32".Replace('|',"`t"),0)
     $wanted.Add("DNO.Main|$placement/ConstructionModeType|field|Single||$placement/ConstructionModeType".Replace('|',"`t"),0)
+    $wanted.Add("DNO.Main|Systems.GameStateSystems.UIUpdateHandler|method|OnUpdateSimulation|0|System.Void".Replace('|',"`t"),0)
     $combatCount=$wanted.Count
     foreach($line in @(
         'Unity.Entities|Unity.Entities.EntityManager|method|get_Debug|0|Unity.Entities.EntityManager/EntityManagerDebug',
@@ -491,7 +492,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 30$') -or !($lines -match '^Checks passed 24$')){
+    if(!($lines -match '^Guest checks passed 32$') -or !($lines -match '^Checks passed 24$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -528,7 +529,8 @@ if($ProcessPair) {
         if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
             'scene-world','scene-transition-ready','run-game-held','scene-ui','scene-leave-loader',
             'scene-transition-ready','scene-transition-ready','loader-held','loader-started',
-            'managed-display','managed-blocked','unmanaged-blocked')}
+            'guest-hud-refresh','managed-display','managed-blocked','unmanaged-blocked',
+            'guest-hud-disabled','guest-hud-refresh')}
         $expected+='stopping'
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}
         $expected+='detached'

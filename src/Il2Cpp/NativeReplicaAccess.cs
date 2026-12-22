@@ -432,10 +432,12 @@ namespace DnoCoop.Il2Cpp
         P inputInstance;
         ulong inputBoundary;
         int inputStage;
+        ulong uiBoundary;
+        bool refreshingUi;
         bool inputAdmitted,inputFault,inputChecked;
         internal bool InsideInput
         {
-            get {return Thread.CurrentThread.ManagedThreadId==owner && busy && inputInstance!=P.Zero &&
+            get {return Thread.CurrentThread.ManagedThreadId==owner && !refreshingUi && busy && inputInstance!=P.Zero &&
                 inputAdmitted && !inputFault && boundary==inputBoundary;}
         }
 
@@ -444,7 +446,7 @@ namespace DnoCoop.Il2Cpp
             if(Thread.CurrentThread.ManagedThreadId!=owner || inputInstance==P.Zero || inputFault)return false;
             try
             {
-                Require(busy && !inputAdmitted && boundary==inputBoundary && instance==inputInstance &&
+                Require(busy && !inputAdmitted && boundary==(refreshingUi?uiBoundary:inputBoundary) && instance==inputInstance &&
                     origin==binding.Root.Value && component.World(instance)==origin);
                 Check();
                 inputAdmitted=true;
@@ -456,13 +458,28 @@ namespace DnoCoop.Il2Cpp
         internal bool UpdateInput(ReplicaSystem system)
         {
             int stage=ReplicaGuard.InputStage(system);
-            Require(IsMainThread && !busy && !inputFault && !restoring && stage>=0 &&
+            Require(IsMainThread && !busy && !inputFault && !restoring && stage>=0 && boundary>uiBoundary &&
                 ReplicaGuard.InPolicy(system) && (boundary>inputBoundary?stage==0:
                     boundary==inputBoundary && stage==inputStage+1));
             inputBoundary=boundary;
             inputStage=stage;
             try {return Access(system,null,false,true);}
             catch {inputFault=true;throw;}
+        }
+
+        // The original HUD consumes the completed local state. It must
+        // never acquire the input producer's confirmation window.
+        internal bool RefreshUi(ReplicaSystem system)
+        {
+            Require(IsMainThread && !busy && !inputFault && !restoring && !refreshingUi &&
+                system.Managed && system.Assembly=="DNO.Main" &&
+                system.FullName=="Systems.GameStateSystems.UIUpdateHandler" &&
+                ReplicaGuard.InPolicy(system) && boundary>uiBoundary);
+            uiBoundary=boundary;
+            refreshingUi=true;
+            try {return Access(system,null,false,true);}
+            catch {inputFault=true;throw;}
+            finally {refreshingUi=false;}
         }
 
         void RunInput(ReplicaSystem system,P uw,P id,P instance)

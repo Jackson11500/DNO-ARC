@@ -770,11 +770,11 @@ namespace DnoCoop.Il2Cpp
         internal static void VerifyContract(){++Native.Active.CaptureChecks;}
         internal static int Open;
         internal static NativeCapture Capture(Room room,LobbySelection selection,IntPtr world,ulong sequence,ulong nativeSequence,
-            int version,Func<bool> frozen,Func<bool> verified,Action<int,IntPtr> actor)
+            int version,IntPtr submitted,Func<bool> frozen,Func<bool> verified,Action<int,IntPtr> actor)
         {
             if(!room.IsHost || !room.Started || !selection.Same(room.Selection) || world!=(IntPtr)10 ||
                 sequence==0 || sequence!=Native.Active.Generation || nativeSequence!=Native.Active.RawSequence ||
-                version!=14 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
+                version!=14 || submitted!=(IntPtr)961 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
             actor(42,(IntPtr)701);
             if(Native.Active.OpeningCrew)actor(31,(IntPtr)940);
             if(Native.Active.OpeningBuilding)actor(57,(IntPtr)702);

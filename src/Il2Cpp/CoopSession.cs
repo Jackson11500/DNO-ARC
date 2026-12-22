@@ -394,7 +394,7 @@ namespace DnoCoop.Il2Cpp
             byte[] bytes;
             MapReplica baseline;
             using(var mapping=NativeCapture.Capture(room,selected.Freeze(),world,frame.Value.World,native.RawSequence,
-                saveVersion,guarded,()=>game.CaptureContractVerified,native.Opening.Add))
+                saveVersion,NativeStart.SubmittedSettings(selected),guarded,()=>game.CaptureContractVerified,native.Opening.Add))
             {
                 if(!guarded()) throw new InvalidOperationException("Lost world during capture");
                 trace.Mark("encode");

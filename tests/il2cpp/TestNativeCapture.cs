@@ -209,7 +209,9 @@ namespace DnoCoop.Il2Cpp
                 case "_loadStarted": return Flag(Fault == "loading");
                 case "_worldLoadState": return (P)(Fault == "world not ready" ? 2 : 8);
                 case "_defaultSettings": return Default;
-                case "_currentSettings": return Current;
+                case "_currentSettings":
+                    return buildStage == 1 && Fault == "replaced during build" ||
+                        buildStage == 2 && Fault == "replaced during collect" ? (P)889 : Current;
                 case "\u0441ommonConfiguration": case "missionConfiguration": case "mapGenerator": case "data": return (P)100;
                 case "currentSavesVersion": return (P)(Fault == "live version" ? 6 : 7);
                 case "missionId": return (P)(Fault == "live map" ? 3 : 4);
@@ -357,6 +359,7 @@ namespace DnoCoop.Il2Cpp
             int boundary = 0;
             return NativeCapture.Capture(room, selection, Native.World,
                 fault == "zero generation" ? 0UL : Native.Generation, Native.RawSequence, 7,
+                fault=="missing start" ? P.Zero : fault=="foreign start" ? (P)889 : (P)410,
                 delegate {
                     ++boundary;
                     return fault != "unfrozen" && !(boundary == 2 && fault == "lost boundary before save") &&
@@ -426,10 +429,10 @@ namespace DnoCoop.Il2Cpp
                     "known seed applied only to private snapshot");
 
             foreach (var fault in new[] { "guest", "not started", "after handoff", "missing ready", "different epoch",
-                "missing hash", "missing rule", "not verified", "unfrozen", "zero generation" }) Reject(fault, true);
+                "missing hash", "missing rule", "not verified", "unfrozen", "zero generation", "missing start" }) Reject(fault, true);
             foreach (var fault in new[] { "first world replaced on drain", "first world replaced after mapping",
                 "first world replaced after collect", "first world disposed after collect", "first world drift on drain",
-                "first world manager changed" })
+                "first world manager changed", "foreign start", "replaced during build", "replaced during collect" })
             {
                 Reject(fault, false);
                 Check(Native.Reads == 0, "never read mappings from stale world: " + fault);

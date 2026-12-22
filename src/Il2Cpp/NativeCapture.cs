@@ -211,10 +211,11 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeCapture Capture(Room room, LobbySelection expected, P world, ulong worldSequence,
-            ulong nativeSequence, int saveVersion, Func<bool> frozenJobBoundary, Func<bool> versionVerified,
+            ulong nativeSequence, int saveVersion, P submitted, Func<bool> frozenJobBoundary, Func<bool> versionVerified,
             Action<int,P> actor=null)
         {
             Require(world != P.Zero && worldSequence != 0, "missing local world generation");
+            Require(submitted != P.Zero, "missing start settings");
             Require(expected != null && expected.Kind == LobbyEntryKind.Map && !expected.Rejoin &&
                 expected.MapContentHash != new string('0', 64) && saveVersion >= 0, "invalid bootstrap selection");
             expected.Validate();
@@ -244,17 +245,21 @@ namespace DnoCoop.Il2Cpp
                             "missing or duplicate " + marker);
                     P system = SystemInWorld(world, SystemType), loader = SystemInWorld(world, Loader);
                     P defaults = N.Field(loader, "_defaultSettings"), settings = N.Field(loader, "_currentSettings");
-                    CheckLive(system, loader, defaults, settings, selection, saveVersion);
-                    var result = new NativeCapture(worldSequence);
-                    try
-                    {
-                        result.Collect(contract, manager, system, defaults, settings, selection, saveVersion, checkOwner, actor);
-                        Guard(room, selection, frozenJobBoundary, versionVerified);
+                    Require(settings == submitted, "foreign start settings");
+                    Action checkSource = () => {
                         checkOwner();
                         Require(N.Int(N.ValueCall(manager, "get_Version")) == before &&
                             SystemInWorld(world, SystemType) == system && SystemInWorld(world, Loader) == loader,
                             "world changed during capture");
                         CheckLive(system, loader, defaults, settings, selection, saveVersion);
+                    };
+                    checkSource();
+                    var result = new NativeCapture(worldSequence);
+                    try
+                    {
+                        result.Collect(contract, manager, system, defaults, settings, selection, saveVersion, checkSource, actor);
+                        Guard(room, selection, frozenJobBoundary, versionVerified);
+                        checkSource();
                         return result;
                     }
                     catch { result.Dispose(); throw; }

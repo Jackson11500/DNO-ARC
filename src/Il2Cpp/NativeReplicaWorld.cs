@@ -17,7 +17,6 @@ namespace DnoCoop.Il2Cpp
         bool NoPendingPlayerLoopWrites { get; }
         bool BoundToHost { get; }
         bool Unloaded(ulong generation);
-        void RunLoaderStep(ReplicaLifecycle callbacks);
         void ApplyBaseline();
         void RunUnloaderStep();
     }
@@ -157,7 +156,7 @@ namespace DnoCoop.Il2Cpp
         {
             Require(!applied && callbacks==launch.Replica);
             Begin(RootBoundary.Initialization);
-            hooks.RunLoaderStep(callbacks);
+            launch.Loader.Step(callbacks);
             End(false);
         }
 

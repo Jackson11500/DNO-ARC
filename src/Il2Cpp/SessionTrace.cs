@@ -251,6 +251,7 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid skill receipt": reason="skill-receipt";break;
                     case "Invalid skill revision": reason="skill-revision";break;
                     case "Invalid session time": reason="map-time";break;
+                    case "Invalid replica loader window": reason="loader-window";break;
                     case "Native clock binding changed": reason="native-clock-binding";break;
                     case "Skill clock drift": reason="skill-clock";break;
                     case "Auto heal readback mismatch": reason="skill-readback";break;

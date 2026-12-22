@@ -41,7 +41,13 @@ namespace DnoCoop.Il2Cpp
                 selected.MapContentHash!=new string('0',64));
             binding=game.WorldBinding;
             Require(binding!=null && binding.Generation!=0 && binding.Matches());
-            if(!host)guest=new ReplicaFrameGate(binding,filters,log);
+            if(!host)
+            {
+                guest=new ReplicaFrameGate(binding,filters,log);
+                Loader=new NativeLoader(binding,phase=>Owner && installed && session!=null &&
+                    CurrentBoundary==phase && guest.Armed && ContentReady() && SimulatedSteps==0,
+                    phase=>Report(phase));
+            }
         }
 
         static void Require(bool value)
@@ -63,6 +69,7 @@ namespace DnoCoop.Il2Cpp
 
         // Supply this gate and this IWorldHooks instance to the guest's
         // independent interceptors before Arm. Identity is checked on use.
+        internal NativeLoader Loader {get;private set;}
         internal ReplicaFrameGate GuestGate {get{return guest;}}
 
         // Both interceptors receive the actual dispatch arguments. A type
@@ -80,7 +87,10 @@ namespace DnoCoop.Il2Cpp
         int filterReports;
         bool BeforeReplicaUpdate(IntPtr world,IntPtr system,bool managed)
         {
-            if(!Owner || host || !guest.Presenting || stopping || stopped || detached || failed)return false;
+            if(!Owner || host || stopping || stopped || detached || failed)return false;
+            if(!guest.Presenting)
+                return managed && installed && session!=null && CurrentBoundary==RootBoundary.Initialization &&
+                    Loader.Admit(world,system);
             try
             {
                 var native=filters as NativeReplicaWorld;
@@ -299,6 +309,7 @@ namespace DnoCoop.Il2Cpp
                     if(session==null)room.Dispose();
                     Stop();
                 }
+                if(Loader!=null)Loader.Dispose();
                 binding.Dispose();
                 detached=true;
                 Report("detached");

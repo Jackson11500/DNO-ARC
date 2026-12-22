@@ -14,6 +14,12 @@
 
 用 -Scenario timer 核对双方交叉操作、恢复原速、拒绝错绑及写入失效。双进程日志先查 native-clock-applied，再对照 paused 和 resumed 的 Version、Speed、LastSpeed 和 nativeReadback。客机切换速度时还未对齐的 tick 仅供诊断，最终暂停帧以 pause-aligned 为准。真实 IL2CPP 的泛型方法、dirty 的消费时点和原版速度显示尚待验证。
 
+## 客机世界载入
+
+NativeReplicaWorld 在初始化边界解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 后应接管原版开始动作，在所有队友确认后下一个受保护的模拟边界重新核实加载器再调用。
+
+-Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认引擎是否需要独立的场景流式加载步骤、启动动作的实际挂接点、四个回调的顺序和系统启用状态。未观察到预期回调时不得放开模拟。
+
 ## 按改动选择检查
 
 需要 64 位 Windows、.NET Framework 编译器、.NET 8 和项目匹配的本地构建依赖。脚本按 [Il2CppReferences.ps1](../build/Il2CppReferences.ps1) 定位运行库，并从 `artifacts/build/mod` 引用 DnoCoop.Core、DnoCoop.Transport 和 LiteNetLib。公开源码不附带这些二进制文件。

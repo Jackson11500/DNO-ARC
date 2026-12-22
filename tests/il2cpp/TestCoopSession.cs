@@ -58,6 +58,8 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
+            if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
+            if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
             if(type==ClockType)return (IntPtr)140;
             if(type==SpeedType)return (IntPtr)142;
             if(type=="System.Object")return (IntPtr)897;
@@ -162,6 +164,16 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9560)
+                return (IntPtr)(Active.LoaderFault=="missing" || Active.LoaderFault=="lost" &&
+                    Active.LoaderUpdates>0 ? 0 : 956);
+            if(value==(IntPtr)956)
+            {
+                if(name=="get_World")return Active.LoaderFault=="foreign"?(IntPtr)99:Active.Pointer;
+                if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="disabled"?0:1);
+                if(name=="Update"){Active.UpdateLoader(value);return IntPtr.Zero;}
+                throw new Exception("unknown loader call");
+            }
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)8940)
             {
                 if(!Active.Host || Active.CurrentBoundary!=RootBoundary.Simulation)
@@ -2338,6 +2350,7 @@ static partial class TestCoopSession
         string focus=scenario?args[1]:null;
         if(handoff || args.Length==0 || focus=="opening")
         {
+            LoaderWindows();
             RejectOpeningSpells();
             foreach(string issue in new[]{"clear","meteor","rain","ray","effect","summon","point",
                 "late","guest","guest-late","query","version","payload","first"})

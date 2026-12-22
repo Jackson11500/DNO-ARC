@@ -1,0 +1,153 @@
+using System;
+using System.Threading;
+using N=DnoCoop.Il2Cpp.Native;
+using P=System.IntPtr;
+
+namespace DnoCoop.Il2Cpp
+{
+    // Only the existing loader can advance in a replica's initialization
+    // window. Calling Update must pass through the independent managed
+    // interceptor. Never grant a group, a nested call or a later frame.
+    internal sealed class NativeLoader : IDisposable
+    {
+        const string Type="Systems.GameWorldLoaderSystem";
+        readonly int owner=Thread.CurrentThread.ManagedThreadId;
+        readonly NativeWorldBinding binding;
+        readonly Func<RootBoundary,bool> allowed;
+        readonly Action<string> report;
+        N.Ref loader;
+        ReplicaLifecycle callbacks;
+        P origin,target;
+        bool calling,admitted,failed,closed,stepped,finished,reported;
+
+        internal NativeLoader(NativeWorldBinding binding,Func<RootBoundary,bool> allowed,Action<string> report)
+        {
+            this.binding=binding;
+            this.allowed=allowed;
+            this.report=report;
+        }
+
+        void Fail(string reason)
+        {
+            failed=true;
+            if(reported || owner!=Thread.CurrentThread.ManagedThreadId)return;
+            reported=true;
+            try {report("loader-failed-"+reason);}catch { }
+        }
+
+        void Require(bool ok,string reason)
+        {
+            if(ok)return;
+            Fail(reason);
+            throw new InvalidOperationException("Invalid replica loader window");
+        }
+
+        void Check(RootBoundary phase)
+        {
+            Require(owner==Thread.CurrentThread.ManagedThreadId && !failed && !closed &&
+                allowed(phase) && binding.Matches(),"boundary");
+            P world=binding.Root.Value;
+            P system=N.Call(world,"GetExistingSystemManaged",N.TypeOf(Type));
+            Require(system!=P.Zero && N.ExactObject(system,N.Class(Type))==system &&
+                N.Call(system,"get_World")==world,"system");
+            if(loader==null)loader=new N.Ref(system);
+            Require(loader.Value==system && binding.Matches() && allowed(phase),"replaced");
+        }
+
+        internal bool Admit(P world,P component)
+        {
+            // A nested update may not consume another grant. Do not call
+            // Unity from this filter, especially on a foreign thread.
+            if(owner!=Thread.CurrentThread.ManagedThreadId || !calling || failed ||
+                closed || component==P.Zero || target!=component)return false;
+            if(admitted || world!=origin){Fail(admitted?"nested":"origin");return false;}
+            admitted=true;
+            return true;
+        }
+
+        internal void Step(ReplicaLifecycle lifecycle)
+        {
+            Require(!calling && !finished && lifecycle!=null && lifecycle.Sequence==binding.Generation,"sequence");
+            try
+            {
+                Check(RootBoundary.Initialization);
+                Require(N.Bool(N.Call(loader.Value,"get_Enabled")),"disabled");
+                if(!stepped)
+                {
+                    N.ExactMethod(N.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                    stepped=true;
+                    report("loader-enter");
+                }
+                Check(RootBoundary.Initialization);
+                callbacks=lifecycle;
+                origin=binding.Root.Value;
+                target=loader.Value;
+                admitted=false;
+                calling=true;
+                try { N.Call(target,"Update"); }
+                finally { calling=false;target=origin=P.Zero;callbacks=null; }
+                Require(admitted,"not-intercepted");
+                Check(RootBoundary.Initialization);
+            }
+            catch {Fail("update");throw;}
+        }
+
+        void Event(P sender,string name,Action action)
+        {
+            try
+            {
+                Require(calling && admitted && sender==target && !finished,"callback-"+name);
+                Check(RootBoundary.Initialization);
+                action();
+                Check(RootBoundary.Initialization);
+            }
+            catch {Fail(name);throw;}
+        }
+
+        internal void BeforeLoadPickableResources(P sender,Action restore)
+        {
+            Event(sender,"pickables",()=>callbacks.BeforeLoadPickableResources(binding.Generation,restore));
+        }
+
+        internal void AfterLoadNavigations(P sender,P mapping,Action capture)
+        {
+            Event(sender,"mapping",()=>{
+                Require(mapping!=P.Zero,"empty-mapping");
+                callbacks.AfterLoadNavigations(binding.Generation,mapping,capture);
+                report("loader-mapped");
+            });
+        }
+
+        internal void AfterPrepareSystems(P sender)
+        {
+            Event(sender,"prepare",()=>callbacks.AfterPrepareSystems(binding.Generation));
+        }
+
+        internal void AfterWorldLoadingFinished(P sender,Action start)
+        {
+            Event(sender,"finished",()=>{
+                Require(start!=null,"missing-start");
+                callbacks.AfterWorldLoadingFinished(binding.Generation,()=>{
+                    try
+                    {
+                        Require(!calling && finished,"start-order");
+                        Check(RootBoundary.Simulation);
+                        start();
+                        Check(RootBoundary.Simulation);
+                        report("loader-started");
+                    }
+                    catch {Fail("start");throw;}
+                });
+                finished=true;
+                report("loader-held");
+            });
+        }
+
+        public void Dispose()
+        {
+            Require(owner==Thread.CurrentThread.ManagedThreadId && !calling,"dispose");
+            closed=true;
+            if(loader!=null){loader.Dispose();loader=null;}
+        }
+    }
+}

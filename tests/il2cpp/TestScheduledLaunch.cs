@@ -188,6 +188,72 @@ static partial class TestCoopSession
         catch(InvalidOperationException){Check(true,message);}
     }
 
+    static void LoaderWindows()
+    {
+        foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
+            "sender","map","early","wrong-root","no-binding","late","replaced-before-start"})
+        {
+            var d=new Driver(false,true);
+            var lifecycle=d.Replica;
+            var binding=d.WorldBinding;
+            d.CurrentBoundary=RootBoundary.Initialization;
+            d.LoaderFault=fault;
+            int errors=0;
+            using(binding)
+            using(var loader=new NativeLoader(binding,p=>d.CurrentBoundary==p && d.World.InputFiltered,
+                phase=>{if(phase.StartsWith("loader-failed-"))++errors;Console.WriteLine("Loader stage "+phase);}))
+            {
+                d.TestLoader=loader;
+                d.World.Load=loader.Step;
+                lifecycle.BeginPartyLoad();
+                int copied=0;
+                if(fault!="no-binding")lifecycle.BindMapping(map=>{
+                    if(map!=(IntPtr)700 || d.CurrentBoundary!=RootBoundary.Initialization)
+                        throw new Exception("borrowed mapping outside initialization");
+                    ++copied;
+                });
+                Check(!loader.Admit(d.Pointer,(IntPtr)956),"no open loader allowance "+fault);
+                if(fault=="early")
+                    DeniedSchedule(()=>loader.AfterPrepareSystems((IntPtr)956),"reject early preparation");
+                if(fault=="wrong-root")d.CurrentBoundary=RootBoundary.Simulation;
+                if(fault=="ok")
+                {
+                    lifecycle.LoadStep();
+                    Check(!loader.Admit(d.Pointer,(IntPtr)956) && copied==0 && d.World.Starts==0 && lifecycle.NeedsLoader,
+                        "pending load closes window between updates");
+                }
+                d.Released=true;
+                if(fault!="ok" && fault!="late" && fault!="replaced-before-start")
+                {
+                    DeniedSchedule(lifecycle.LoadStep,"failed closed loader "+fault);
+                    Check(errors==1 && d.World.Starts==0 && !lifecycle.FrozenAndBound,"one reported loader failure, no start "+fault);
+                    continue;
+                }
+                lifecycle.LoadStep();
+                Check(copied==1 && d.World.Starts==0 && lifecycle.NeedsBinding && !loader.Admit(d.Pointer,(IntPtr)956),
+                    "mapping captured exactly once without simulation "+fault);
+                d.CurrentBoundary=RootBoundary.Simulation;
+                lifecycle.BeforeSimulation();
+                Check(d.World.Baselines==1 && d.World.Starts==0,"baseline waits for all players "+fault);
+                lifecycle.PermitPartyStart();
+                if(fault=="late")DeniedSchedule(()=>loader.BeforeLoadPickableResources((IntPtr)956,()=>{}),
+                    "no callback after return from loader");
+                if(fault=="replaced-before-start")d.LoaderFault="lost";
+                if(fault!="ok")
+                {
+                    DeniedSchedule(lifecycle.BeforeSimulation,"deferred start rechecks loader "+fault);
+                    Check(errors==1 && d.World.Starts==0,"no stale world activation "+fault);
+                    continue;
+                }
+                lifecycle.BeforeSimulation();
+                lifecycle.BeforeSimulation();
+                Check(errors==0 && d.World.Starts==1 && d.LoaderUpdates==2 && d.LocalSteps==0 && lifecycle.PartyStarted,
+                    "one deferred start after confirmation, no guest simulation");
+            }
+        }
+        Check(Native.Pins==0,"all loader and world handles released");
+    }
+
     static void ClaimFailure(string fault,Driver[] drivers,Room[] rooms)
     {
         int slot=fault.Contains("host")?0:1;
@@ -295,6 +361,33 @@ static partial class TestCoopSession
     {
         internal NativeLaunch Launch;
         internal NativeMatch Match;
+        internal string LoaderFault;
+        internal NativeLoader TestLoader;
+        internal int LoaderUpdates;
+        internal void UpdateLoader(IntPtr loader)
+        {
+            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0)
+                throw new Exception("unfenced loader");
+            var window=Launch==null?TestLoader:Launch.Loader;
+            Func<IntPtr,IntPtr,bool> filter=Launch==null?(Func<IntPtr,IntPtr,bool>)window.Admit:Launch.BeforeReplicaManaged;
+            if(LoaderFault=="no-hook")return;
+            if(filter(Pointer,(IntPtr)2) || Launch!=null && Launch.BeforeReplicaUnmanaged(Pointer,loader))
+                throw new Exception("guest system escaped loader window");
+            if(!filter(LoaderFault=="wrong-world"?IntPtr.Zero:Pointer,loader))return;
+            ++LoaderUpdates;
+            if(Launch!=null)++World.LoadSteps;
+            if(LoaderFault=="nested" && filter(Pointer,loader))throw new Exception("nested loader");
+            if(!Released)return;
+            window.BeforeLoadPickableResources(loader,()=>{});
+            window.AfterLoadNavigations(LoaderFault=="sender"?(IntPtr)3:loader,
+                LoaderFault=="map"?IntPtr.Zero:(IntPtr)700,()=>{});
+            window.AfterPrepareSystems(loader);
+            window.AfterWorldLoadingFinished(loader,()=>{
+                if(CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0)
+                    throw new Exception("premature or repeated world start");
+                ++World.Starts;
+            });
+        }
         internal int Frames;
         internal NativeLaunch Schedule(Room room)
         {

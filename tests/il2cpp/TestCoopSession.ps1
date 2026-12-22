@@ -33,7 +33,7 @@ $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
 $opts+=Join-Path $PSScriptRoot TestOpening.cs
-foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','ReplicaAccessContracts','NativeReplicaWorld'){
+foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeLoader','ReplicaAccessContracts','NativeReplicaWorld'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaCheck','WorldDirectory','WorldTransfer','WorldRecordReader'){
@@ -141,6 +141,11 @@ if($Members){
         'DNO.Main|Components.Enemy|field|value||Unity.Entities.BlobAssetReference`1<Components.Structs.EnemyBaseData>',
         'DNO.Main|Systems.SaveLoadSystem/SaveUnitsJob|field|UnitHandle||Unity.Entities.ComponentTypeHandle`1<Components.Unit>',
         'DNO.Main|Systems.SaveLoadSystem/SaveBuildingsJob|field|BuildingBaseHandle||Unity.Entities.ComponentTypeHandle`1<Components.BuildingBase>',
+        'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadPickableResources|1|System.Void|Unity.Entities.EntityCommandBuffer& buffer',
+        'DNO.Main|Systems.GameWorldLoaderSystem|method|PrepareSystems|0|System.Void',
+        'DNO.Main|Systems.GameWorldLoaderSystem|method|WorldLoadingFinished|0|System.Void',
+        'DNO.Main|Systems.GameWorldLoaderSystem|method|OnUpdate|0|System.Void',
+        'Unity.Entities|Unity.Entities.SystemBase|method|Update|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadNavigations|1|System.Void|Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity> mapping',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|ContainsKey|1|System.Boolean|#4062 key',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|get_Item|1|#5966|#4062 key',
@@ -347,6 +352,9 @@ if($Members){
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
     if($tags.Count -ne 46){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
+    if(($parents -ceq "DNO.Main:Systems.GameWorldLoaderSystem`tUnity.Entities.SystemBase").Count -ne 1){
+        throw "Unexpected game loader base type"
+    }
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
         'DNO.Main:Components.RawComponents.Selected','DNO.Main:Components.PickableResource','DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
@@ -426,7 +434,8 @@ if($ProcessPair) {
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
         $expected=@('registered','attached',$middle)
-        if($role -eq 'guest'){$expected+=@('managed-display','managed-blocked','unmanaged-blocked')}
+        if($role -eq 'guest'){$expected+=@('loader-enter','loader-mapped','loader-held','loader-started',
+            'managed-display','managed-blocked','unmanaged-blocked')}
         $expected+=@('stopping','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
         $elapsed=0L

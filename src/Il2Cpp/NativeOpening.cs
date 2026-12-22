@@ -193,6 +193,28 @@ namespace DnoCoop.Il2Cpp
             return expected;
         }
 
+        // Only the verified guest RunGame marker can advance the local
+        // structural revision. Re-read every original box before doing so.
+        internal void RecheckAfterStart(int before,int after)
+        {
+            Require(!closed && sealedMap && version==before && owner==Thread.CurrentThread.ManagedThreadId &&
+                after==unchecked(before+1));
+            check();
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                Require(N.ValueCall(m,"get_World")==world.Root.Value && N.Int(N.ValueCall(m,"get_Version"))==after);
+                foreach(var pair in entities.Values)
+                {
+                    P e=pair.Entity.Value;
+                    Require(N.ReadUInt64(N.Field(e,"m_RawData"))==pair.Token && N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))));
+                }
+                check();
+                Require(N.Int(N.ValueCall(m,"get_Version"))==after && N.ValueCall(m,"get_World")==world.Root.Value);
+            }
+            version=after;
+        }
+
         // Copy the actual local Entity values, never the borrowed native map.
         // A single rooted array survives the release of the opening boxes.
         internal sealed class Index : IDisposable,IOpeningActors

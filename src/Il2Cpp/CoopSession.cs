@@ -888,8 +888,16 @@ namespace DnoCoop.Il2Cpp
             {
                 if(!host && began)
                 {
+                    bool starting=replica.NeedsStart;
+                    if(starting)CheckFrozen();
                     native.PumpReplica(RootBoundary.Simulation);
                     CheckOwnership();
+                    if(starting)
+                    {
+                        var next=native.AfterGuestStart(frame.Value);
+                        if(next.EntityVersion!=frame.Value.EntityVersion)frame=next;
+                        CheckFrozen();
+                    }
                 }
                 else if(!Linked) native.Guard(RootBoundary.Simulation);
                 if(!Linked)

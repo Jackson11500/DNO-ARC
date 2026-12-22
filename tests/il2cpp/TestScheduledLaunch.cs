@@ -276,7 +276,7 @@ static partial class TestCoopSession
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
-            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","transition-foreign","transition-mode","transition-overlap","transition-unowned","run-settings","run-perks","run-growth","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
+            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","transition-foreign","transition-mode","transition-overlap","transition-unowned","run-settings","run-perks","run-growth","run-marker-duplicate","run-marker-extra","run-marker-foreign","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -349,7 +349,9 @@ static partial class TestCoopSession
                 if(fault!="ok")
                 {
                     DeniedSchedule(lifecycle.BeforeSimulation,"deferred start rechecks loader "+fault);
-                    Check(errors==1 && d.World.Starts==0,"no stale world activation "+fault);
+                    bool attempted=fault.StartsWith("run-marker-",StringComparison.Ordinal);
+                    Check(errors==1 && d.World.Starts==(attempted?1:0) && !lifecycle.PartyStarted && d.LocalSteps==0,
+                        "no stale world acknowledgement "+fault);
                     if(fault=="run-settings" || fault=="run-growth" || fault=="run-perks")
                         Check(d.StartAttempts==0,"reject changed settings before original RunGame "+fault);
                     continue;
@@ -430,8 +432,9 @@ static partial class TestCoopSession
         bool submitted=fault!="schedule-guest-prepare-fault";
         bool inactive=fault=="schedule-guest-inactive-scene";
         bool ui=fault=="schedule-guest-inactive-ui";
-        guest.Released=ui;
-        guest.LoaderFault=ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
+        bool marker=fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit";
+        guest.Released=ui || marker;
+        guest.LoaderFault=marker?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
         {
@@ -450,8 +453,16 @@ static partial class TestCoopSession
             });
             Check(guest.Validated>0 && guest.Replica.Sequence==guest.Generation &&
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
-                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui?2:0),
+                guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker?2:0),
                 "guest failure at native submission boundary "+submitted);
+            if(marker)
+            {
+                var log=File.ReadAllText(target.TracePath);
+                Check(guest.StartAttempts==1 && guest.World.Starts==1 && guest.LocalSteps==0 && !target.Running &&
+                    !guest.GameQuery && !log.Contains("ready-sent") && !log.Contains("guest-running-marker") &&
+                    log.Contains(guest.LoaderFault=="marker-components"?"guest-run-drift":"opening-binding"),
+                    "no guest ready after the running marker or an actor changed "+fault);
+            }
             if(ui)
                 Check(guest.ExtraSceneUpdates==6 && guest.NativeMaps==1 && !guest.SceneQuery &&
                     guest.GameScene && !guest.HudScene && guest.World.Baselines==0 && guest.StartAttempts==0 &&
@@ -489,7 +500,7 @@ static partial class TestCoopSession
                 (submitted || !guest.Unloaded && guest.World.UnloadSteps==0),
                 "only unsubmitted guest cancels through original idle menu");
             Check(!launch.Poll(6,false) && loop.Simulations==0 && RootDispatch.Active==null &&
-                guest.Stopped==1 && guest.World.Starts==0,"failed guest transfer releases schedule once");
+                guest.Stopped==1 && guest.World.Starts==(marker?1:0),"failed guest transfer releases schedule once");
             Native.Active=host;
         }
     }
@@ -500,7 +511,8 @@ static partial class TestCoopSession
         var d=drivers[host?0:1];
         var room=rooms[host?0:1];
         if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
-            fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui")
+            fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui" ||
+            fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit")
         {
             GuestTransferFailure(fault,drivers,rooms,dir,identity);
             return;
@@ -767,7 +779,7 @@ static partial class TestCoopSession
             else if(LoaderFault.StartsWith("transition-",StringComparison.Ordinal))Stream=LoaderFault=="transition-unowned"?2:1;
             if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
         }
-        internal int StartAttempts;
+        internal int StartAttempts,RunMarker,MarkerOrder;
         bool AdmitRunGame(IntPtr world,IntPtr loader)
         {
             return Launch==null?TestLoader.AdmitStart(world,loader):Dispatch(callbacks.RunGame)(Generation,world,loader)==1;
@@ -786,6 +798,13 @@ static partial class TestCoopSession
                 return;
             }
             ++World.Starts;
+            if(Launch!=null || LoaderFault.StartsWith("run-marker-",StringComparison.Ordinal))
+            {
+                RunMarker=LoaderFault=="run-marker-duplicate"?2:1;
+                if(LoaderFault!="run-marker-foreign")++MarkerOrder;
+                Version+=LoaderFault=="run-marker-extra"?2:1;
+                if(LoaderFault=="marker-lost-unit")OpeningFault="gone";
+            }
         }
         internal int PauseInputFrame=-1;
         internal bool NoRawInput;

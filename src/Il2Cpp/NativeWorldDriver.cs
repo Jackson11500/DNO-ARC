@@ -252,7 +252,7 @@ namespace DnoCoop.Il2Cpp
         // The menu and the next map can share a Unity World. Follow the
         // marker's full entity generation across structural changes. Keep
         // neither a borrowed query nor a boxed component between boundaries.
-        internal void CheckPlaying()
+        internal void CheckPlaying(bool markerOnly=false)
         {
             string stage="owner";
             try
@@ -266,7 +266,7 @@ namespace DnoCoop.Il2Cpp
                     stage="manager";
                     if(N.ValueCall(m,"get_World")!=world)throw new InvalidOperationException("Foreign game manager");
                     int revision=N.Int(N.ValueCall(m,"get_Version"));
-                    if(runningToken!=0 && runningRevision==revision)return;
+                    if(!markerOnly && runningToken!=0 && runningRevision==revision)return;
                     if(gameMarkers==null)
                     {
                         N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,"Unity.Entities.Entity");
@@ -285,7 +285,17 @@ namespace DnoCoop.Il2Cpp
                             throw new InvalidOperationException("No unique running game");
                         using(var entity=new N.Ref(N.ExactObject(N.ValueCall(holder.Value,"GetSingletonEntity"),
                             N.Class("Unity.Entities.Entity"))))
+                        {
                             token=N.ReadUInt64(N.Field(entity.Value,"m_RawData"));
+                            if(markerOnly)
+                            {
+                                stage="marker-composition";
+                                P count=N.ExactMethod(N.Class(Manager),"GetComponentCount",false,"System.Int32","Unity.Entities.Entity");
+                                if(runningToken!=0 || !N.Bool(N.ValueCall(m,"Exists",N.Unbox(entity.Value))) ||
+                                    N.Int(N.LoadInvoke(count,N.Unbox(m),N.Unbox(entity.Value)))!=1)
+                                    throw new InvalidOperationException("Unexpected guest running entity");
+                            }
+                        }
                     }
                     finally
                     {
@@ -552,6 +562,23 @@ namespace DnoCoop.Il2Cpp
             if(!hooks.TryFenceGeneratedHost()) return false;
             Pin();
             return true;
+        }
+
+        internal FrozenFrame AfterGuestStart(FrozenFrame before)
+        {
+            CheckWorld();
+            if(host || !replica.PartyStarted || hooks.SimulatedSteps!=0 || registered==null)
+                throw new InvalidOperationException("Unexpected guest start");
+            var after=ReadFrozen();
+            if(before.EntityVersion==after.EntityVersion)return after;
+            var launch=hooks as NativeLaunch;
+            if(before.World!=after.World || before.Tick!=after.Tick || launch==null ||
+                !launch.Loader.ConsumeRunMarker(before.EntityVersion,after.EntityVersion))
+                throw new InvalidOperationException("Unexpected guest structural change");
+            CheckPlaying(true);
+            Opening.RecheckAfterStart(before.EntityVersion,after.EntityVersion);
+            trace.Event("guest-running-marker",new {tick=before.Tick,previous=before.EntityVersion,current=after.EntityVersion});
+            return after;
         }
 
         internal FrozenFrame ReadFrozen()

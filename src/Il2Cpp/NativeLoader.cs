@@ -453,6 +453,47 @@ namespace DnoCoop.Il2Cpp
             return true;
         }
 
+        const string Running="Components.SingletonComponents.GameRunningSingleton";
+        int markerBefore,markerAfter;
+        bool markerAdded;
+
+        // RunGame may publish the running marker itself. A world revision
+        // alone cannot distinguish that from an unrelated structural edit.
+        // Measure the order version of this specific component on both sides
+        // of the one intercepted call. No other boundary can issue a receipt.
+        struct Marker
+        {
+            internal int Version,Order,Count;
+        }
+
+        Marker ReadMarker()
+        {
+            const string manager="Unity.Entities.EntityManager";
+            P world=binding.Root.Value;
+            P method=N.ExactMethod(N.Class(manager),"GetComponentOrderVersion",false,"System.Int32",
+                "Unity.Entities.ComponentType");
+            using(var held=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(manager))))
+            using(var component=new N.Ref(N.ExactObject(N.ReadOnlyComponent(Running),N.Class("Unity.Entities.ComponentType"))))
+            {
+                P m=held.Value;
+                Require(N.ValueCall(m,"get_World")==world,"marker-owner");
+                int revision=N.Int(N.ValueCall(m,"get_Version"));
+                int order=N.Int(N.LoadInvoke(method,N.Unbox(m),N.Unbox(component.Value)));
+                int count=new N.SingletonReader().Count(m,Running);
+                Require(count>=0 && count<=1 && revision==N.Int(N.ValueCall(m,"get_Version")) &&
+                    N.ValueCall(m,"get_World")==world && binding.Matches(),"marker-changed");
+                return new Marker{Version=revision,Order=order,Count=count};
+            }
+        }
+
+        internal bool ConsumeRunMarker(int before,int after)
+        {
+            if(owner!=Thread.CurrentThread.ManagedThreadId || failed || closed || starting ||
+                !startAdmitted || !markerAdded || before!=markerBefore || after!=markerAfter)return false;
+            markerAdded=false;
+            return true;
+        }
+
         void StartGame()
         {
             try
@@ -464,12 +505,24 @@ namespace DnoCoop.Il2Cpp
                 Require(actual==expected,"run-state-"+actual);
                 CheckSettings();
                 Check(RootBoundary.Simulation);
+                var before=ReadMarker();
                 startWorld=binding.Root.Value;
                 startLoader=loader.Value;
                 starting=true;
                 try {N.Call(startLoader,"RunGame");}
                 finally {starting=false;startWorld=startLoader=P.Zero;}
                 Require(startAdmitted,"run-not-intercepted");
+                Require(binding.Matches(),"marker-owner");
+                var after=ReadMarker();
+                if(before.Version!=after.Version)
+                {
+                    Require(before.Count==0 && after.Count==1 && after.Version==unchecked(before.Version+1) &&
+                        after.Order==unchecked(before.Order+1),"run-structural-change");
+                    markerBefore=before.Version;
+                    markerAfter=after.Version;
+                    markerAdded=true;
+                }
+                else Require(before.Order==after.Order && before.Count==after.Count,"run-marker-drift");
                 Check(RootBoundary.Simulation);
                 CheckSettings();
                 Check(RootBoundary.Simulation);

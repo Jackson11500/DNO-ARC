@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -64,6 +64,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Unity.Entities.EntityCommandBuffer")return (IntPtr)146;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Components.RawComponents.GhostCitizen")return (IntPtr)141;
+            if(type=="Components.SingletonComponents.GameRunningSingleton")return (IntPtr)175;
             if(type=="Components.RawComponents.LoadSceneData")return (IntPtr)166;
             if(type=="Components.RawComponents.UnloadSceneData")return (IntPtr)167;
             if(type=="UnityEngine.SceneManagement.Scene")return (IntPtr)171;
@@ -143,6 +144,12 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
         {
+            if(name=="GetComponentOrderVersion")
+            {
+                if(type!=(IntPtr)2 || isStatic || result!="System.Int32" || args.Length!=1 ||
+                    args[0]!="Unity.Entities.ComponentType")throw new Exception("wrong marker overload");
+                return (IntPtr)1176;
+            }
             if(name=="GetComponentCount" || name=="DestroyEntity")
             {
                 if(type!=(IntPtr)2 || isStatic || result!=(name=="DestroyEntity"?"System.Void":"System.Int32") ||
@@ -156,6 +163,11 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr LoadInvoke(IntPtr method,IntPtr manager,IntPtr entity)
         {
             var d=Active;
+            if(!d.Host && d.CurrentBoundary==RootBoundary.Simulation && manager==(IntPtr)2 && d.LocalSteps==0)
+            {
+                if(method==(IntPtr)1176 && entity==(IntPtr)1175)return Number(d.MarkerOrder);
+                if(method==(IntPtr)971 && entity==(IntPtr)965)return Number(d.LoaderFault=="marker-components"?2:1);
+            }
             if(manager!=(IntPtr)2 || entity!=(IntPtr)703 || d.CommandRetired || d.InArray || d.InQuery ||
                 !d.Confirming || !d.ConfirmationWindow)
                 throw new Exception("event outside exclusive dispatch");
@@ -318,6 +330,7 @@ namespace DnoCoop.Il2Cpp
                 if(name=="CalculateEntityCount")return (IntPtr)1;
                 if(name=="Dispose"){Active.SceneQuery=false;return IntPtr.Zero;}
             }
+            if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)965)return (IntPtr)Active.RunMarker;
             if(value==(IntPtr)2 && name=="Exists" && args[0]==(IntPtr)169)return (IntPtr)1;
             if((int)value>=172 && (int)value<=174)
             {
@@ -2929,6 +2942,8 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-submitted-fault");
             Run(2,"schedule-guest-inactive-scene");
             Run(2,"schedule-guest-inactive-ui");
+            Run(2,"schedule-guest-marker-components");
+            Run(2,"schedule-guest-marker-lost-unit");
             Run(2,"schedule-guest-duplicate-unload");
             Run(2,"claim-guest-table");
             Run(2,"schedule-host-drain");

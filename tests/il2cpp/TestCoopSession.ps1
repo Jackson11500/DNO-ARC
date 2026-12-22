@@ -377,6 +377,7 @@ if($Members){
         'DNO.Main|Components.GateState|field|opened||System.Boolean',
         'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|toOpen||System.Boolean',
         'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|time||System.Single',
+        'Unity.Entities|Unity.Entities.EntityManager|method|GetComponentOrderVersion|1|System.Int32|Unity.Entities.ComponentType componentType',
         'Unity.Entities|Unity.Entities.EntityManager|method|GetComponentCount|1|System.Int32|Unity.Entities.Entity entity',
         'Unity.Entities|Unity.Entities.EntityManager|method|DestroyEntity|1|System.Void|Unity.Entities.Entity entity',
         'DNO.Main|Components.Commands.CommandGroundPositionData|field|value||Unity.Mathematics.float2',
@@ -533,6 +534,11 @@ if($ProcessPair) {
         $start=@($rows|Where-Object action -eq 'synchronized-paused')
         $initialClock=@($rows|Where-Object action -eq 'native-clock-applied')
         $verifiedClock=@($rows|Where-Object action -eq 'opening-pause-verified')
+        $marker=@($rows|Where-Object action -eq 'guest-running-marker')
+        if(($role -eq 'guest' -and ($marker.Count -ne 1 -or $marker[0].data.tick -ne 0 -or
+            $marker[0].data.current -ne ($marker[0].data.previous+1) -or
+            $marker[0].line -le $initialClock[0].line -or $marker[0].line -ge $verifiedClock[0].line)) -or
+            ($role -eq 'host' -and $marker.Count -ne 0)){throw "Unexpected $role run marker transition"}
         if($verifiedClock.Count -ne 1 -or $verifiedClock[0].data.restored -ne $false -or
             $verifiedClock[0].data.tick -ne 0 -or $verifiedClock[0].line -le $initialClock[0].line -or
             $verifiedClock[0].line -ge $start[0].line){throw "Missing $role pause confirmation after startup"}

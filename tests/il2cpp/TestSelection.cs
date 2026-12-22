@@ -17,6 +17,12 @@ namespace DnoCoop.Il2Cpp
         {
             internal int Count(P manager,string marker)
             {
+                if(marker=="Components.SingletonComponents.GameRunningSingleton")
+                {
+                    if(manager!=(P)2 || Active.Host || Active.LocalSteps!=0 ||
+                        Active.CurrentBoundary!=RootBoundary.Simulation)throw new Exception("unfenced marker query");
+                    return Active.RunMarker;
+                }
                 if(marker.StartsWith("Components.RawComponents.",StringComparison.Ordinal) &&
                     marker.Contains("Scene"))return Active.SceneCount(marker);
                 if(marker=="Components.SingletonComponents.BeginGameWorldUnloadingSingleton")

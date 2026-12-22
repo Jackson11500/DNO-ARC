@@ -30,6 +30,12 @@ NativePrefabs.Check 在房主冻结采集之后、发图之前运行，客机在
 
 归档确认了 PrefabsMap 字段和泛型签名，客机在菜单中能否取得唯一完整目录、原版模板的实际组件和底层类型支持还要实测。缺失或不匹配时不调用原版加载器。离线测试覆盖一个模板对应多个同类实例、别名、错误种类和结构改变等情况。
 
+### 客机启动时的运行标记
+
+RunGame 之前和之后独立读取 EntityManager.Version、GameRunningSingleton 的 GetComponentOrderVersion 与数量。版本不变时保持原冻结校验。只在本次拦截到的 RunGame 内两个版本各前进一次、标记从零到一时允许一次复核。标记必须单独成实体且没有卸载请求。客机再次检查原始实体的完整编号和存活情况，再复核开局时间、单位、建筑、视野和指令队列才能发 Ready。没有推进逻辑帧。房主与其他阶段沿用原冻结条件。
+
+双进程测试要求 guest-running-marker 只在客机第零帧且位于首次暂停与开局复核之间。-Scenario opening 覆盖重复标记、多步结构修改和无关版本变化。-Scenario frames 覆盖标记实体混入其他组件、单位消失时不发送 Ready。实际游戏是否通过单一结构操作创建此标记仍待验证，其他情况记录 loader-failed-run-structural-change、guest-run-drift 或 opening-binding 并停止。
+
 ### 房主确认新图
 
 NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有的设置对象。旧版本选择、抛错和释放后的设置都无效。HostFrameGate 每次探测都要带上这份设置。HostReadiness 复核原版加载器的 _currentSettings 属于本局，确认生成完成、游戏运行、原版单例与选图参数。编辑器、正在读入其他世界、卸载请求均中止。原菜单还存在时仍须处于游戏状态。原菜单消失时只接受本次成功提交的同一设置，重复检查期间世界和菜单状态必须稳定。真实游戏若复制了设置对象会拒绝冻结，需要实测确认。

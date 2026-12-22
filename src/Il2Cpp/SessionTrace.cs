@@ -264,6 +264,8 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid skill receipt": reason="skill-receipt";break;
                     case "Invalid skill revision": reason="skill-revision";break;
                     case "Invalid session time": reason="map-time";break;
+                    case "Unexpected guest running entity":
+                    case "Unexpected guest structural change": reason="guest-run-drift";break;
                     case "Guest scene activation": reason="game-scene-inactive";break;
                     case "Guest scene index": case "Guest scene mode": case "Guest scene world":
                     case "Guest scene duplicate": reason="game-scene-target";break;

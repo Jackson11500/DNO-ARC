@@ -24,6 +24,129 @@ namespace DnoCoop.Il2Cpp
         internal int Reserved;
     }
 
+    // Trusted, per-match observations from the installed game. In particular
+    // neither the decoder nor capture can be inferred from metadata. No
+    // receiver is published until the match and its concrete owner agree.
+    internal interface INativeLocalGame : INativeGameplay
+    {
+        bool IsHost {get;}
+        NativeLocalHooks Receiver {get;}
+        void Connect(NativeLocalHooks receiver);
+        bool Release(NativeLocalHooks receiver);
+        bool InspectInstalled(out NativeSites sites);
+        bool DecoderVerified {get;}
+        bool CaptureContractVerified {get;}
+        bool OwnsWorld {get;}
+        bool Unloaded {get;}
+        bool ConfirmedUnload(ulong generation);
+        bool RecoveryInitialization {get;}
+        bool NoPendingPlayerLoopWrites {get;}
+        bool UnloadRequested {get;}
+        bool IsStopped {get;}
+        void Stop();
+        void RequestUnload();
+    }
+
+    // The game does not build ABI packets, choose a role, or echo a requested
+    // generation as proof. Derive the identity from the actual installed
+    // recipient and sample its independent evidence on either side of a read.
+    internal sealed class NativeLocalGame
+    {
+        readonly INativeLocalGame game;
+        readonly NativeWorldBinding binding;
+        readonly NativeLocalHooks hooks;
+        readonly bool host;
+        readonly P origin;
+        readonly NativeSites expected;
+        bool releaseAccepted;
+
+        internal NativeLocalGame(bool host,NativeWorldBinding binding,INativeLocalGame game)
+        {
+            if(game==null || game.Receiver!=null || game.WorldBinding!=binding || game.IsHost!=host ||
+                binding==null || !binding.Matches())throw new InvalidOperationException("Foreign local game");
+            this.game=game;
+            this.binding=binding;
+            this.host=host;
+            origin=binding.Root.Value;
+            expected=NativeSites.Resolve(host);
+            hooks=new NativeLocalHooks(host,binding,Installed,Release);
+        }
+
+        internal NativeGamePort Port()
+        {
+            return new NativeGamePort(host,binding,game,new NativeProducers(hooks),Inspect,Control);
+        }
+
+        bool Owner {get{return game.Receiver==hooks && game.WorldBinding==binding &&
+            binding.Root.Value==origin && game.IsHost==host;}}
+
+        bool Installed(out NativeSites sites)
+        {
+            sites=default(NativeSites);
+            if(!Owner)return false;
+            return game.InspectInstalled(out sites) && expected.Same(sites) && Owner;
+        }
+
+        bool Release()
+        {
+            if(!releaseAccepted)
+            {
+                if(!Owner || !game.IsStopped || !game.Release(hooks))return false;
+                releaseAccepted=true;
+            }
+            if(game.WorldBinding!=binding || game.IsHost!=host ||
+                game.Receiver!=null && game.Receiver!=hooks)
+                throw new InvalidOperationException("Local game replaced during detach");
+            return game.Receiver==null;
+        }
+
+        int Inspect(int schema,int bytes,out NativeGameState result)
+        {
+            result=default(NativeGameState);
+            if(schema!=NativeGamePort.Schema || bytes!=NativeGamePort.StateBytes || !Owner)return -1;
+            bool stopped=game.IsStopped,unloaded=game.Unloaded;
+            NativeGameFlags flags=0;
+            if(stopped)flags|=NativeGameFlags.Stopped;
+            if(unloaded)flags|=NativeGameFlags.Unloaded;
+            if(!stopped && !unloaded && binding.Matches())
+            {
+                NativeSites sites;
+                if(Installed(out sites))
+                {
+                    flags|=NativeGameFlags.Available;
+                    if(game.DecoderVerified)flags|=NativeGameFlags.DecoderVerified;
+                    if(host && game.CaptureContractVerified)flags|=NativeGameFlags.CaptureVerified;
+                    if(hooks.Active && game.OwnsWorld)flags|=NativeGameFlags.OwnsWorld;
+                }
+            }
+            if(!host)
+            {
+                if(unloaded && game.ConfirmedUnload(binding.Generation))flags|=NativeGameFlags.ConfirmedUnload;
+                if(game.UnloadRequested)flags|=NativeGameFlags.UnloadRequested;
+                if(game.RecoveryInitialization)flags|=NativeGameFlags.RecoveryInitialization;
+                if(game.NoPendingPlayerLoopWrites)flags|=NativeGameFlags.NoPendingLoopWrites;
+            }
+            if(!Owner || game.IsStopped!=stopped || game.Unloaded!=unloaded ||
+                ((flags&NativeGameFlags.Available)!=0 && !binding.Matches()))return -1;
+            result=new NativeGameState{Schema=schema,Host=host?1:0,Generation=binding.Generation,
+                World=origin,RawSequence=binding.RawSequence,Flags=flags};
+            return 1;
+        }
+
+        int Control(int schema,NativeGamePort.Operation operation,ulong generation,P world)
+        {
+            if(schema!=NativeGamePort.Schema || generation!=binding.Generation || world!=origin || !Owner)return -1;
+            if(operation==NativeGamePort.Operation.Stop)
+            {
+                if(!game.IsStopped)game.Stop();
+            }
+            else if(operation==NativeGamePort.Operation.RequestUnload && !host && game.IsStopped &&
+                !game.Unloaded && !game.UnloadRequested && binding.Matches())game.RequestUnload();
+            else return -1;
+            return Owner?1:-1;
+        }
+    }
+
     // One local connection for one Unity World. All commands name the
     // original generation explicitly, including during partial installation.
     internal sealed class NativeGamePort
@@ -59,6 +182,27 @@ namespace DnoCoop.Il2Cpp
             bound=true;
             log=report;
             Report("connected");
+        }
+
+        internal void ConnectLocal()
+        {
+            RequireOwner();
+            if(Producers.Local==null)return;
+            var local=Battlefield as INativeLocalGame;
+            if(!bound || local==null || local.Receiver!=null)throw Failure("foreign-local-game");
+            local.Connect(Producers.Local);
+            if(local.Receiver!=Producers.Local || local.WorldBinding!=WorldBinding || local.IsHost!=host)
+                throw Failure("foreign-local-game");
+            Report("local-game-bound");
+        }
+
+        internal bool HasReceiver
+        {
+            get
+            {
+                var local=Battlefield as INativeLocalGame;
+                return Producers.Local==null || local!=null && local.Receiver==Producers.Local;
+            }
         }
 
         void Report(string stage)
@@ -193,7 +337,7 @@ namespace DnoCoop.Il2Cpp
         // or setup fails before the first callback can be installed.
         internal bool StopUnclaimed()
         {
-            Stop();
+            if(!stopped)Stop();
             return Producers.Local==null || Producers.Local.Disconnect(WorldBinding.Generation,origin);
         }
 

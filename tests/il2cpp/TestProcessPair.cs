@@ -372,10 +372,13 @@ static partial class TestCoopSession
             var driver=Native.Active=new Driver(host,false,host?0UL:1UL<<40);
             if(NativeMapWorld.Prepare(host,driver.Menu,path,id,null)!=null)throw new Exception("missing port");
             driver.ParallelHud=!host;
-            NativeMapWorld.Register(AcquireGame);
+            if(Driver.UseLocalHooks)NativeMapWorld.RegisterLocal(AcquireLocalGame);
+            else NativeMapWorld.Register(AcquireGame);
             DeniedSchedule(()=>NativeMapWorld.Register(AcquireGame),"one local game integration per process");
             if(Driver.UseLocalHooks)
             {
+                Driver.CheckLocalOwnership(host);
+                Native.Active=driver;
                 CheckUnusedLocal(host,path,id);
                 driver=Native.Active=new Driver(host,false,host?0UL:1UL<<40){ParallelHud=!host};
             }

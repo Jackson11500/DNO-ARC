@@ -14,11 +14,15 @@ NativeGameScenes 以本机 GameWorldSceneIndex、GameUISceneIndex 和 GameWorldL
 
 开局优先处理两端进入同一张新图、确认冻结帧、恢复后能共同操作。特定建筑和技能的补充场景后置。双方都能从同一按钮发起开局。Menu 等 Room.Started 后才将连接交给 NativeMatch，自己的 UI 和图标可立即释放。Entrypoint 继续在 Unity 主线程轮询，先撤除观察器，再安装三组根回调并读回，最后将网络轮询交给 CoopSession。暂停和恢复必须经对局帧调度。菜单计时器不能直接运行模拟。异常退出须保留必要的拦截，直至确认卸载。
 
-正式入口和双进程测试共用 NativeMapWorld.Prepare。先核对开局所需的本机接口，取得默认 Unity 世界强引用，核对菜单空闲状态。游戏端须通过 NativeMapWorld.Register 在本进程登记一次，提供原版调用位置、真实的输入和更新拦截及战场对象。本局绑定由开局流程创建，游戏端不能另选世界。当前已有 NativeGamePort 连接实现，只有测试提供原版调用源和 INativeGameplay 战场操作。未登记时日志显示 missing-game-port，仍只允许选图。若本地实现无法取得已安装的拦截器，记录 sites-not-installed。成功时记录 Room adapter stage=bound 和本地代次。正式入口没有测试替身或强制放行开关。
+正式入口和双进程测试共用 NativeMapWorld.Prepare。先核对开局所需的本机接口，取得默认 Unity 世界强引用，核对菜单空闲状态。游戏端须通过 NativeMapWorld.RegisterLocal 或 NativeMapWorld.Register 在本进程登记一次，提供原版调用位置、真实的输入和更新拦截及战场对象。本局绑定由开局流程创建，游戏端不能另选世界。当前已有 NativeGamePort 连接实现，只有测试提供原版调用源和 INativeGameplay 战场操作。未登记时日志显示 missing-game-port，仍只允许选图。若本地实现无法取得已安装的拦截器，记录 sites-not-installed。成功时记录 Room adapter stage=bound 和本地代次。正式入口没有测试替身或强制放行开关。
 
 已注册的 NativeMapWorld 由 CoopSession 和 WorldFiles 直接完成地图配对和载入准备。模块保留 INativeGameplay.Supports 作为本地地图支持检查，游戏操作层不接收临时文件名或可改写的地图。两端只在开局第 0 帧、世界和显示文件均锁定、内容与本机目录通过检查后确认 native-map-checked。房主还须处于冻结采集状态。原来独立的世界读取、受限重建和目录校验继续保留。
 
 客机开始构造前以 CanBuildReplica 检查本局菜单、回调、世界、隔离与帧号。构造后、向原版提交前，在同一次文件读取期间再核对原始目录与显示对象身份、世界代次和本局回执，成功记录 native-load-checked。TestWorldFiles 使用两个内容相同但归属不同的配对，并覆盖过期、嵌套调用和构造期间回执变化。ProcessPair 核实两端只经过一次正式校验，客机在 native-load 之前完成检查。独立故障测试仍可通过替代的 INativeMapWorld 注入变动。真实战场来源与原版调用点尚未登记。
+
+本地接入通过 RegisterLocal 获取本局 INativeLocalGame，同一实例负责战场对象、核验原版调用点、报告状态和停止处理。游戏端须持有本局 Receiver 并从安装好的原版入口转发事件。Connect 成功后记录 local-game-bound，所有回调齐备才记录 local-producers-ready。NativeLocalGame 直接使用原始绑定生成供 NativeGamePort 核对的状态，读取前后检查世界、角色、接收方和结束状态。原版入口失配、回调尚未激活或游戏端失去控制时均不能取得世界控制。解码、房主采集、卸载与恢复仍需游戏端独立证据。退出时等待 Release 及接收方清空，已收到成功回执时不再发第二次释放请求。
+
+-ProcessPair -LocalHooks 在两端禁止旧的测试状态及回调表导出，并在释放后核对这些导出均未使用。覆盖错误角色、检查中角色变化、输入方法错位、解码或采集证据缺失、撤销延后和未启动先离房。原版游戏对象、回调现场与战场操作仍由夹具模拟，禁止将此路径登记为真正的游戏适配器。
 
 NativeGamePort 对每局单独绑定原生状态和控制调用，禁止重入。Inspect(int schema, int bytes, out NativeGameState state) 只接受版本 1 和 40 字节结构。逐次核对端别、绑定时的 Unity 世界、原始序号和本地代次。可用、持有世界、解码和房主采集是分别核实的能力。游戏端仍须独立证明这些条件，接口签名和合成样本不能代替。已停止或已卸载的连接不能回到运行中。客机恢复调度的两个特殊条件由独立检查提供，真实来源缺失时应保持关闭。
 

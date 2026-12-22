@@ -876,18 +876,73 @@ static partial class TestCoopSession
             return local==null?sources[(int)point]:local.Read().At(point);
         }
 
-        bool ObserveSites(out NativeSites sites)
+        public bool IsHost {get{return Host;}}
+        public bool IsStopped {get{return Stopped!=0;}}
+        public bool UnloadRequested {get{return !Host && World.UnloadSteps!=0;}}
+        public NativeLocalHooks Receiver {get;private set;}
+        public void Connect(NativeLocalHooks endpoint)
+        {
+            if(local!=null || endpoint==null || !endpoint.For(Host,WorldBinding))
+                throw new Exception("wrong local registration");
+            local=Receiver=endpoint;
+        }
+        void INativeLocalGame.Stop()
+        {
+            if(++StopRequests!=1)throw new Exception("replayed local stop");
+            Stop();
+        }
+        internal bool ShiftRole,HoldRelease;
+        internal static void CheckLocalOwnership(bool host)
+        {
+            var d=new Driver(host,true,host?0UL:1UL<<40);
+            using(var binding=d.WorldBinding)
+            {
+                DeniedSchedule(()=>new NativeLocalGame(!host,binding,d),"refuse wrong local role");
+                var port=new NativeLocalGame(host,binding,d).Port();
+                port.Bind(host,binding,null);
+                port.ConnectLocal();
+                if(port.OwnsWorld || !port.DecoderVerified || port.CaptureContractVerified!=host)
+                    throw new Exception("inactive local game owns simulation");
+                d.DecoderVerified=false;
+                if(port.DecoderVerified || port.CaptureContractVerified)throw new Exception("missing decoder proof");
+                d.DecoderVerified=true;
+                d.CaptureContractVerified=false;
+                if(port.CaptureContractVerified)throw new Exception("missing capture proof");
+                d.WrongSite=true;
+                if(port.DecoderVerified || port.OwnsWorld)throw new Exception("unverified original input");
+                d.WrongSite=false;
+                d.ShiftRole=true;
+                DeniedSchedule(()=>{bool ready=port.DecoderVerified;if(ready)throw new Exception("drift accepted");},
+                    "stop after local owner changes during state read");
+                d.ShiftRole=false;
+                d.Host=host;
+                d.HoldRelease=true;
+                if(port.StopUnclaimed() || d.Receiver==null || d.DrainAttempts!=1 || d.StopRequests!=1)
+                    throw new Exception("local release not yet observed");
+                d.Receiver=null;
+                if(!port.StopUnclaimed() || d.DrainAttempts!=1 || d.StopRequests!=1)
+                    throw new Exception("local release repeated");
+            }
+            if(Native.Pins!=0)throw new Exception("lost unarmed local game binding");
+        }
+        public bool InspectInstalled(out NativeSites sites)
         {
             Native.Active=this;
             if(Match!=null && Match.Launch!=null && Launch==null)BindLaunch(Match.Launch,true);
             sites=ReadSites();
-            return InputIntercepted;
+            if(WrongSite)sites.Input=(IntPtr)973;
+            bool filtered=InputIntercepted;
+            if(ShiftRole)Host=!Host;
+            return filtered;
         }
 
-        bool LocalDrain()
+        public bool Release(NativeLocalHooks endpoint)
         {
+            if(endpoint!=Receiver || local!=Receiver)throw new Exception("wrong local drain");
             DrainBlocked=local.Confirm(Generation,Pointer,(IntPtr)972,(IntPtr)(Host?972:12),(IntPtr)1,8)==0;
-            return Disconnect(Match==null?null:Match.Launch);
+            if(!Disconnect(Match==null?null:Match.Launch))return false;
+            if(!HoldRelease)Receiver=null;
+            return true;
         }
 
         internal void CheckBeforeHooks()
@@ -903,7 +958,8 @@ static partial class TestCoopSession
 
         internal bool CheckAfterHooks()
         {
-            return !UseLocalHooks || local!=null && SourceCount==0 && DrainAttempts==2 &&
+            return !UseLocalHooks || local!=null && Receiver==null && !local.Active && SourceCount==0 && DrainAttempts==2 &&
+                StopRequests==1 && exports.All(x=>x==null) && producers==null &&
                 Installs==0 && NativeConfirms>0 && (Host || NativeMaps==1) &&
                 local.Confirm(Generation,Pointer,(IntPtr)972,(IntPtr)972,(IntPtr)1,8)==0 &&
                 local.Mapped(Generation,Pointer,(IntPtr)2902,(IntPtr)9,(IntPtr)1,8)==0;
@@ -914,11 +970,7 @@ static partial class TestCoopSession
         internal int HeldReceipts,StopRequests;
         internal NativeGamePort CreateGamePort()
         {
-            if(UseLocalHooks)
-            {
-                local=new NativeLocalHooks(Host,WorldBinding,ObserveSites,LocalDrain);
-                producers=new NativeProducers(local);
-            }
+            if(UseLocalHooks)throw new Exception("local game cannot depend on fixture state ABI");
             exports[3]=new NativeGamePort.Inspect(GameState);
             exports[4]=new NativeGamePort.Control(Control);
             return new NativeGamePort(Host,WorldBinding,this,Producers,

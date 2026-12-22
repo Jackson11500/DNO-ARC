@@ -522,8 +522,8 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    $guestChecks=if($LocalHooks){38}else{34}
-    $hostChecks=if($LocalHooks){32}else{28}
+    $guestChecks=if($LocalHooks){40}else{34}
+    $hostChecks=if($LocalHooks){34}else{28}
     if(!($lines -match "^Guest checks passed ${guestChecks}$") -or !($lines -match "^Checks passed ${hostChecks}$")){
         throw 'Missing independent process assertions'
     }
@@ -542,7 +542,9 @@ if($ProcessPair) {
         $bound=@($lines | Where-Object {$_ -cmatch ('^Room adapter stage=bound role='+$role+' generation=[1-9][0-9]*$')})
         if($bound.Count -ne 1){throw "Missing native world acquisition for $role"}
         $portLines=@($lines|Where-Object {$_ -cmatch ('^Game port stage=\S+ role='+$role+' ')})
-        $portStages=@('connected','stop-issued','stopped')
+        $portStages=@('connected')
+        if($LocalHooks){$portStages+='local-game-bound'}
+        $portStages+=@('stop-issued','stopped')
         if($role -eq 'guest'){$portStages+='unload-issued'}
         $portStages+='world-left'
         if($portLines.Count -ne $portStages.Count){throw "Unexpected $role game port lifetime"}

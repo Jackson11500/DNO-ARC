@@ -53,6 +53,15 @@ namespace DnoCoop.Il2Cpp
 
         // Only a local installer can register. Never select a provider from a
         // remote handshake, a command line switch or a user-supplied file.
+        internal static void RegisterLocal(Func<bool,NativeWorldBinding,INativeLocalGame> acquire)
+        {
+            if(acquire==null)throw new ArgumentNullException("acquire");
+            Register((host,binding)=>{
+                var local=acquire(host,binding);
+                return local==null?null:new NativeLocalGame(host,binding,local).Port();
+            });
+        }
+
         internal static void Register(Acquire acquire)
         {
             if(acquire==null || Interlocked.CompareExchange(ref source,acquire,null)!=null)
@@ -90,13 +99,14 @@ namespace DnoCoop.Il2Cpp
                     }
                     acquired.Bind(host,binding,log);
                     port=acquired;
+                    port.ConnectLocal();
                     var game=new NativeMapWorld(host,menu,build,binding,port,sites);
                     if(log!=null)log("Room adapter stage=bound role="+(host?"host":"guest")+" generation="+binding.Generation);
                     return new NativeMatch(host,menu,game,directory,build,log);
                 }
                 catch
                 {
-                    if(port==null)binding.Dispose();
+                    if(port==null || !port.HasReceiver)binding.Dispose();
                     else
                     {
                         pending=port;

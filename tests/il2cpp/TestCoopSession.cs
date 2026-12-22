@@ -1315,7 +1315,7 @@ static partial class TestCoopSession
             Thread.Sleep(4);
         }
     }
-    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeGameplay,IVisibilityWorld
+    internal sealed partial class Driver:IWorldHooks,INativeMapWorld,INativeLocalGame,IVisibilityWorld
     {
         internal static bool FailLocalSetup=false;
         internal bool MenuChanged,SwapOnConnect,IgnoreActors;
@@ -1911,7 +1911,7 @@ static partial class TestCoopSession
         {
             if(FailStop){FailStop=false;throw new InvalidOperationException("stop failed");}
             Stopped++;
-            if(producers==null && WorldBinding!=null && (Launch==null || !(Launch.Game is NativeMapWorld)) &&
+            if(producers==null && local==null && WorldBinding!=null && (Launch==null || !(Launch.Game is NativeMapWorld)) &&
                 (Host || Replica.Sequence==0))WorldBinding.Dispose();
         }
     }
@@ -3831,6 +3831,11 @@ static partial class TestCoopSession
 
     static NativeGamePort AcquireGame(bool host,NativeWorldBinding binding)
     {
+        return AcquireLocalGame(host,binding).CreateGamePort();
+    }
+
+    static Driver AcquireLocalGame(bool host,NativeWorldBinding binding)
+    {
         var old=Native.Active;
         if(old.Host!=host || old.RawSequence!=binding.RawSequence || !binding.Matches())
             throw new Exception("foreign installer");
@@ -3846,7 +3851,7 @@ static partial class TestCoopSession
         driver.CaptureChecks=old.CaptureChecks;
         driver.Tick=driver.LocalSteps=0;
         if(!host)driver.World.Binding=binding;
-        return driver.CreateGamePort();
+        return driver;
     }
 
     static void Main(string[] args)

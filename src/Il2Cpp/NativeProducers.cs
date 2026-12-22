@@ -88,6 +88,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         bool Owner {get{return thread==Thread.CurrentThread.ManagedThreadId;}}
+        internal bool Active {get{return Owner && armed && !closing;}}
         internal bool For(bool role,NativeWorldBinding world)
         {
             return Owner && !closing && role==host && binding==world && count==0;

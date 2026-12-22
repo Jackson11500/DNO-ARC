@@ -471,6 +471,27 @@ namespace DnoCoop.Il2Cpp
         CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue)
         {
             var owner=currentWorld();
+            QueueGuard(host && !disposed && !insideQueue);
+            if(jobSelection==null)jobSelection=new NativeSelection();
+            insideQueue=true;
+            try
+            {
+                return jobSelection.WithUnits(owner,order.Targets,roster.UnitGeneration,UnitBox,()=>{
+                    check();
+                    QueueGuard(currentWorld()==owner && roster.ValidTargets(order));
+                },()=>RunQueue(order,slot,roster,unit,enqueue,owner));
+            }
+            catch(Exception ex)
+            {
+                if(roster.Trace!=null)roster.Trace.Event("host-selection-failed",new {slot,order.Sequence,
+                    op=(int)order.Operation,count=order.Targets.Length,error=ex.GetType().Name});
+                throw;
+            }
+            finally {insideQueue=false;}
+        }
+
+        CommandResult RunQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,P owner)
+        {
             bool open=true,invoked=false,completed=false,duplicate=false;
             int thread=System.Threading.Thread.CurrentThread.ManagedThreadId;
             CommandResult result;
@@ -498,6 +519,7 @@ namespace DnoCoop.Il2Cpp
         const string Commands="Systems.FightSystems.UnitCommandSystem",Context=Commands+"/Context",
             Enqueue=Commands+"/EnqueueCommand",Job="Unity.Jobs.JobHandle",Query="Unity.Entities.EntityQuery";
         NativeSelection jobSelection;
+        bool insideQueue,queueVerified;
 
         static void QueueGuard(bool ok)
         {
@@ -521,7 +543,7 @@ namespace DnoCoop.Il2Cpp
                 check();
                 QueueGuard(host && !disposed && currentWorld()==owner && context!=P.Zero &&
                     dependency!=P.Zero && delta>=0 && !float.IsInfinity(delta));
-                if(jobSelection==null)
+                if(!queueVerified)
                 {
                     N.ExactMethod(N.Class(Commands),"ScheduleParallelQueueCommandJob",false,Job,
                         Context,Enqueue,Job,"System.Single");
@@ -529,7 +551,7 @@ namespace DnoCoop.Il2Cpp
                     N.ExactMethod(N.Class(Job),"get_IsCompleted",false,"System.Boolean");
                     N.ExactMethod(N.Class(Manager),"IsQueryValid",false,"System.Boolean",Query);
                     QueueGuard(N.FieldShape(Commands,"_selectedUnitQueue")==Query);
-                    jobSelection=new NativeSelection();
+                    queueVerified=true;
                 }
                 using(var ctx=new N.Ref(N.ExactObject(context,N.Class(Context))))
                 using(var system=new N.Ref(N.ExactObject(N.Call(ctx.Value,"get_System"),N.Class(Commands))))

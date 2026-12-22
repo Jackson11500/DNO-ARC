@@ -64,6 +64,12 @@ namespace DnoCoop.Il2Cpp
                     Active.StockSlot=(int)Class(component)-30;
                     return (P)868;
                 }
+                if(Active.SelectedForJob!=null && manager==(P)2 && component=="Components.RawComponents.Selected" &&
+                    !Active.InQuery && !Active.InArray && !Active.JobOpen)
+                {
+                    Active.InQuery=true;
+                    return (P)650;
+                }
                 if(manager!=(P)2 || component!="Components.RawComponents.Selected" || Active.Selected==null ||
                     Active.InQuery || Active.InArray || !Active.Dispatching)
                     throw new Exception("selection query outside original dispatch");
@@ -73,13 +79,57 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal sealed class SelectionFlag : IDisposable
+        {
+            readonly ulong[] original;
+            internal SelectionFlag()
+            {
+                if(!Active.Host || Active.SelectedForJob!=null || Active.JobOpen || Active.InQuery || Active.InArray)
+                    throw new Exception("outside host selection transaction");
+                if(Active.JobFault=="tag")throw new InvalidOperationException("not enableable");
+                original=Active.Selected??new ulong[]{1057,1127};
+                Active.SelectedForJob=new System.Collections.Generic.HashSet<ulong>(original);
+                Active.SelectionBoxes.Clear();
+                Active.ProjectionDrains=0;
+            }
+            internal bool Read(P m,P e)
+            {
+                if(m!=(P)2 || Active.SelectedForJob==null || Active.JobOpen || Active.ProjectionDrains<1)
+                    throw new Exception("read outside host selection");
+                return Active.SelectedForJob.Contains(ReadUInt64(Field(e,"m_RawData")));
+            }
+            internal void Set(P m,P e,bool enabled)
+            {
+                if(Active.InQuery || Active.InArray || Read(m,e)==enabled)
+                    throw new Exception("unnecessary or unsafe selection write");
+                ulong token=ReadUInt64(Field(e,"m_RawData"));
+                if(Active.JobFault=="ignored" && enabled && Active.ProjectionDrains==1)return;
+                if(enabled)Active.SelectedForJob.Add(token);
+                else Active.SelectedForJob.Remove(token);
+                ++Active.ProjectionWrites;
+                if(Active.JobFault=="partial" && enabled && Active.ProjectionDrains==1)
+                    throw new InvalidOperationException("native write threw after updating");
+            }
+            public void Dispose()
+            {
+                if(Active.JobOpen || Active.InQuery || Active.InArray || !Active.SelectedForJob.SetEquals(original) ||
+                    Active.ProjectionDrains!=2)throw new Exception("host selection was not restored");
+                ++Active.RestoredSelections;
+                Active.SelectedForJob=null;
+                Active.SelectionBoxes.Clear();
+            }
+        }
+
         static unsafe P SelectionArray(P value,string name,P[] args)
         {
             if(!Active.InQuery && !Active.JobOpen)throw new Exception("query not owned");
+            var selection=Active.SelectedForJob==null?Active.Selected:Active.SelectedForJob.Reverse().ToArray();
+            if(Active.JobOpen && Active.JobFault=="selection")selection[0]^=1UL<<32;
+            if(Active.JobOpen && Active.JobFault=="empty")selection=new ulong[0];
             if(value==(P)650 && !Active.InArray)
             {
                 if(Active.JobOpen && name=="Dispose")throw new Exception("borrowed native query disposed");
-                if(name=="CalculateEntityCount")return Number(Active.SelectionIssue=="large"?100001:Active.Selected.Length);
+                if(name=="CalculateEntityCount")return Number(Active.SelectionIssue=="large"?100001:selection.Length);
                 if(name=="Dispose"){Active.InQuery=false;return P.Zero;}
                 if(name=="ToEntityArray" && args[0]==(P)653)
                 {
@@ -91,12 +141,13 @@ namespace DnoCoop.Il2Cpp
             if(value==(P)652 && Active.InArray)
             {
                 if(name=="get_IsCreated")return (P)1;
-                if(name=="get_Length")return Number(Active.Selected.Length+(Active.SelectionIssue=="length"?1:0));
+                if(name=="get_Length")return Number(selection.Length+(Active.SelectionIssue=="length"?1:0));
                 if(name=="Dispose"){Active.InArray=false;return P.Zero;}
                 if(name=="get_Item")
                 {
                     int i=*(int*)args[0];
-                    if(i<0 || i>=Active.Selected.Length)throw new Exception("array overrun");
+                    if(i<0 || i>=selection.Length)throw new Exception("array overrun");
+                    if(Active.SelectedForJob!=null)return Active.PinSelection(selection[i]);
                     if(Active.SelectionIssue=="revision")++Active.Version;
                     return (P)(705+i);
                 }
@@ -110,6 +161,16 @@ static partial class TestCoopSession
 {
     internal sealed partial class Driver
     {
+        internal System.Collections.Generic.HashSet<ulong> SelectedForJob;
+        internal readonly System.Collections.Generic.List<ulong> SelectionBoxes=new System.Collections.Generic.List<ulong>();
+        internal int ProjectionDrains,ProjectionWrites,RestoredSelections;
+        internal P PinSelection(ulong token)
+        {
+            if(SelectedForJob==null || !Host || token==0 || SelectionBoxes.Count>=100)
+                throw new Exception("foreign selection entity");
+            SelectionBoxes.Add(token);
+            return (P)(2099+SelectionBoxes.Count);
+        }
         public ulong[] Selected;
         public string SelectionIssue;
         public bool InQuery,InArray;

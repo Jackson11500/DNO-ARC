@@ -835,7 +835,8 @@ static partial class TestCoopSession
         {
             Native.Active=this;
             var loop=RootDispatch.Active;
-            if(NativeConfirms==0 || NativeMaps!=(Host?0:1) || QueueJobs!=(Host?3:0) || !Scheduled(true))return false;
+            if(NativeConfirms==0 || NativeMaps!=(Host?0:1) || QueueJobs!=(Host?3:0) || SelectedForJob!=null ||
+                RestoredSelections!=QueueJobs || (Host?ProjectionWrites==0:ProjectionWrites!=0) || !Scheduled(true))return false;
             int before=loop.Simulations;
             loop.Frame();
             if(!Scheduled(false) || before!=loop.Simulations)return false;

@@ -84,7 +84,118 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        unsafe ulong[] Copy(P query,P manager,P temp,int count,ulong command)
+        ulong[] Snapshot(P manager,Action<P,ulong> keep)
+        {
+            using(var temp=new N.Ref(N.ExactObject(N.StaticField("Unity.Collections.AllocatorManager","Temp"),allocator)))
+            {
+                N.Ref owner=null;
+                P query=queries.Open(manager,Selected);
+                try
+                {
+                    owner=new N.Ref(query);
+                    int count=Count(query);
+                    if(count==0)return new ulong[0];
+                    var ids=Copy(query,manager,temp.Value,count,0,keep);
+                    Require(Count(query)==count);
+                    return ids;
+                }
+                finally {Release(query,owner);}
+            }
+        }
+
+        static void Require(bool ok)
+        {
+            if(!ok)throw new InvalidOperationException("Host command selection changed");
+        }
+
+        // Pin every changed Entity before the first write, including any
+        // buildings that the local player selected. The view and command
+        // selection must be independent. No gameplay group runs inside this
+        // scope and all jobs must complete before we restore the flags.
+        internal T WithUnits<T>(P world,ulong[] ids,Func<ulong,ulong> resolve,Func<ulong,ulong,N.Ref> lookup,
+            Action guard,Func<T> submit)
+        {
+            guard();
+            N.ExactMethod(N.Class("Unity.Entities.EntityManager"),"CompleteAllTrackedJobs",false,"System.Void");
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class("Unity.Entities.EntityManager"))))
+            using(var selected=new N.SelectionFlag())
+            {
+                P m=manager.Value;
+                Require(N.ValueCall(m,"get_World")==world);
+                N.ValueCall(m,"CompleteAllTrackedJobs");
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                var actors=new Dictionary<ulong,N.Ref>();
+                var requested=new HashSet<ulong>();
+                var changed=new List<ulong>();
+                Action identity=()=>{
+                    Require(N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==world &&
+                        N.ValueCall(m,"get_World")==world && N.Int(N.ValueCall(m,"get_Version"))==version);
+                };
+                Func<ulong,P> local=token=>{
+                    identity();
+                    P e=actors[token].Value;
+                    Require(e!=P.Zero && N.ExactObject(e,entity)==e && N.ReadUInt64(N.Field(e,"m_RawData"))==token &&
+                        N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))));
+                    return e;
+                };
+                try
+                {
+                    var original=new HashSet<ulong>(Snapshot(m,(e,token)=>actors.Add(token,new N.Ref(e))));
+                    Require(ids.Length>0);
+                    foreach(ulong id in ids)
+                    {
+                        ulong token=resolve(id);
+                        Require(token!=0 && requested.Add(token));
+                        if(actors.ContainsKey(token))continue;
+                        var value=lookup(id,token);
+                        Require(value!=null);
+                        actors.Add(token,value);
+                    }
+                    foreach(ulong token in actors.Keys)Require(selected.Read(m,local(token))==original.Contains(token));
+                    guard();
+                    try
+                    {
+                        foreach(ulong token in actors.Keys)
+                        {
+                            bool enabled=requested.Contains(token);
+                            if(enabled==original.Contains(token))continue;
+                            P e=local(token);
+                            changed.Add(token);
+                            selected.Set(m,e,enabled);
+                            Require(selected.Read(m,local(token))==enabled);
+                        }
+                        Require(requested.SetEquals(Snapshot(m,null)));
+                        identity();
+                        guard();
+                        return submit();
+                    }
+                    finally
+                    {
+                        identity();
+                        N.ValueCall(m,"CompleteAllTrackedJobs");
+                        Exception failure=null;
+                        for(int i=changed.Count-1;i>=0;--i)
+                        {
+                            try
+                            {
+                                ulong token=changed[i];
+                                bool before=original.Contains(token);
+                                P e=local(token);
+                                if(selected.Read(m,e)!=before)selected.Set(m,e,before);
+                                Require(selected.Read(m,local(token))==before);
+                            }
+                            catch(Exception ex){if(failure==null)failure=ex;}
+                        }
+                        if(failure!=null)throw new InvalidOperationException("Host selection restore failed",failure);
+                        Require(original.SetEquals(Snapshot(m,null)));
+                        identity();
+                    }
+                }
+                finally {foreach(var value in actors.Values)value.Dispose();}
+            }
+        }
+
+        unsafe ulong[] Copy(P query,P manager,P temp,int count,ulong command,Action<P,ulong> keep=null)
         {
             N.Ref list=null;
             P values=N.ExactObject(N.ValueCall(query,"ToEntityArray",N.Unbox(temp)),array);
@@ -103,6 +214,7 @@ namespace DnoCoop.Il2Cpp
                     if(id==0 || id==command || !seen.Add(id) ||
                         !N.Bool(N.ValueCall(manager,"Exists",N.Unbox(item.Value))))
                         throw new InvalidDataException("Invalid original selection");
+                    if(keep!=null)keep(item.Value,id);
                     ids[i]=id;
                 }
                 return ids;

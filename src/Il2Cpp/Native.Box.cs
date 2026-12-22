@@ -424,6 +424,54 @@ namespace DnoCoop.Il2Cpp
             return Need(result,"component result");
         }
 
+        // Only the game's existing, enableable Selected tag can be changed
+        // for a command. Never add or remove an ECS component here.
+        internal sealed class SelectionFlag : IDisposable
+        {
+            const string Component="Unity.Entities.ComponentType",Manager="Unity.Entities.EntityManager",
+                Entity="Unity.Entities.Entity",Flag="System.Boolean";
+            readonly Ref type;
+            readonly P has,read,write;
+
+            internal SelectionFlag()
+            {
+                P component=Class(Component),manager=Class(Manager);
+                P method=ExactMethod(component,"ReadWrite",true,Component,"System.Type");
+                ExactMethod(component,"get_IsEnableable",false,Flag);
+                ExactMethod(component,"get_IsZeroSized",false,Flag);
+                has=ExactMethod(manager,"HasComponent",false,Flag,Entity,Component);
+                read=ExactMethod(manager,"IsComponentEnabled",false,Flag,Entity,Component);
+                write=ExactMethod(manager,"SetComponentEnabled",false,"System.Void",Entity,Component,Flag);
+                type=new Ref(ExactObject(InvokeQueryMethod(method,P.Zero,TypeOf("Components.RawComponents.Selected")),component));
+                try
+                {
+                    if(!Bool(ValueCall(type.Value,"get_IsEnableable")) || !Bool(ValueCall(type.Value,"get_IsZeroSized")))
+                        throw new InvalidOperationException("Selected must be an enableable tag");
+                }
+                catch {Dispose();throw;}
+            }
+
+            internal bool Read(P manager,P entity)
+            {
+                if(!Bool(ComponentCall(has,manager,entity,type.Value)))
+                    throw new InvalidOperationException("Missing Selected tag");
+                return Bool(ExactObject(ComponentCall(read,manager,entity,type.Value),Class(Flag)));
+            }
+
+            internal void Set(P manager,P entity,bool enabled)
+            {
+                byte value=(byte)(enabled?1:0);
+                P* args=stackalloc P[3];
+                args[0]=Unbox(entity);
+                args[1]=Unbox(type.Value);
+                args[2]=(P)(&value);
+                P error;
+                il2cpp_runtime_invoke(write,Unbox(manager),args,out error);
+                if(error!=P.Zero)throw new InvalidOperationException("Selected write failed");
+            }
+            public void Dispose(){type.Dispose();}
+        }
+
         internal static byte ComponentByte(P value)
         {
             return Marshal.ReadByte(Unbox(ExactObject(value,Class("System.Byte"))));

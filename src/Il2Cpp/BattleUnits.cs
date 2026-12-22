@@ -31,9 +31,9 @@ namespace DnoCoop.Il2Cpp
         // Check target, skill rules, cooldown, garrison range and queue space
         // without casting. Only Commit may enqueue the validated copy.
         ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
-        // Establish the original per-order selection, navigation, ray and
-        // group scope. Call schedule(context, dependency, ecsDeltaTime) once
-        // inside it. Verify the result and restore the local player's view.
+        // Selected is already scoped to this order. Establish the original
+        // navigation, ray and group scope, call schedule(context, dependency,
+        // ecsDeltaTime) once inside it and verify the result.
         CommandResult CommitQueued(CommandEnvelope order,byte slot,IntPtr unitCommand,
             Action<IntPtr,IntPtr,float> schedule);
         // Borrow UnitQueueCommand for heal and InAttackPoint for AttackPoint.

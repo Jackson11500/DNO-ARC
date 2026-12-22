@@ -109,6 +109,7 @@ static partial class TestCoopSession
         ulong LocalToken(ulong id)
         {
             if(id==310)return ResourceToken(id);
+            if(id==780)return DropToken;
             if(id==71)return EnemyToken;
             if(id==42 || id==420)return UnitGeneration(id);
             return id+(Host?1000UL:2000UL);
@@ -352,6 +353,8 @@ static partial class TestCoopSession
             ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
+            if(c.Operation==Operation.Pickup)
+                return Drop!=null && c.Target==Drop.Id && !PickupHeld?ResultCode.Committed:ResultCode.InvalidTarget;
             if(c.Operation==Operation.Trade || c.Operation==Operation.SetMarketRepeat)
             {
                 if(c.Targets.Single()!=MarketBuilding)return ResultCode.InvalidTarget;
@@ -422,6 +425,14 @@ static partial class TestCoopSession
             if(!Host || !TownTest)throw new Exception("non-host execution");
             ++TownWrites;
             var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
+            if(c.Operation==Operation.Pickup)
+            {
+                ++PickupWrites;
+                LastUnit=c;
+                PickupHeld=PickupIssue!="pickup-queue";
+                if(PickupIssue=="pickup-credit")Stock[1]+=Drop.Amount;
+                return result;
+            }
             if(c.Operation==Operation.Trade || c.Operation==Operation.SetMarketRepeat)
                 return ExecuteMarket(c);
             if(c.Operation==Operation.Disband)
@@ -536,7 +547,8 @@ static partial class TestCoopSession
                 if(initial && BuildingFault=="wire" && p.Building!=null)
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
                         State=p.Building.State};
-                if(p.Market!=null)p.Market.Version=version;
+                if(p.Pickable!=null)p.Pickable.Version=version;
+                else if(p.Market!=null)p.Market.Version=version;
                 else if(p.Building!=null)p.Building.State.Version=version;
                 else if(p.ResourceSource!=null)p.ResourceSource.Version=version;
                 else if(p.Management!=null)p.Management.Version=version;
@@ -570,6 +582,8 @@ static partial class TestCoopSession
                         Seat=OccupiedTower==0?-1:frame.Units[0].Slot;
                     }
                 }
+                else if(p.Kind==MessageKind.PickableDelete){Drop=null;++Gone;}
+                else if(p.Pickable!=null)Drop=p.Pickable;
                 else if(p.Market!=null)Exchange=p.Market;
                 else if(p.ResourceSource!=null)SourceRemaining=p.ResourceSource.Amount;
                 else if(p.Spawn!=null)

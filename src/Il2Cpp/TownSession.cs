@@ -122,7 +122,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static bool Handles(Operation op)
         {
-            return op==Operation.Trade || op==Operation.SetMarketRepeat ||
+            return op==Operation.Pickup || op==Operation.Trade || op==Operation.SetMarketRepeat ||
                 op==Operation.Build || op==Operation.Disband || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
                 Protocol.IsResearch(op) || op==Operation.SetRally || Protocol.IsGarrison(op) || op==Operation.SwapTowerSlots;
         }
@@ -134,6 +134,7 @@ namespace DnoCoop.Il2Cpp
             ulong id=units.LocalId(token);
             if(id==0)return 0;
             if(buildings.ContainsKey(id))return Live(id)?id:0;
+            if(drops.ContainsKey(id))return GroundItem(id) && tokens[id]==token?id:0;
             ResourceSourceRecord source;
             if(sources.TryGetValue(id,out source))
                 return !source.Empty && world.ResourceToken(id)==token?id:0;
@@ -158,6 +159,7 @@ namespace DnoCoop.Il2Cpp
             if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
             check();
             if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            if(order.Operation==Operation.Pickup)return Pickup(order,slot);
             if(order.Operation==Operation.Trade || order.Operation==Operation.SetMarketRepeat)return MarketOrder(order,slot);
             if(order.Operation==Operation.Disband)return Disband(order,slot);
             bool build=order.Operation==Operation.Build;
@@ -416,6 +418,7 @@ namespace DnoCoop.Il2Cpp
                     if(p.Kind==MessageKind.BuildingSpawn)units.BindTownToken(token,id);
                     tokens[id]=token;
                 }
+                else if(p.Kind==MessageKind.Pickable || p.Kind==MessageKind.PickableDelete)VerifyDrop(p);
                 else if(p.Kind==MessageKind.ResourceSource)
                 {
                     ulong id=p.ResourceSource.Id,old;

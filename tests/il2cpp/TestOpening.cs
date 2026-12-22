@@ -76,6 +76,9 @@ namespace DnoCoop.Il2Cpp
                 if(type==12 && issue=="changed")++Active.Version;
                 return (P)(type==12 && issue=="wrong-copy"?13:type);
             }
+            if(entity==(P)704 && method==(P)2 && receiver==method && component==(P)1119)
+                return (P)(Active.Drop!=null && Active.CommandTargetToken==Active.DropToken &&
+                    Active.CommandFault!="not-pickable"?6401:6400);
             if(entity==(P)703 && method==receiver)return Active.CommandComponent(receiver,(int)component-1000);
             if(method!=receiver || (entity!=(P)701 && entity!=(P)702) ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen || !Active.Paused ||

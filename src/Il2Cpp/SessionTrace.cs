@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[11];
+        readonly int[] samples=new int[12];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -188,6 +188,7 @@ namespace DnoCoop.Il2Cpp
                     case "Missing party infantry acknowledgement": reason="spawn-ack-timeout";break;
                     case "Missing or stale world receipt": reason="receipt-mismatch";break;
                     case "Invalid replica lifecycle transition": reason="replica-transition";break;
+                    case "Pickup queue mismatch": reason="pickup-queue";break;
                     case "Market quote mismatch": reason="market-quote";break;
                     case "Market settlement mismatch": reason="market-settle";break;
                     case "Invalid skill receipt": reason="skill-receipt";break;

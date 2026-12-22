@@ -37,6 +37,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownSession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeTown.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownProduction.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownMarket.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
@@ -52,6 +53,7 @@ $opts+=Join-Path $PSScriptRoot TestPings.cs
 $opts+=Join-Path $PSScriptRoot TestHealing.cs
 $opts+=Join-Path $PSScriptRoot TestSkills.cs
 $opts+=Join-Path $PSScriptRoot TestMarket.cs
+$opts+=Join-Path $PSScriptRoot TestPickup.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
 if($Members){
@@ -213,7 +215,7 @@ if($Members){
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',
-        'DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
+        'DNO.Main:Components.PickableResource','DNO.Main:Components.Skills.Healer','DNO.Main:Components.Citizen','DNO.Main:Components.UnitBase','DNO.Main:Components.Structs.UnitBaseData',
         'DNO.Main:Components.RawComponents.Summoned','DNO.Main:Components.RawComponents.Exploded',
         'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',

@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=118) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -74,6 +74,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="UnityEngine.Vector3")return (IntPtr)603;
             if(type=="DNO.Input.PlayerDevices")return (IntPtr)604;
             if(type=="Components.Skills.Healer")return (IntPtr)109;
+            if(type=="Components.PickableResource")return (IntPtr)119;
             if(type==NativeBattle.SkillType)return (IntPtr)120;
             if(type=="Utility.EnumsStorage.UnitSkillAddType")return (IntPtr)121;
             int slot=Array.IndexOf(NativeBattle.SkillComponents,type);
@@ -818,6 +819,8 @@ static partial class TestCoopSession
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault!=null && fault.StartsWith("pickup",StringComparison.Ordinal))
+            {PickupPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("market",StringComparison.Ordinal))
             {MarketPlay(drivers,sessions,poll,fault);return;}
             if(fault=="skills" || fault=="skill-readback"){SkillsPlay(drivers,sessions,poll,fault);return;}
@@ -1345,6 +1348,7 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");
             Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");
             SkillFailures();
             Run(3,"skills");Run(2,"skill-readback");

@@ -9,7 +9,7 @@
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场和 J 标记专项。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场、地面拾取和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -64,6 +64,14 @@
 `market-commit` 的 op 区分交易和设置，repeatEnabled 表示执行后的开关值。按城镇版本对照 `market-publish`、`market-apply` 和资源记录。market-quote 表示原版报价与卖出意图矛盾，market-settle 表示成交记录缺失或不符，均不得自动重试。合成场景中面板预估 999，房主实际成交 5 木材换 3 石料，只有卸货后才能见到这 3 石料。
 
 真实适配还需确认原版 UIState 读取时点、确认命令是否仍保留打开状态、市场建筑识别、汇率及飞艇原生生命周期。当前执行器约定每次成交立即提供唯一权威市场记录。卸货动画、自动续单和在途拆除的实际时序待测。
+
+## 地面资源拾取
+
+拾取目标需同时存在于本局登记表和本机 ECS，原版实体必须带 PickableResource，且完整代次仍匹配。地面物品复用可靠 Pickable 和 PickableDelete，随同城镇库存版本批量应用。物品更新需保持原版类型、资源类别、子物体数量和时间顺序。已删除编号禁止重用，普通地面拾取不处理任务物品。玩家没有物品归属限制。
+
+两端以 Pickup 提交目标和选中部队，保留替换、追加和受限模式。原版队列已有同一目标时拒绝重复派遣，取消后任意队友可重新派遣。入队必须不改库存，只有后续房主模拟能触发正式删除和到账。按序号查看 `pickup-queue`，按城镇版本比对 `drop-publish`、`drop-apply` 和共享库存。队列回读或库存异常立即停止。
+
+仍须核对原版点物品时具体使用的命令，当前识别带实体目标的 UnitMoveCommand 和 UnitAttackCommand。原版按键、队列认领和取消的真实回调、自动拾取及动画未验证。开局 PickableResourcesSaveData 没有独立引用编号，实机还要绑定已加载物品并排除重复生成。客机不能运行 PickableResourceSystem。
 
 ## 仍缺的原生适配
 

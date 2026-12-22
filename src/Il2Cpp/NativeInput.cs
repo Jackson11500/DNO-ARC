@@ -33,14 +33,14 @@ namespace DnoCoop.Il2Cpp
             Target=NativeInput.Prefix+"CommandTargetData", Ground=NativeInput.Prefix+"CommandGroundPositionData",
             Direction=NativeInput.Prefix+"CommandGroundDirectionData", Modifiers=NativeInput.Prefix+"CommandModifyData",
             Parameter=NativeInput.Prefix+"CommandParameterData", Prefab="Unity.Entities.Prefab",
-            Disabled="Unity.Entities.Disabled", View=NativeInput.Prefix+"CommandViewUpdateTag";
+            Drop="Components.PickableResource", Disabled="Unity.Entities.Disabled", View=NativeInput.Prefix+"CommandViewUpdateTag";
         readonly NativeComponents components;
         readonly NativeWorldBinding world;
 
         internal NativeCommandReader(NativeWorldBinding world)
         {
             this.world=world;
-            var names=new List<string>{Tag,Target,Ground,Direction,Modifiers,Parameter,Prefab,Disabled,View};
+            var names=new List<string>{Tag,Target,Ground,Direction,Modifiers,Parameter,Prefab,Disabled,View,Drop};
             foreach(string key in NativeInput.Markers)names.Add(NativeInput.Prefix+key);
             if(N.FieldShape(Target,"value")!=Entity || N.FieldShape(Entity,"m_RawData")!="System.UInt64")
                 throw new InvalidOperationException("Unexpected command target type");
@@ -104,6 +104,7 @@ namespace DnoCoop.Il2Cpp
                         if(ids[i]==0 || (seen!=null && !seen.Add(ids[i])))return false;
                     }
                     ulong id=0;
+                    bool pickable=false;
                     if(target!=null)
                     {
                         reason="stale-target";
@@ -112,6 +113,9 @@ namespace DnoCoop.Il2Cpp
                             ulong token=Token(value.Value);
                             if(token==0 || token==cmd.Token || !Exists(m,value.Value))return false;
                             id=resolve(token);
+                            if(marker==N.Class(NativeInput.Prefix+"UnitCommands.UnitMoveCommand") ||
+                                marker==N.Class(NativeInput.Prefix+"UnitCommands.UnitAttackCommand"))
+                                pickable=components.Has(m,value.Value,Drop);
                             if(id==0 || !Exists(m,value.Value) || Token(value.Value)!=token)return false;
                         }
                     }
@@ -120,7 +124,7 @@ namespace DnoCoop.Il2Cpp
                         throw new InvalidOperationException("Command world changed");
                     reason=null;
                     return submit(new NativeInput(cmd.Serial,cmd.World,cmd.TownRevision,marker,Box(point),
-                        Box(parameter),Box(modifiers),ids,id,cmd.Preview,cmd.Formation,false,Box(direction)));
+                        Box(parameter),Box(modifiers),ids,id,cmd.Preview,cmd.Formation,false,Box(direction)){Pickable=pickable});
                 }
             }
         }
@@ -139,7 +143,7 @@ namespace DnoCoop.Il2Cpp
         internal ulong Target;
         internal BuildRequest Preview;
         internal FormationPlan Formation;
-        internal bool ViewUpdate;
+        internal bool ViewUpdate,Pickable;
 
         internal NativeInput(ulong serial,ulong world,ulong revision,P marker,P ground,P parameter,P modifiers,
             ulong[] selected,ulong target,BuildRequest preview,FormationPlan formation,bool viewUpdate,
@@ -147,7 +151,7 @@ namespace DnoCoop.Il2Cpp
         {
             Serial=serial; World=world; TownRevision=revision;
             MarkerClass=marker; Ground=ground; Direction=direction; Parameter=parameter; Modifiers=modifiers;
-            Selection=selected; Target=target;
+            Selection=selected; Target=target; Pickable=false;
             Preview=preview; Formation=formation; ViewUpdate=viewUpdate;
         }
 
@@ -301,6 +305,8 @@ namespace DnoCoop.Il2Cpp
                 c.Targets=(ulong[])input.Selection.Clone();
                 Array.Sort(c.Targets);
             }
+            if((key=="UnitCommands.UnitMoveCommand" || key=="UnitCommands.UnitAttackCommand") &&
+                (input.Pickable || drops.ContainsKey(input.Target)))return PickupInput(c,input);
             var m=new BuildingManagementRequest();
             switch(key)
             {

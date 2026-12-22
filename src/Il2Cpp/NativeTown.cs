@@ -17,6 +17,10 @@ namespace DnoCoop.Il2Cpp
         bool TownChanged { get; }
         ulong BuildingToken(ulong id,int prefab);
         ulong ResourceToken(ulong id);
+        // A zero prefab asks whether any binding still exists after removal.
+        ulong PickableToken(ulong id,int prefab);
+        bool KnownPickable(int prefab,byte kind);
+        bool PickupPending(ulong id,ulong token);
         bool KnownBuilding(int prefab);
         bool IsSection(int prefab);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);

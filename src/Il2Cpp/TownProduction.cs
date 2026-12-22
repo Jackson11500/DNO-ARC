@@ -19,7 +19,8 @@ namespace DnoCoop.Il2Cpp
 
         static bool ProductionKind(MessageKind kind)
         {
-            return kind==MessageKind.Market || kind==MessageKind.Training || kind==MessageKind.ResearchCatalog ||
+            return kind==MessageKind.Pickable || kind==MessageKind.PickableDelete ||
+                kind==MessageKind.Market || kind==MessageKind.Training || kind==MessageKind.ResearchCatalog ||
                 kind==MessageKind.ResearchProgress || kind==MessageKind.Resident ||
                 kind==MessageKind.BuildingManagement || kind==MessageKind.ResourceSource;
         }
@@ -28,6 +29,8 @@ namespace DnoCoop.Il2Cpp
         {
             switch(p.Kind)
             {
+                case MessageKind.Pickable:return p.Pickable.Version;
+                case MessageKind.PickableDelete:return p.Version;
                 case MessageKind.Market:return p.Market.Version;
                 case MessageKind.Training:return p.Training.Version;
                 case MessageKind.ResearchCatalog:return p.ResearchCatalog.Version;
@@ -73,6 +76,10 @@ namespace DnoCoop.Il2Cpp
             {
                 switch(p.Kind)
                 {
+                    case MessageKind.Pickable:
+                    case MessageKind.PickableDelete:
+                        ValidateDrop(p,actorUpdates);
+                        break;
                     case MessageKind.Market:
                         MarketState(p.Market);
                         break;

@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
 
         static bool ProductionKind(MessageKind kind)
         {
-            return kind==MessageKind.Training || kind==MessageKind.ResearchCatalog ||
+            return kind==MessageKind.Market || kind==MessageKind.Training || kind==MessageKind.ResearchCatalog ||
                 kind==MessageKind.ResearchProgress || kind==MessageKind.Resident ||
                 kind==MessageKind.BuildingManagement || kind==MessageKind.ResourceSource;
         }
@@ -28,6 +28,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch(p.Kind)
             {
+                case MessageKind.Market:return p.Market.Version;
                 case MessageKind.Training:return p.Training.Version;
                 case MessageKind.ResearchCatalog:return p.ResearchCatalog.Version;
                 case MessageKind.ResearchProgress:return p.ResearchProgress.Version;
@@ -72,6 +73,9 @@ namespace DnoCoop.Il2Cpp
             {
                 switch(p.Kind)
                 {
+                    case MessageKind.Market:
+                        MarketState(p.Market);
+                        break;
                     case MessageKind.ResourceSource:
                     {
                         var source=p.ResourceSource;

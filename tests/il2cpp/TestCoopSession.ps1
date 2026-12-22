@@ -36,6 +36,7 @@ foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaC
 $opts+=Join-Path $repo 'src\Il2Cpp\TownSession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeTown.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownProduction.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownMarket.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
@@ -50,6 +51,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\NativePingView.cs'
 $opts+=Join-Path $PSScriptRoot TestPings.cs
 $opts+=Join-Path $PSScriptRoot TestHealing.cs
 $opts+=Join-Path $PSScriptRoot TestSkills.cs
+$opts+=Join-Path $PSScriptRoot TestMarket.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
 if($Members){
@@ -144,6 +146,21 @@ if($Members){
         'DNO.Main|Systems.InputSystems.PlayerInputState|field|isOverMinimap||System.Boolean',
         'DNO.Main|Systems.InputSystems.PlayerInputState|field|isInsidePlayableWorld||System.Boolean'
     )){$wanted.Add($line.Replace('|',"`t"),0)}
+    $resource='Utility.EnumsStorage.ResourceType'
+    $deal='Components.Structs.MarketDeal'
+    foreach($line in @(
+        'DNO.Main|Systems.GameStateSystems.GameState|field|UIState||Systems.GameStateSystems.UIState',
+        'DNO.Main|Systems.GameStateSystems.UIState|field|marketWindowOpened||System.Boolean',
+        "DNO.Main|Systems.GameStateSystems.UIState|field|marketPanelDeal||$deal",
+        "DNO.Main|$deal|field|TypeToSell||$resource",
+        "DNO.Main|$deal|field|ValueToSell||System.Int32",
+        "DNO.Main|$deal|field|TypeToBuy||$resource",
+        "DNO.Main|$deal|field|ValueToBuy||System.Int32",
+        "DNO.Main|$resource|field|value__||System.Byte"
+    )){$wanted.Add($line.Replace('|',"`t"),0)}
+    foreach($name in 'Food','Wood','Stone','Iron','Money'){
+        $wanted.Add("DNO.Main|$resource|field|$name||$resource".Replace('|',"`t"),0)
+    }
     $raw='Components.RawComponents'
     foreach($name in 'Food','Wood','Stone','Iron','Money','Souls'){
         $type="$raw.Current$name"
@@ -192,7 +209,7 @@ if($Members){
     }
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
-    if($tags.Count -ne 34){throw 'Check native command marker coverage'}
+    if($tags.Count -ne 36){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',

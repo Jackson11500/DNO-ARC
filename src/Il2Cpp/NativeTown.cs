@@ -25,7 +25,7 @@ namespace DnoCoop.Il2Cpp
         void PresentTown(Packet[] changes,ResourcesRecord totals);
     }
 
-    internal sealed class NativeTown
+    internal sealed partial class NativeTown
     {
         const string Raw="Components.RawComponents.", Price="Components.Structs.PriceBaseData";
         static readonly string[] Names={"Food","Wood","Stone","Iron","Money","Souls"};
@@ -108,7 +108,7 @@ namespace DnoCoop.Il2Cpp
         // The quote is the exact aggregate amount the original action will
         // consume or return, including multipliers, rounding and storage caps.
         // Never debit a second time or manufacture a percentage refund.
-        internal CommandResult Settle(CommandEnvelope request,byte slot,bool refund,bool priced)
+        internal CommandResult Settle(CommandEnvelope request,byte slot,bool refund,bool priced,bool alreadySet=false)
         {
             check();
             N.Ref quote;
@@ -124,6 +124,8 @@ namespace DnoCoop.Il2Cpp
                     P price=N.ExactObject(quote.Value,N.Class(Price));
                     foreach(string name in Other) if(Integer(price,name)!=0) return Refuse(ResultCode.UnsupportedState);
                     int people=Integer(price,"peoplePrice");
+                    if(request.Operation==Operation.Trade && people!=0)
+                        throw new InvalidOperationException("Market quote mismatch");
                     if(request.Operation==Operation.Disband && people!=1)return Refuse(ResultCode.UnsupportedState);
                     if(people<0)throw new InvalidDataException("Invalid town price");
                     if(!refund && people>0 && people>world.FreePeople) return Refuse(ResultCode.InsufficientPopulation);
@@ -131,10 +133,14 @@ namespace DnoCoop.Il2Cpp
                     {
                         int cost=Integer(price,Costs[i]);
                         if(cost<0)throw new InvalidDataException("Invalid town price");
+                        if(request.Operation==Operation.Trade && cost!=(i==request.Market.Sell?request.Market.Amount:0))
+                            throw new InvalidOperationException("Market quote mismatch");
                         due[i]=refund ? cost : -cost;
                     }
                 }
             }
+            if(alreadySet && request.Operation==Operation.SetMarketRepeat)
+                return new CommandResult{Code=ResultCode.Committed,Applied=1};
             var before=new int[Names.Length];
             var after=new int[Names.Length];
             Stock(1,before);

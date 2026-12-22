@@ -78,6 +78,9 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.EnumsStorage.UnitSkillAddType")return (IntPtr)121;
             int slot=Array.IndexOf(NativeBattle.SkillComponents,type);
             if(slot>=0)return (IntPtr)(110+slot);
+            if(type=="Systems.GameStateSystems.UIState")return (IntPtr)620;
+            if(type=="Components.Structs.MarketDeal")return (IntPtr)621;
+            if(type=="Utility.EnumsStorage.ResourceType")return (IntPtr)622;
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
@@ -138,6 +141,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v>=620 && v<=622)return MarketField(v,name);
             if(v>=110 && v<=121)return SkillField(v,name);
             if(v>=601 && v<=603)return PingField(v,name);
             if(v==103 && name=="disbandDisabled")return (IntPtr)(Active.Subject==42?6401:6400);
@@ -814,6 +818,8 @@ static partial class TestCoopSession
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault!=null && fault.StartsWith("market",StringComparison.Ordinal))
+            {MarketPlay(drivers,sessions,poll,fault);return;}
             if(fault=="skills" || fault=="skill-readback"){SkillsPlay(drivers,sessions,poll,fault);return;}
             if(fault=="heal" || fault=="heal-receipt"){Healing(drivers,sessions,poll,fault);return;}
             if(fault=="pings"){PingParty(drivers,sessions,poll);return;}
@@ -1339,6 +1345,7 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");
             SkillFailures();
             Run(3,"skills");Run(2,"skill-readback");
             Run(3,"heal");Run(2,"heal-receipt");

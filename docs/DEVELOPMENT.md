@@ -9,7 +9,7 @@
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗和 J 标记专项。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -56,6 +56,14 @@
 沿用可靠 World 通道的 Skills 记录。每个友方单位独立编号，从版本 1 起连续应用。出生确认后才会发送，退场后不能再应用。主机按部队采样轮换检查变动，操作后优先刷新。状态不变时不重发，技能被移除时清空客机显示。客机不能执行技能或推进计时。日志按单位和版本对照 `skills-publish` 与 `skills-apply`，再查 `skill-commit` 的 selected、unchanged 和 applied。错误原因见 skill-clock、skill-revision、skill-mask、skill-readback 和 skill-receipt。
 
 离线已覆盖三方交叉操作、并发开关、暂停与恢复、失效和失败回执。原版 UnitAutoCastCommand 的参数暂按 Heal 枚举值识别，未知值拒绝。技能时间字段暂按剩余秒数换算成房主模拟截止时间。仍需在游戏核对参数、计时单位、原版施法及冷却 UI，实际写入和显示由待接入的 INativeMapWorld 提供。
+
+## 市场与飞艇
+
+`MarketDealCommand` 读取本地交易窗口的类型和卖出数量。只支持原人类市场的食物、木材、石料、铁和金币。客户端的预估收入不参加结算。双方使用同一房主报价，检查目标市场、施工状态、原版交易条件、飞艇是否可用、当前库存和卖出数量。扣费后同步交易及共享库存，原版实际卸货再更新库存。重复交易开关使用明确的目标值，多人同时开启不会触发第二次反转。
+
+`market-commit` 的 op 区分交易和设置，repeatEnabled 表示执行后的开关值。按城镇版本对照 `market-publish`、`market-apply` 和资源记录。market-quote 表示原版报价与卖出意图矛盾，market-settle 表示成交记录缺失或不符，均不得自动重试。合成场景中面板预估 999，房主实际成交 5 木材换 3 石料，只有卸货后才能见到这 3 石料。
+
+真实适配还需确认原版 UIState 读取时点、确认命令是否仍保留打开状态、市场建筑识别、汇率及飞艇原生生命周期。当前执行器约定每次成交立即提供唯一权威市场记录。卸货动画、自动续单和在途拆除的实际时序待测。
 
 ## 仍缺的原生适配
 

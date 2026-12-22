@@ -24,6 +24,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static int EnumByte(string type,string name)
         {
+            if(type=="Utility.EnumsStorage.ResourceType")return 30+Array.IndexOf(names,name);
             if(type=="Utility.EnumsStorage.UnitSearchFilter")
                 return name=="Ignore"?7:name=="Defend"?8:name=="DefendPriority"?9:-1;
             if(type!=NativeInput.TimeType)throw new Exception("wrong enum");
@@ -351,7 +352,14 @@ static partial class TestCoopSession
             ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
-            if(c.Operation==Operation.Disband)
+            if(c.Operation==Operation.Trade || c.Operation==Operation.SetMarketRepeat)
+            {
+                if(c.Targets.Single()!=MarketBuilding)return ResultCode.InvalidTarget;
+                if(c.Operation==Operation.SetMarketRepeat)return ResultCode.Committed;
+                if(InFlight)return ResultCode.UnsupportedState;
+                Quote[c.Market.Sell]=c.Market.Amount+(MarketIssue=="market-quote"?1:0);
+            }
+            else if(c.Operation==Operation.Disband)
             {
                 if(!Recruit || c.Targets.Single()!=420)throw new Exception("wrong disband quote");
                 PeopleCost=DisbandFault=="crew-price"?2:1;
@@ -414,6 +422,8 @@ static partial class TestCoopSession
             if(!Host || !TownTest)throw new Exception("non-host execution");
             ++TownWrites;
             var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
+            if(c.Operation==Operation.Trade || c.Operation==Operation.SetMarketRepeat)
+                return ExecuteMarket(c);
             if(c.Operation==Operation.Disband)
             {
                 if(c.Targets.Single()!=420 || !Recruit)throw new Exception("wrong disband target");
@@ -526,7 +536,8 @@ static partial class TestCoopSession
                 if(initial && BuildingFault=="wire" && p.Building!=null)
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
                         State=p.Building.State};
-                if(p.Building!=null)p.Building.State.Version=version;
+                if(p.Market!=null)p.Market.Version=version;
+                else if(p.Building!=null)p.Building.State.Version=version;
                 else if(p.ResourceSource!=null)p.ResourceSource.Version=version;
                 else if(p.Management!=null)p.Management.Version=version;
                 else if(p.Spawn!=null)p.Spawn.State.Version=version;
@@ -559,6 +570,7 @@ static partial class TestCoopSession
                         Seat=OccupiedTower==0?-1:frame.Units[0].Slot;
                     }
                 }
+                else if(p.Market!=null)Exchange=p.Market;
                 else if(p.ResourceSource!=null)SourceRemaining=p.ResourceSource.Amount;
                 else if(p.Spawn!=null)
                 {

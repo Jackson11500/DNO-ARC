@@ -122,7 +122,8 @@ namespace DnoCoop.Il2Cpp
 
         internal static bool Handles(Operation op)
         {
-            return op==Operation.Build || op==Operation.Disband || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
+            return op==Operation.Trade || op==Operation.SetMarketRepeat ||
+                op==Operation.Build || op==Operation.Disband || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
                 Protocol.IsResearch(op) || op==Operation.SetRally || Protocol.IsGarrison(op) || op==Operation.SwapTowerSlots;
         }
 
@@ -157,6 +158,7 @@ namespace DnoCoop.Il2Cpp
             if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
             check();
             if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            if(order.Operation==Operation.Trade || order.Operation==Operation.SetMarketRepeat)return MarketOrder(order,slot);
             if(order.Operation==Operation.Disband)return Disband(order,slot);
             bool build=order.Operation==Operation.Build;
             if(Protocol.IsGarrison(order.Operation) || order.Operation==Operation.SwapTowerSlots)
@@ -437,7 +439,7 @@ namespace DnoCoop.Il2Cpp
                     trainers=trainers.Count, wood=stock.Values[5], stone=stock.Values[9], money=stock.Values[17] });
         }
 
-        void Publish(bool baseline)
+        void Publish(bool baseline,CommandEnvelope settlement=null)
         {
             check();
             ulong next=checked(revision+1);
@@ -452,7 +454,9 @@ namespace DnoCoop.Il2Cpp
             }
             var stock=native.Stock(next,null);
             var end=Protocol.Encode(new Packet{Kind=MessageKind.Resources,Epoch=epoch,Resources=stock},6);
-            Accept(changes.ToArray(),stock);
+            var updates=changes.ToArray();
+            if(settlement!=null)CheckSettlement(settlement,updates);
+            Accept(updates,stock);
             outbound.Enqueue(end);
         }
 

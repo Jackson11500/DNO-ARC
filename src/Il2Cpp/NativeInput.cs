@@ -158,6 +158,7 @@ namespace DnoCoop.Il2Cpp
             "TimeControlCommand","ConstructionCommands.ConstructionBuildCommand","BuildingDestroyCommand",
             "WorkersDistributionLimitChangeCommand","WorkersRadiusChangeCommand","WorkLinkSetCommand",
             "BuildingConstructionPauseCommand","BuildingQueueUpCommand","ResourceRestrictionCommand",
+            "MarketDealCommand","ToggleMarketDealRepeatStateCommand",
             "UnitTrainerFlagSetCommand","UnitTrainCommand","UnitTrainCancelCommand",
             "ResearchCommands.RunResearchCommand","ResearchCommands.CloseResearchCommand",
             "BuildingCommands.TowerSwitchPlaceCommand","UnitCommands.UnitToTowerCommand",
@@ -303,6 +304,8 @@ namespace DnoCoop.Il2Cpp
             var m=new BuildingManagementRequest();
             switch(key)
             {
+                case "MarketDealCommand":return MarketInput(c,input,false);
+                case "ToggleMarketDealRepeatStateCommand":return MarketInput(c,input,true);
                 case "ConstructionCommands.ConstructionBuildCommand":
                     if(input.Preview==null || input.Preview.FreeGrant)return null;
                     input.Preview.Validate();

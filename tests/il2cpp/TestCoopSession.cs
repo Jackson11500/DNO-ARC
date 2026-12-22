@@ -42,6 +42,7 @@ namespace DnoCoop.Il2Cpp
             {
                 if(Value==IntPtr.Zero)throw new Exception("double release");
                 if(indexOwner!=null)indexOwner.IndexItems=null;
+                if(Value==(IntPtr)3200)Active.RemovingSite=0;
                 if(Value==(IntPtr)708)Active.ReadingBuilding=0;
                 if(Value==(IntPtr)707)Active.RayRead=false;
                 Value=IntPtr.Zero;
@@ -194,6 +195,16 @@ namespace DnoCoop.Il2Cpp
             }
             if(!d.Host && d.CurrentBoundary==RootBoundary.Simulation && manager==(IntPtr)2 && d.LocalSteps==0)
             {
+                if(method==(IntPtr)970 && entity==(IntPtr)3200)
+                {
+                    if(!d.Replica.IsolatedAtBoundary || !d.Replica.FrozenAndBound || d.RemovingSite==0 ||
+                        d.BuildingToken(d.RemovingSite,0)!=0 || d.SiteDestroyed || d.SiteFault=="linked")
+                        throw new Exception("unsafe building removal");
+                    ++d.SiteDeletes;
+                    ++d.Version;
+                    d.SiteDestroyed=d.SiteFault!="survives";
+                    return IntPtr.Zero;
+                }
                 if(method==(IntPtr)1176 && entity==(IntPtr)1175)return Number(d.MarkerOrder);
                 if(method==(IntPtr)971 && entity==(IntPtr)965)return Number(d.LoaderFault=="marker-components"?2:1);
             }
@@ -410,7 +421,7 @@ namespace DnoCoop.Il2Cpp
                     !Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0 || Active.RegistryOpen)
                     throw new Exception("unsafe replica instantiation");
                 if(name=="CompleteAllTrackedJobs"){++Active.SpawnFences;return IntPtr.Zero;}
-                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+Active.SiteInstances+1)
+                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+Active.SiteInstances+Active.SiteReads+1)
                     throw new Exception("invalid prefab");
                 if(Active.KnownBuilding(Active.CatalogKey))return Active.NewSite();
                 if(Active.CatalogKey!=17 && Active.CatalogKey!=19)throw new Exception("invalid unit prefab");
@@ -419,7 +430,7 @@ namespace DnoCoop.Il2Cpp
                 return (IntPtr)(Active.BirthFault=="instantiate"?982:2962);
             }
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && args[0]==(IntPtr)3200)
-                return (IntPtr)(Active.SiteSerial==0?0:1);
+                return (IntPtr)(Active.SiteSerial==0 || Active.SiteDestroyed?0:1);
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 &&
                 (args[0]==(IntPtr)2962 || args[0]==(IntPtr)2966))return (IntPtr)1;
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.SelectedForJob==null)
@@ -689,6 +700,7 @@ namespace DnoCoop.Il2Cpp
             if(v==982 && name=="m_RawData")return (IntPtr)(Active.CatalogFault=="alias"?7000:7000+Active.CatalogKey);
             if(v==984 && name=="value")
             {
+                if(Active.RemovingSite!=0)return Number(Active.RemovingPrefab);
                 if(Active.CatalogFault=="drift")++Active.Version;
                 return Number(Active.CatalogFault=="identity"?99:Active.CatalogKey);
             }
@@ -2481,6 +2493,30 @@ static partial class TestCoopSession
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("remove-site-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                ulong id=Issue(sessions,drivers,poll,1,Build(7,2),ResultCode.Committed).Created.Single();
+                Wait(()=>g.UiRevision==2,poll);
+                g.SiteFault=fault.Substring("remove-site-".Length);
+                Check(sessions[0].Submit(Remove(id)),"other player cancels site "+fault);
+                if(g.SiteFault=="linked")
+                {
+                    Wait(()=>g.UiRevision==3,poll);
+                    Check(g.ReplicaSites.Count==0 && g.SiteDeletes==0 && g.SiteDetaches==0 && g.SiteReads==1 &&
+                        h.TownWrites==2 && g.Stock[1]==50 && g.LocalSteps==0,"linked group left to presentation");
+                    return;
+                }
+                Abort(()=>Wait(()=>g.UiRevision>2,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(log.Contains(g.SiteFault=="linked-retained"?"construction-still-bound":"construction-remove-failed") &&
+                    !log.Contains("construction-removed") && !log.Contains("\"action\":\"town-apply\",\"data\":{\"revision\":3,") &&
+                    h.TownWrites==2 && h.Stock[1]==50 && g.TownWrites==0 && g.LocalSteps==0 &&
+                    g.SiteDeletes==(g.SiteFault=="survives"?1:0) && g.SiteReads==1,
+                    "no second deletion, refund or stale confirmation "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("site-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -3464,6 +3500,9 @@ static partial class TestCoopSession
         if(focus=="construction" || focus==null)
             foreach(string issue in new[]{"unit","alias","missing","position","orientation","timer","drift","register"})
                 Run(2,"site-"+issue);
+        if(focus=="construction" || focus==null)
+            foreach(string issue in new[]{"swapped","retained","replaced","survives","linked","linked-retained"})
+                Run(2,"remove-site-"+issue);
         if(focus=="construction"){Run(3,"town");Run(2,"settlement");}
         if(focus=="birth" || focus==null)
         {

@@ -520,12 +520,14 @@ namespace DnoCoop.Il2Cpp
                 foreach(var change in changes)
                     if(change.Kind!=MessageKind.EntityReplacement)
                     {
+                        if(change.Kind==MessageKind.Delete && RemoveConstruction(change.Id,stock.Version))continue;
                         var view=Protocol.Decode(Protocol.Encode(change,6),6);
                         if(stock.Version>1 && change.Kind==MessageKind.BuildingSpawn &&
                             PlaceConstruction(change.Building,stock.Version))
                             view.Kind=MessageKind.Building;
                         display[index++]=view;
                     }
+                if(index!=display.Length)Array.Resize(ref display,index);
                 world.PresentTown(display,new ResourcesRecord{Version=stock.Version,Values=(int[])stock.Values.Clone()});
             }
             check();
@@ -538,6 +540,7 @@ namespace DnoCoop.Il2Cpp
                     if(p.Kind==MessageKind.BuildingSpawn)units.BindTownToken(token,id);
                     tokens[id]=token;
                 }
+                else if(!host && p.Kind==MessageKind.Delete)CheckRemovedSite(p.Id,stock.Version);
                 else if(SpellVisualKind(p.Kind))VerifyEffect(p);
                 else if(p.Kind==MessageKind.Pickable || p.Kind==MessageKind.PickableDelete)VerifyDrop(p);
                 else if(p.Kind==MessageKind.ResourceSource)

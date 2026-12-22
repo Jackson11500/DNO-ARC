@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
         int lines, bytes, skipped;
         // Denied UI gestures must not consume the allowance for valid
         // confirmations and receipts during the same ten-second window.
-        readonly int[] samples=new int[41];
+        readonly int[] samples=new int[42];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";

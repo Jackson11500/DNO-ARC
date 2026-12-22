@@ -56,6 +56,9 @@ namespace DnoCoop.Il2Cpp
         // Borrow it to register the UI target. PresentTown receives an update
         // for this id, never a second spawn.
         void RegisterConstruction(ulong id,int prefab,P local);
+        // Detach a standalone local target, selection and UI without changing
+        // ECS, running game jobs or refunding. No second Delete is presented.
+        void UnregisterConstruction(ulong id,ulong token);
         void PresentTown(Packet[] changes,ResourcesRecord totals);
     }
 

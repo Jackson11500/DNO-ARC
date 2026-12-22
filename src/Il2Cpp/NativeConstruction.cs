@@ -8,6 +8,34 @@ namespace DnoCoop.Il2Cpp
 {
     internal sealed partial class TownSession
     {
+        struct PlacedSite
+        {
+            internal ulong Token;
+            internal int Prefab;
+        }
+        readonly System.Collections.Generic.Dictionary<ulong,PlacedSite> placedSites=
+            new System.Collections.Generic.Dictionary<ulong,PlacedSite>();
+
+        // Only roots we instantiated can take the direct removal path.
+        // The port still owns complex linked groups and opening entities.
+        bool RemoveConstruction(ulong id,ulong version)
+        {
+            PlacedSite site;
+            if(!placedSites.TryGetValue(id,out site))return false;
+            return units.RemoveConstruction(world,id,site.Token,site.Prefab,version);
+        }
+
+        void CheckRemovedSite(ulong id,ulong version)
+        {
+            if(!placedSites.ContainsKey(id))return;
+            if(world.BuildingToken(id,0)!=0)
+            {
+                trace.Event("construction-still-bound",new {id,version});
+                throw new InvalidOperationException("Construction target still bound");
+            }
+            placedSites.Remove(id);
+        }
+
         // Only fresh, ordinary construction. The opening already has local
         // entities. Fields, sections and replacements use their own batches.
         bool PlaceConstruction(BuildingRecord site,ulong version)
@@ -22,6 +50,7 @@ namespace DnoCoop.Il2Cpp
             // PresentTown must keep this root. The regular town verification
             // then binds its local selection token and acknowledges the batch.
             tokens.Add(id,local);
+            placedSites.Add(id,new PlacedSite{Token=local,Prefab=site.ObjectId});
             return true;
         }
     }
@@ -29,6 +58,41 @@ namespace DnoCoop.Il2Cpp
     internal sealed partial class BattleUnits
     {
         internal long PlacedBuildings;
+
+        Action SiteGuard(ITownWorld map)
+        {
+            var binding=map.WorldBinding;
+            return ()=>{
+                check();
+                if(host || CanChangeReplicas==null || !CanChangeReplicas() || binding==null ||
+                    binding!=map.WorldBinding || !binding.Matches() || currentWorld()!=binding.Root.Value)
+                    throw new InvalidOperationException("Invalid local construction");
+            };
+        }
+
+        internal bool RemoveConstruction(ITownWorld map,ulong id,ulong token,int prefab,ulong version)
+        {
+            var timer=Stopwatch.StartNew();
+            string stage="boundary";
+            try
+            {
+                var guard=SiteGuard(map);
+                guard();
+                if(token==0 || LocalId(token)!=id || map.BuildingToken(id,prefab)!=token)
+                    throw new InvalidOperationException("Invalid construction target");
+                stage="root";
+                bool removed=battle.RemoveConstruction(map,id,token,prefab,guard,ref stage);
+                if(Trace!=null && Trace.Sample(41))Trace.Event(removed?"construction-removed":"construction-linked",
+                    new {id,version,prefab,ms=timer.ElapsedMilliseconds});
+                return removed;
+            }
+            catch(Exception ex)
+            {
+                if(Trace!=null)Trace.Event("construction-remove-failed",
+                    new {stage,id,version,prefab,ms=timer.ElapsedMilliseconds,error=ex.GetType().Name});
+                throw;
+            }
+        }
 
         internal ulong PlaceConstruction(ITownWorld map,BuildingRecord site)
         {
@@ -38,12 +102,7 @@ namespace DnoCoop.Il2Cpp
             byte facing=site.Orientation;
             var timer=Stopwatch.StartNew();
             string stage="boundary";
-            Action guard=()=>{
-                check();
-                if(host || CanChangeReplicas==null || !CanChangeReplicas() || binding==null ||
-                    binding!=map.WorldBinding || !binding.Matches() || currentWorld()!=binding.Root.Value)
-                    throw new InvalidOperationException("Invalid local construction");
-            };
+            Action guard=SiteGuard(map);
             try
             {
                 guard();
@@ -80,6 +139,63 @@ namespace DnoCoop.Il2Cpp
         const string SiteOrientation="Components.RawComponents.Orientation",
             SiteFacing="Utility.EnumsStorage.OrientationType";
         N.Ref facingSetter;
+
+        // DestroyEntity can recursively remove linked children. Never send a
+        // group or a bar through this single-root path. No demolition jobs,
+        // damage or refunds run locally. The UI detaches without ECS writes.
+        internal bool RemoveConstruction(ITownWorld map,ulong id,ulong token,int prefab,Action guard,ref string stage)
+        {
+            guard();
+            if(host || disposed)throw new InvalidOperationException("Invalid construction removal");
+            const string group="Unity.Entities.LinkedEntityGroup";
+            P owner=currentWorld(),type=N.Class(Manager);
+            N.ExactMethod(type,"CompleteAllTrackedJobs",false,"System.Void");
+            P destroy=N.ExactMethod(type,"DestroyEntity",false,"System.Void",Entity);
+            using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),type)))
+            using(var types=new NativeComponents(new[]{BuildingBase,BuildingId,Unit,Enemy,Prefab,Parent,group,NativeHealthBar.Reference}))
+            {
+                P m=manager.Value;
+                if(N.ValueCall(m,"get_World")!=owner)throw new InvalidOperationException("Foreign construction world");
+                N.ValueCall(m,"CompleteAllTrackedJobs");
+                guard();
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                using(var copy=BuildingBox(map,id,token))
+                {
+                    P e=N.ExactObject(copy.Value,N.Class(Entity));
+                    Action current=()=>{
+                        guard();
+                        if(disposed || currentWorld()!=owner || N.ValueCall(m,"get_World")!=owner ||
+                            N.ReadUInt64(N.Field(e,"m_RawData"))!=token)
+                            throw new InvalidOperationException("Lost construction owner");
+                    };
+                    Func<bool> standalone=()=>{
+                        current();
+                        if(N.Int(N.ValueCall(m,"get_Version"))!=version || !N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))) ||
+                            !types.Has(m,e,BuildingBase) || !types.Has(m,e,BuildingId) || types.Has(m,e,Unit) ||
+                            types.Has(m,e,Enemy) || types.Has(m,e,Parent) || types.Has(m,e,Prefab))
+                            throw new InvalidOperationException("Changed construction root");
+                        using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
+                        using(var identity=types.Read(debug.Value,e,BuildingId))
+                            if(N.Int(N.ExactObject(N.Field(identity.Value,"value"),N.Class("System.Int32")))!=prefab)
+                                throw new InvalidOperationException("Changed construction prefab");
+                        return !types.Has(m,e,group) && !types.Has(m,e,NativeHealthBar.Reference);
+                    };
+                    if(!standalone())return false;
+                    stage="detach";
+                    if(map.BuildingToken(id,prefab)!=token)throw new InvalidOperationException("Lost construction target");
+                    map.UnregisterConstruction(id,token);
+                    if(map.BuildingToken(id,0)!=0 || !standalone())
+                        throw new InvalidOperationException("Construction target still bound");
+                    stage="destroy";
+                    current();
+                    N.LoadInvoke(destroy,N.Unbox(m),N.Unbox(e));
+                    current();
+                    if(N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))) || map.BuildingToken(id,0)!=0)
+                        throw new InvalidOperationException("Construction removal not confirmed");
+                    return true;
+                }
+            }
+        }
 
         static byte ReadFacing(P box)
         {

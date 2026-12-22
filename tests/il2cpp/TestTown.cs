@@ -332,6 +332,7 @@ static partial class TestCoopSession
         ulong LocalToken(ulong id)
         {
             ulong placed;
+            if(!Host && id==LastSiteId && id!=0)return LastSiteToken;
             if(!Host && ReplicaSites.TryGetValue(id,out placed))return placed;
             if(id==310)return ResourceToken(id);
             if(id==780)return DropToken;
@@ -896,6 +897,9 @@ static partial class TestCoopSession
         }
         internal readonly Dictionary<ulong,ulong> ReplicaSites=new Dictionary<ulong,ulong>();
         internal int SiteInstances,SiteSetters,SiteTurns,SiteHpWrites,SiteBindings;
+        internal int SiteDeletes,SiteReads,SiteDetaches,RemovingPrefab;
+        internal ulong RemovingSite,LastSiteId,LastSiteToken;
+        internal bool SiteDestroyed;
         internal ulong SiteSerial;
         internal bool SiteCreating;
         internal byte SiteFacing,NextFacing;
@@ -906,6 +910,7 @@ static partial class TestCoopSession
             if(Host || SiteCreating || TransformReady || Writes!=0 || LocalSteps!=0 || !Replica.IsolatedAtBoundary)
                 throw new Exception("overlapping construction");
             ++Version;
+            SiteDestroyed=false;
             SiteCreating=true;
             SiteSerial=SiteFault=="alias"?Friendly:(1UL<<37)+(ulong)++SiteInstances;
             SiteFacing=0;
@@ -924,6 +929,19 @@ static partial class TestCoopSession
             Writes=0;
             SiteCreating=TransformReady=false;
         }
+        public void UnregisterConstruction(ulong id,ulong token)
+        {
+            if(Host || id!=RemovingSite || token!=SiteSerial || ReplicaSites[id]!=token ||
+                LocalSteps!=0 || !Replica.IsolatedAtBoundary || CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("invalid local selection removal");
+            ++SiteDetaches;
+            if(SiteFault=="retained")return;
+            if(SiteFault=="replaced")++Version;
+            LastSiteId=id;
+            LastSiteToken=token;
+            ReplicaSites.Remove(id);
+            Buildings.Remove(id);
+        }
         public void PresentTown(Packet[] packets,ResourcesRecord totals)
         {
             if(Host || !Replica.FrozenAndBound || LocalSteps!=0)throw new Exception("unsafe town apply");
@@ -937,7 +955,12 @@ static partial class TestCoopSession
                     if(CrewShown!=42 || PassengerGone)throw new Exception("wrong passenger removed");
                     PassengerGone=true;CrewShown=0;
                 }
-                else if(p.Kind==MessageKind.Delete){ReplicaSites.Remove(p.Id);Buildings.Remove(p.Id);}
+                else if(p.Kind==MessageKind.Delete)
+                {
+                    if(!Buildings.ContainsKey(p.Id))throw new Exception("duplicate building removal");
+                    if(SiteFault!="linked-retained")ReplicaSites.Remove(p.Id);
+                    Buildings.Remove(p.Id);
+                }
                 else if(p.Kind==MessageKind.FarmDelete)FieldRows.Remove(p.Id);
                 else if(p.FarmField!=null)FieldRows[p.FarmField.Building.State.Id]=p.FarmField;
                 else if(p.Garrison!=null)

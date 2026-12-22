@@ -407,10 +407,11 @@ namespace DnoCoop.Il2Cpp
                 }
                 throw new Exception("unrelated host unit read");
             }
-            if(entity==(P)3200 && method==receiver && Active.SiteCreating)
+            if(entity==(P)3200 && method==receiver && (Active.SiteCreating || Active.RemovingSite!=0))
             {
                 int key=(int)component-1000;
                 bool present=key==90 || key==87 || key==13 || key==12 ||
+                    key==198 && Active.RemovingSite!=0 && (Active.SiteFault=="linked" || Active.SiteFault=="linked-retained") ||
                     key==83 && Active.SiteFault!="missing" || key==89 && Active.SiteFault=="unit";
                 if(receiver==(P)2)return (P)(present?6401:6400);
                 if(receiver==(P)81 && present)return (P)(key==87?984:key);

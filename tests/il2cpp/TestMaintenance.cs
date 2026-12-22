@@ -81,6 +81,17 @@ static partial class TestCoopSession
             if(ReadingBuilding!=0 || token!=BuildingToken(id,FieldRows.ContainsKey(id)?FieldRows[id].Building.ObjectId:Buildings[id].ObjectId) ||
                 CurrentBoundary!=RootBoundary.Simulation || !Host && (!Replica.IsolatedAtBoundary || LocalSteps!=0))
                 throw new Exception("unsafe building read");
+            if(!Host && ReplicaSites.ContainsKey(id))
+            {
+                if(RemovingSite!=0 || SiteCreating || SpawnFences!=Instances+SiteInstances+SiteReads+1)
+                    throw new Exception("construction read without job fence");
+                ++SiteReads;
+                RemovingSite=id;
+                RemovingPrefab=Buildings[id].ObjectId;
+                SiteSerial=token^(SiteFault=="swapped"?1UL<<40:0);
+                SiteDestroyed=false;
+                return new Native.Ref((P)3200);
+            }
             ReadingBuilding=id;
             ++BuildingReads;
             return new Native.Ref((P)708);

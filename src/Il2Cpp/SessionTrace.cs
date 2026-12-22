@@ -203,6 +203,8 @@ namespace DnoCoop.Il2Cpp
                     case "Tower entity mismatch": reason="tower-entity";break;
                     case "Wall entity mismatch": reason="wall-entity";break;
                     case "Native buffer mismatch": reason="native-buffer";break;
+                    case "Invalid frozen wall":
+                    case "Missing frozen walls": reason="map-wall";break;
                     case "Wall link mismatch": reason="wall-link";break;
                     case "Upgrade replacement mismatch": reason="upgrade-replacement";break;
                     case "Upgrade settlement mismatch": reason="upgrade-settlement";break;

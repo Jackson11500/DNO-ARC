@@ -117,6 +117,30 @@ static partial class TestCoopSession
     internal sealed partial class Driver
     {
         internal string WallFault;
+        internal bool OpeningWalls;
+
+        internal void AddWallPair()
+        {
+            for(int i=0;i<2;i++)
+            {
+                var b=new BuildingRecord{ObjectId=332,Orientation=1,Children=new[]{new BuildingChildState()},
+                    State=new StateRecord{Id=(ulong)(57+i),X=17+i,Z=22,RotationW=1,Health=250}};
+                b.MinX=b.MaxX=17+i;b.MinZ=b.MaxZ=22;
+                Buildings.Add(b.State.Id,b);
+                if(Host)changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=b});
+            }
+            if(!Host || WallFault=="initial-missing")return;
+            // The stream may list the opposite endpoint first. The secondary
+            // is at the origin with a nonempty saved rotation.
+            var main=Model(WallFault=="initial-main"?18f:17.5f,1);
+            main.Z=22;main.Orientation=(byte)(WallFault=="initial-orientation"?2:1);
+            var other=Model(0,1);other.Z=WallFault=="initial-second"?1:0;
+            bool extra=WallFault!="initial-single" && WallFault!="initial-absent";
+            var p=new Packet{Kind=MessageKind.WallLink,WallLink=new WallLinkRecord{Id=710,A=58,B=57,
+                PrimaryId=901,Primary=main,SecondaryId=extra?902UL:0UL,Secondary=extra?other:null}};
+            ShowWall(p);
+            changes.Add(p);
+        }
         internal int BufferReads;
         public ulong WallModelToken(ulong id)
         {
@@ -125,7 +149,7 @@ static partial class TestCoopSession
         }
         internal readonly Dictionary<ulong,WallLinkRecord> Links=new Dictionary<ulong,WallLinkRecord>();
         internal readonly Dictionary<ulong,WallVisualRecord> Models=new Dictionary<ulong,WallVisualRecord>();
-        public bool CanLinkWalls(int a,int b){return a==332 && b==332;}
+        public bool CanLinkWalls(int a,int b){return a==332 && b==332 && WallFault!="initial-catalog";}
         public bool KnownWallVisual(int prefab){return prefab==332 && WallFault!="walls-catalog";}
         public WallVisualRecord ReadWallVisual(ulong model)
         {
@@ -134,7 +158,7 @@ static partial class TestCoopSession
             WallVisualRecord value;
             if(!Models.TryGetValue(model,out value))return null;
             var copy=value.Freeze();
-            if(WallFault=="walls-host-view" || WallFault=="walls-guest-view")copy.X+=1;
+            if(WallFault=="walls-host-view" || WallFault=="walls-guest-view" || WallFault=="initial-view")copy.X+=1;
             return copy;
         }
 
@@ -180,6 +204,46 @@ static partial class TestCoopSession
             Buildings.Remove(id);
             changes.Add(new Packet{Kind=MessageKind.Delete,Id=id});
         }
+    }
+
+    static void FrozenWallPlay(Driver[] d,CoopSession[] s,Action poll,string fault)
+    {
+        var h=d[0];var g=d[1];
+        foreach(var peer in d)peer.OpeningWalls=peer.OpeningBuilding=peer.Released=peer.TownTest=true;
+        int slot=fault=="initial-catalog" || fault=="initial-view"?1:0;
+        d[slot].WallFault=fault;
+        if(fault!="initial-single" && fault!="initial-extra")
+        {
+            Action start=()=>Wait(()=>s.All(x=>x.Running),poll);
+            if(fault=="initial-catalog")
+            {
+                try {start();throw new Exception("accepted mismatched wall catalog");}
+                catch(InvalidDataException error)
+                {
+                    Check(error.Message=="Invalid frozen wall" && g.Stopped==1 && g.Loads==0,
+                        "guest rejects incompatible wall pair before native loading");
+                }
+            }
+            else Abort(start,d[slot],fault);
+            string log=File.ReadAllText(s[slot].TracePath);
+            string phase=fault=="initial-catalog"?"map-wall":fault=="initial-view"?"readback":
+                fault=="initial-missing"?"opening-count":fault=="initial-main" || fault=="initial-orientation"?
+                "opening-primary":"opening-secondary";
+            Check(log.Contains(phase) && !log.Contains("town-ready") && g.LocalSteps==0 &&
+                d.All(p=>p.TownWrites==0 && p.Stock[1]==50) && (fault=="initial-view" || g.UiRevision==0),
+                "invalid frozen link stops before gameplay "+fault);
+            return;
+        }
+        Wait(()=>s.All(x=>x.Running),poll);
+        Check(d.All(p=>p.Paused && p.Links.Count==1 && p.Models.Count==(fault=="initial-single"?1:2) &&
+            p.Models[901].X==17.5f && p.Models[901].Orientation==1 && p.Stock[1]==50) &&
+            h.BufferReads==2 && g.BufferReads==0,"first town revision retains reversed edge and poses "+fault);
+        Click(g,g.Input("BuildingDestroyCommand",57),poll);
+        Wait(()=>d.All(p=>p.Buildings.Count==1 && p.Stock[1]==56),poll);
+        Check(d.All(p=>p.Links.Count==0 && p.Models.Count==0 && p.Buildings.ContainsKey(58)) &&
+            g.LocalSteps==0 && g.TownWrites==0,"guest dismantles an original wall for one refund "+fault);
+        foreach(var session in s)session.Dispose();
+        Check(s.All(x=>File.ReadAllText(x.TracePath).Contains("frozen-walls-verified")),"both opening wall checks logged");
     }
 
     static void LinkPlay(Driver[] d,CoopSession[] s,Action poll,string fault)

@@ -123,7 +123,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
-            if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892))return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892 || value==(IntPtr)893))return value;
             if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
                 type==(IntPtr)800 && value==(IntPtr)814 || type==(IntPtr)120 && value==(IntPtr)815)return value;
             if(type==(IntPtr)120 && value==(IntPtr)801 || type==(IntPtr)11 && value==(IntPtr)802 ||
@@ -198,7 +198,7 @@ namespace DnoCoop.Il2Cpp
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)704)
                 return (IntPtr)(Active.CommandFault=="retired-target"?0:1);
             if(name=="get_Debug")return (IntPtr)81;
-            if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)701 || args[0]==(IntPtr)702))
+            if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)701 || args[0]==(IntPtr)702 || args[0]==(IntPtr)893))
                 return (IntPtr)(Active.OpeningFault=="gone"?0:1);
             if(name=="get_World")return Active.ForeignManager ? (IntPtr)80 : Active.Pointer;
             if(name=="CompleteAllJobs")
@@ -308,8 +308,8 @@ namespace DnoCoop.Il2Cpp
             if(v==13 && name=="Position")return (IntPtr)14;
             if(v==13 && name=="Rotation")return (IntPtr)15;
             if(v==15 && name=="value")return (IntPtr)16;
-            if(v==701 || v==702 || v==87 || v==83 || v==84 ||
-                (Active.Subject==57 && (v==12 || v==14)))return ActorField(v,name);
+            if(v==701 || v==702 || v==893 || v==87 || v==83 || v==84 ||
+                ((Active.Subject==57 || Active.Subject==58) && (v==12 || v==14)))return ActorField(v,name);
             if(v==12 && name=="currentHealth")scalar=Active.Subject==42?Active.Hp:Active.EnemyHp;
             else if(v==14 && name=="x")scalar=Active.Subject==42?Active.Position:83;
             else if(v==14 && name=="y")scalar=Active.Subject==42?1:2;
@@ -462,6 +462,7 @@ namespace DnoCoop.Il2Cpp
                 version!=14 || !frozen() || !verified() || Open!=0)throw new Exception("capture contract");
             actor(42,(IntPtr)701);
             if(Native.Active.OpeningBuilding)actor(57,(IntPtr)702);
+            if(Native.Active.OpeningWalls)actor(58,(IntPtr)893);
             if(Native.Active.OpeningFarm)for(int i=0;i<5;i++)actor(801+i,(IntPtr)(710+i));
             ++Open;
             return new NativeCapture();
@@ -477,9 +478,10 @@ namespace DnoCoop.Il2Cpp
             if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
             var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
             if(Native.Active.WrongTerrain)root[6]=new object[]{0};
+            if(Native.Active.OpeningWalls)TestSessionMap.AddWall(root,Native.Active.WallFault!="initial-single");
             if(Native.Active.OpeningOrders)root[50]=new object[]{TestSessionMap.Orders(57)};
             var bytes=TestSessionMap.Frame(root);
-            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
+            facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm,Native.Active.OpeningWalls);
             WorldTransfer.Check(bytes,facts,(id,values)=>{
                 if(Native.Active.QueueFault=="capture")values[0].Group=78;
                 orders(id,values);
@@ -643,7 +645,7 @@ static partial class TestCoopSession
         {
             string path=pathToLoad;
             if(Host || Validated==0 || Received!=null || !File.Exists(path+".received") ||
-                baseline.Objects.Length!=(OpeningBuilding?2:1) || baseline.Objects[0].Health!=100 ||
+                baseline.Objects.Length!=(OpeningWalls?3:OpeningBuilding?2:1) || baseline.Objects[0].Health!=100 ||
                 baseline.Objects[0].AttackTimer!=7.25f || baseline.Objects[0].BarFill!=.8f || baseline.Objects[0].Disabled ||
                 OpeningBuilding && (baseline.Objects[1].BarFill.HasValue || baseline.Objects[1].Y!=2) ||
                 facts.References[42].ObjectId!=17 || facts.References.ContainsKey(57)!=OpeningBuilding ||
@@ -943,6 +945,11 @@ static partial class TestCoopSession
                 !rooms[0].HandedOff,"only host starts, no capture before job fence");
             Check(!sessions[1].RequestTime(SessionTimeAction.Double),"no speed changes before loading");
             drivers[0].Released=true;
+            if(fault!=null && fault.StartsWith("initial-",StringComparison.Ordinal))
+            {
+                FrozenWallPlay(drivers,sessions,poll,fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("fog-",StringComparison.Ordinal))
             {
                 string issue=fault.Substring(4);
@@ -2013,6 +2020,8 @@ static partial class TestCoopSession
                 Run(2,"seat-"+name);
         if(focus==null || focus=="walls")
         {
+            foreach(string name in new[]{"single","extra","missing","main","orientation","second","absent","catalog","view"})
+                Run(2,"initial-"+name);
             Run(3,"walls");
             foreach(string name in new[]{"endpoints","duplicate","edge","catalog","snapshot","unknown","dangling",
                 "redirect","reuse","host-view","guest-view","orphan","buffer-ambiguous","buffer-type",

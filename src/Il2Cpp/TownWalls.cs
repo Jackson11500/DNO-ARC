@@ -7,6 +7,7 @@ namespace DnoCoop.Il2Cpp
 {
     internal sealed partial class TownSession
     {
+        List<WorldTransfer.Wall> initialWalls;
         readonly Dictionary<ulong,WallLinkRecord> walls=new Dictionary<ulong,WallLinkRecord>();
         readonly Dictionary<ulong,int> wallDegree=new Dictionary<ulong,int>();
         readonly Dictionary<Tuple<ulong,ulong>,ulong> wallEdges=new Dictionary<Tuple<ulong,ulong>,ulong>();
@@ -52,6 +53,29 @@ namespace DnoCoop.Il2Cpp
             WallCheck(wallModels.Contains(id) && wallModels[id].References>0,"reference",id);
             wallModels.Release(id);
             changed.Add(id);
+        }
+
+        // Link and model ids are assigned after the map freezes. Match by
+        // undirected endpoints before a replica presents the first revision.
+        void MatchFrozenWalls()
+        {
+            WallCheck(initialWalls!=null && walls.Count==initialWalls.Count,"opening-count",0);
+            foreach(var saved in initialWalls)
+            {
+                ulong id;
+                var key=Tuple.Create((ulong)Math.Min(saved.A,saved.B),(ulong)Math.Max(saved.A,saved.B));
+                WallCheck(wallEdges.TryGetValue(key,out id),"opening-edge",(ulong)saved.A);
+                var current=walls[id];
+                var main=current.Primary;
+                WallCheck(main!=null && main.X==saved.X && main.Z==saved.Z &&
+                    main.Orientation==saved.Orientation,"opening-primary",id);
+                var other=current.Secondary;
+                WallCheck(saved.Extra==(current.SecondaryId!=0) && saved.Extra==(other!=null) &&
+                    (!saved.Extra || other.X==saved.ExtraX && other.Z==saved.ExtraZ &&
+                    other.Orientation==saved.ExtraOrientation),"opening-secondary",id);
+            }
+            if(initialWalls.Count!=0)trace.Event("frozen-walls-verified",new {links=walls.Count,models=wallModels.ActiveCount});
+            initialWalls=null;
         }
 
         // Walk only changed records. Retire old edges first, since the same
@@ -107,6 +131,7 @@ namespace DnoCoop.Il2Cpp
                 wallOwners.Add(link.B);
                 walls[link.Id]=link;
             }
+            if(next==1)MatchFrozenWalls();
             return touched;
         }
 

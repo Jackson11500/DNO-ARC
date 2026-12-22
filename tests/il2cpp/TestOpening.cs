@@ -207,7 +207,7 @@ namespace DnoCoop.Il2Cpp
             ++d.IndexReads;
             if(item==(P)701){d.Subject=42;return (P)11;}
             if(d.ReadingBuilding!=0)throw new Exception("nested building read");
-            d.ReadingBuilding=item==(P)702?57UL:(ulong)((int)item+91);
+            d.ReadingBuilding=item==(P)702?57UL:item==(P)893?58UL:(ulong)((int)item+91);
             return (P)708;
         }
 
@@ -225,7 +225,7 @@ namespace DnoCoop.Il2Cpp
         {
             BoxShape(value);
             if(name=="get_IsCreated")return (P)1;
-            if(name=="Count")return (P)(Active.OpeningFault=="map-count" && Active.MapReads!=0?0:Active.OpeningFarm?7:2);
+            if(name=="Count")return (P)(Active.OpeningFault=="map-count" && Active.MapReads!=0?0:Active.OpeningFarm?7:Active.OpeningWalls?3:2);
             if(args.Length!=1)throw new Exception("key");
             int id=*(int*)args[0];
             if(Active.OpeningFarm && id>=801 && id<=805)
@@ -235,11 +235,11 @@ namespace DnoCoop.Il2Cpp
                 ++Active.MapReads;
                 return (P)(id-91);
             }
-            if(id!=42 && (id!=57 || !Active.OpeningBuilding))throw new Exception("unknown entity");
+            if(id!=42 && (id!=57 || !Active.OpeningBuilding) && (id!=58 || !Active.OpeningWalls))throw new Exception("unknown entity");
             if(name=="ContainsKey")return (P)(Active.OpeningFault=="missing"?0:1);
             if(name!="get_Item")throw new Exception("borrowed map changed");
             ++Active.MapReads;
-            return (P)(id==42 || Active.OpeningFault=="duplicate"?701:702);
+            return (P)(id==42 || Active.OpeningFault=="duplicate"?701:id==58?893:702);
         }
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
@@ -316,7 +316,7 @@ namespace DnoCoop.Il2Cpp
                 return (P)(Active.Drop!=null && Active.CommandTargetToken==Active.DropToken &&
                     Active.CommandFault!="not-pickable"?6401:6400);
             if(entity==(P)703 && method==receiver)return Active.CommandComponent(receiver,(int)component-1000);
-            if(method!=receiver || (entity!=(P)701 && entity!=(P)702) ||
+            if(method!=receiver || (entity!=(P)701 && entity!=(P)702 && entity!=(P)893) ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen ||
                 (!Active.Paused && !(Active.Host && NativeCapture.Open==1)) ||
                 (!Active.Host && !Active.Replica.IsolatedAtBoundary))
@@ -333,10 +333,10 @@ namespace DnoCoop.Il2Cpp
             }
             if(receiver!=(P)81 || (k!=87 && k!=13 && k!=12 && k!=83 && k!=137))
                 throw new Exception("unexpected component overload");
-            bool building=entity==(P)702;
-            Active.Subject=building?57UL:42UL;
+            bool building=entity==(P)702 || entity==(P)893;
+            Active.Subject=entity==(P)893?58UL:building?57UL:42UL;
             if(k==137)Active.LiveBar=false;
-            if(building && k==87)Active.ReadFrozenBuilding(57,Active.BuildingToken(57,330));
+            if(building && k==87)Active.ReadFrozenBuilding(Active.Subject,Active.BuildingToken(Active.Subject,0));
             if(k==12 && fault=="version")Active.Version++;
             if(k==12 && fault=="wrong-box")return (P)13;
             return (P)k;
@@ -345,14 +345,15 @@ namespace DnoCoop.Il2Cpp
         internal static P ActorField(int v,string name)
         {
             if(v==701 && name=="m_RawData")return (P)(long)(Active.Friendly+(Active.OpeningFault=="raw"?1UL:0UL));
+            if(v==893 && name=="m_RawData")return (P)(Active.Host?1058:2058);
             if(v==702 && name=="m_RawData")return (P)(Active.Host?1057:2057);
             if(v==87 && name=="value")
-                return Number(Active.OpeningFault=="prefab"?809:Active.Subject==57?330:17);
+                return Number(Active.OpeningFault=="prefab"?809:Active.Subject==57 || Active.Subject==58?Active.Buildings[Active.Subject].ObjectId:17);
             if(v==83 && name=="value")return (P)84;
             if(v==84 && name=="value__")return (P)88;
-            if(Active.Subject==57)
+            if(Active.Subject==57 || Active.Subject==58)
             {
-                var b=Active.Buildings[57].State;
+                var b=Active.Buildings[Active.Subject].State;
                 if(v==12 && name=="currentHealth")scalar=b.Health;
                 else if(v==14 && name=="x")scalar=b.X;
                 else if(v==14 && name=="y")scalar=Active.VisualFault=="height"?3:2;
@@ -369,8 +370,8 @@ namespace DnoCoop.Il2Cpp
             if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;
             if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));
-            if(v!=(P)88 || Active.Subject!=57)throw new Exception("orientation");
-            return Active.Buildings[57].Orientation;
+            if(v!=(P)88 || Active.Subject!=57 && Active.Subject!=58)throw new Exception("orientation");
+            return Active.Buildings[Active.Subject].Orientation;
         }
     }
 }

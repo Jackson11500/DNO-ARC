@@ -17,7 +17,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ObjectClass(P marker)
         {
             int v=(int)marker;
-            return v==701 || v==702 || v==708 || v>=710 && v<=714?(P)11:marker;
+            return v==701 || v==702 || v==893 || v==708 || v>=710 && v<=714?(P)11:marker;
         }
         internal static int EnumInt(string type,string name)
         {
@@ -458,7 +458,7 @@ static partial class TestCoopSession
         public bool KnownBuilding(int prefab){return !RefuseBuilding && (prefab==330 || prefab==331 || prefab==334 || prefab==335 || IsSection(prefab));}
         public BuildingRecord ReadFrozenBuilding(ulong id,ulong token)
         {
-            if(id!=57 || token!=BuildingToken(id,330) || !Frozen || CurrentBoundary!=RootBoundary.Simulation)
+            if(id!=57 && (!OpeningWalls || id!=58) || token!=BuildingToken(id,OpeningWalls?332:330) || !Frozen || CurrentBoundary!=RootBoundary.Simulation)
                 throw new Exception("early or unfenced building read");
             ++FrozenReads;
             var b=Buildings[id];
@@ -470,6 +470,7 @@ static partial class TestCoopSession
         }
         internal void AddOpeningBuilding()
         {
+            if(OpeningWalls){AddWallPair();return;}
             var b=new BuildingRecord{ObjectId=330,Orientation=1,Children=new[]{new BuildingChildState()},
                 State=new StateRecord{Id=57,X=17,Z=22,RotationW=1,Health=250}};
             Buildings.Add(57,b);
@@ -819,7 +820,7 @@ static partial class TestCoopSession
         {
             Func<bool,TownSession> create=host=>{
                 var units=new BattleUnits(host,31,facts,driver,()=>{},()=>driver.Pointer);
-                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>(),null);
+                var town=new TownSession(host,31,facts,driver,()=>{},log,units,new Dictionary<ulong,WorldTransfer.Building>(),null,new List<WorldTransfer.Wall>());
                 town.Begin(host?6:1,0);
                 return town;
             };

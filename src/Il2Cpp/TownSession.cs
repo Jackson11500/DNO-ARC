@@ -43,7 +43,8 @@ namespace DnoCoop.Il2Cpp
         internal ulong Revision {get{return revision;}}
 
         internal TownSession(bool host,uint epoch,NativeSaveFacts facts,ITownWorld world,Action check,
-            SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial,NativeOpening opening)
+            SessionTrace trace,BattleUnits units,Dictionary<ulong,WorldTransfer.Building> initial,NativeOpening opening,
+            List<WorldTransfer.Wall> initialWalls)
         {
             this.host=host;
             this.epoch=epoch;
@@ -54,6 +55,8 @@ namespace DnoCoop.Il2Cpp
             this.reserved=units.Reserved;
             this.initial=initial;
             this.opening=opening;
+            Require(initialWalls!=null && initialWalls.Count<=WallLinkRecord.MaxLinks);
+            this.initialWalls=initialWalls;
             Require(initial.Count==0 || opening!=null);
             int count=0;
             native=new NativeTown(world,check,host,trace);

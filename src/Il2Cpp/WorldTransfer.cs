@@ -25,6 +25,16 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // Key 35 contains two ground-plane poses, no network model ids.
+        // Link identity comes from the two building references.
+        internal struct Wall
+        {
+            internal int A,B,Orientation,ExtraOrientation;
+            internal float X,Z,ExtraX,ExtraZ;
+            internal bool Extra;
+            internal ulong Key {get{return (ulong)Math.Min(A,B)<<32 | (uint)Math.Max(A,B);}}
+        }
+
         // v112 key 50, Utility.UnitQueueCommandItem. These are plain
         // values only. Never execute a checkpoint as a new player order.
         internal struct Order
@@ -36,11 +46,11 @@ namespace DnoCoop.Il2Cpp
         // Both peers use the same closed v112 projection. Building the table
         // first allows forward references without keeping a second graph.
         static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null,
-            Action<Building> building=null,Action<int,Order[]> orders=null)
+            Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null)
         {
             WorldSchemaCheck.Verify(plain);
             var facts=WorldDirectory.ReadPlain(plain);
-            new Links(facts,unit,building,orders).Validate(plain,explored);
+            new Links(facts,unit,building,orders,wall).Validate(plain,explored);
             return facts;
         }
 
@@ -81,10 +91,10 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeSaveFacts Read(Stream input,out byte[] plain,int[] explored=null,
-            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null)
+            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null,Action<Wall> wall=null)
         {
             plain=Unpack(input);
-            return Inspect(plain,explored,unit,building,orders);
+            return Inspect(plain,explored,unit,building,orders,wall);
         }
 
         internal static byte[] VerifiedPlain(Stream input,NativeSaveFacts expected,int[] explored)
@@ -112,10 +122,12 @@ namespace DnoCoop.Il2Cpp
             readonly Action<int,float,float,float,float> unit;
             readonly Action<Building> building;
             readonly Action<int,Order[]> orders;
+            readonly Action<Wall> wall;
+            readonly HashSet<ulong> edges=new HashSet<ulong>();
             int orderCount;
             internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit,Action<Building> building,
-                Action<int,Order[]> orders)
-            {this.facts=facts;this.unit=unit;this.building=building;this.orders=orders;}
+                Action<int,Order[]> orders,Action<Wall> wall)
+            {this.facts=facts;this.unit=unit;this.building=building;this.orders=orders;this.wall=wall;}
 
             static void Require(bool ok)
             {
@@ -141,6 +153,36 @@ namespace DnoCoop.Il2Cpp
                 Require(n<7 && (passenger.Kind!="citizens" || (passenger.IsGhostCitizen==true &&
                     (passenger.RootUnitId<=0 || passenger.RootUnitId==holder))));
                 counts[holder]=n+1;
+            }
+
+            bool RotationPresent()
+            {
+                Require(input.ArrayLength(4,4)==4);
+                bool present=false;
+                for(int i=0;i<4;i++)present|=input.Single(5)!=0;
+                return present;
+            }
+
+            void ReadWall()
+            {
+                Require(input.ArrayLength(4,2)==2);
+                var value=new Wall{X=input.Single(5),Z=input.Single(5)};
+                RotationPresent();
+                Require(input.ArrayLength(4,2)==2);
+                value.ExtraX=input.Single(5);
+                value.ExtraZ=input.Single(5);
+                bool rotated=RotationPresent();
+                value.A=Lookup(input.Integer(4),"buildings").ReferenceId;
+                value.B=Lookup(input.Integer(4),"buildings").ReferenceId;
+                value.Orientation=input.Integer(4);
+                value.ExtraOrientation=input.Integer(4);
+                value.Extra=rotated || value.ExtraX!=0 || value.ExtraZ!=0 || value.ExtraOrientation!=0;
+                if(value.A==value.B || !edges.Add(value.Key) ||
+                    Math.Abs(value.X)>10000 || Math.Abs(value.Z)>10000 ||
+                    Math.Abs(value.ExtraX)>10000 || Math.Abs(value.ExtraZ)>10000 ||
+                    value.Orientation<0 || value.Orientation>3 || value.ExtraOrientation<0 || value.ExtraOrientation>3)
+                    throw new InvalidDataException("Invalid frozen wall");
+                if(wall!=null)wall(value);
             }
 
             Order ReadOrder()
@@ -170,6 +212,7 @@ namespace DnoCoop.Il2Cpp
             {
                 var type=WorldContract.Root[key].Type.Element;
                 Require(input.ArrayLength(3,type.Count)==type.Count);
+                if(key==35){ReadWall();return;}
                 int holder=0,actor=0,orientation=0;
                 bool pose=key==13 || (key==15 && unit!=null);
                 float x=0,y=0,z=0,health=0;
@@ -194,8 +237,6 @@ namespace DnoCoop.Il2Cpp
                         int id=input.Integer(4);
                         if(id!=-1)Lookup(id,"units","citizens");
                     }
-                    else if(key==35 && (field=="buildingReferenceId" || field=="wallReferenceId"))
-                        Lookup(input.Integer(4),"buildings");
                     else if(key==17 && field=="parentReferenceId")Lookup(input.Integer(4),"buildings");
                     else if(key==77 && field=="referenceId")
                         Require(overrides.Add(Lookup(input.Integer(4),"units","buildings").ReferenceId));
@@ -251,7 +292,7 @@ namespace DnoCoop.Il2Cpp
                     else if(key==10 || key==13 || key==15 || key==16 || key==17 || key==35 || key==39 || key==50 || key==52 || key==77)
                     {
                         if(input.Nil(2))continue;
-                        int count=input.ArrayLength(2,500000);
+                        int count=input.ArrayLength(2,key==35?32768:500000);
                         for(int i=0;i<count;i++)
                             if(key==10)Lookup(input.Integer(3),"buildings");
                             else Record(key);

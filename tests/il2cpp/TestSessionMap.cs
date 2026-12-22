@@ -12,10 +12,11 @@ using Node=DnoCoop.Il2Cpp.WorldContract.Node;
 static class TestSessionMap
 {
     internal static readonly int[] Explored={1,0,1,0};
-    internal static NativeSaveFacts Facts(bool building=false,bool farm=false)
+    internal static NativeSaveFacts Facts(bool building=false,bool farm=false,bool walls=false)
     {
         var list=new List<NativeSaveFacts.Entity>{new NativeSaveFacts.Entity(42,"units",17,false,1)};
-        if(building)list.Add(new NativeSaveFacts.Entity(57,"buildings",330,null,0));
+        if(building)list.Add(new NativeSaveFacts.Entity(57,"buildings",walls?332:330,null,0));
+        if(walls)list.Add(new NativeSaveFacts.Entity(58,"buildings",332,null,0));
         if(farm)for(int i=0;i<5;i++)list.Add(new NativeSaveFacts.Entity(801+i,"farms",335,
             field:new NativeSaveFacts.FarmPose(57,17+i,25)));
         return new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],list);
@@ -93,6 +94,22 @@ static class TestSessionMap
         root[59]=new object[]{false};
         return root;
     }
+    internal static void AddWall(object[] root,bool extra)
+    {
+        var a=(object[])((object[])root[13])[0];a[0]=332;
+        var b=(object[])a.Clone();b[1]=58;b[6]=new object[]{18f,22f};
+        root[13]=new object[]{a,b};
+        var wall=Entity(35);
+        wall[0]=new object[]{17.5f,22f};wall[1]=new object[]{0f,0f,0f,1f};
+        wall[4]=57;wall[5]=58;wall[6]=1;
+        if(extra)
+        {
+            wall[2]=new object[]{0f,0f};
+            wall[3]=new object[]{0f,0f,0f,1f};
+        }
+        root[35]=new object[]{wall};
+    }
+
     internal static object[] Orders(int target)
     {
         var queue=Entity(50);

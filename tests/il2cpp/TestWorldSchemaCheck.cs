@@ -542,6 +542,7 @@ static class TestWorldSchemaCheck
         root[16]=new object[]{resident};
         var farm=TestSessionMap.Entity(17);farm[0]=35;farm[1]=112;farm[4]=110;root[17]=new object[]{farm};
         var wall=TestSessionMap.Entity(35);wall[4]=110;wall[5]=111;root[35]=new object[]{wall};
+        wall[0]=new object[]{4f,-3f};wall[2]=new object[]{0f,7f};wall[6]=1;wall[7]=3;
         var train=TestSessionMap.Entity(39);train[0]=110;train[1]=17;train[2]=5;root[39]=new object[]{train};
         var pair=TestSessionMap.Entity(52);pair[1]=42;pair[2]=5;root[52]=new object[]{pair};
         root[50]=new object[]{TestSessionMap.Orders(110)};
@@ -556,10 +557,14 @@ static class TestWorldSchemaCheck
         byte[] frame=TestSessionMap.Frame(Related());
         byte[] plain;
         WorldTransfer.Order[] orders=null;
+        var walls=new List<WorldTransfer.Wall>();
         var facts=WorldTransfer.Read(new Chunked(frame,false),out plain,orders:(id,values)=>{
             Assert(id==42 && orders==null,"one queue in map order");
             orders=values;
-        });
+        },wall:walls.Add);
+        Assert(walls.Count==1 && walls[0].A==110 && walls[0].B==111 && walls[0].X==4 && walls[0].Z==-3 &&
+            walls[0].Orientation==1 && walls[0].Extra && walls[0].ExtraX==0 && walls[0].ExtraZ==7 &&
+            walls[0].ExtraOrientation==3,"frozen wall endpoints and both poses");
         Assert(orders.Length==2 && orders[0].Target==-1 && orders[0].Group==11 && orders[0].Kind==3 &&
             orders[0].X==7 && orders[0].Z==-3 && orders[0].DirectionX==.6f && orders[0].DirectionZ==-.8f &&
             orders[1].Skill==2 && orders[1].Target==110,"typed queue target, skill and movement fields");
@@ -575,6 +580,10 @@ static class TestWorldSchemaCheck
             a=>First(a,15)[13]=110,a=>First(a,16)[4]=42,a=>First(a,16)[5]=700,
             a=>First(a,16)[29]=false,a=>First(a,16)[30]=111,a=>First(a,16)[30]=222,
             a=>First(a,17)[4]=42,a=>First(a,35)[4]=42,a=>First(a,35)[5]=5,
+            a=>First(a,35)[5]=110,a=>First(a,35)[0]=new object[]{10001f,0f},
+            a=>First(a,35)[2]=new object[]{0f,-10001f},a=>First(a,35)[6]=-1,a=>First(a,35)[7]=4,
+            a=>a[35]=new object[]{First(a,35),First(a,35)},
+            a=>{var r=(object[])First(a,35).Clone();r[4]=111;r[5]=110;a[35]=new object[]{First(a,35),r};},
             a=>First(a,39)[0]=42,a=>First(a,39)[2]=111,a=>First(a,52)[1]=5,
             a=>First(a,52)[2]=42,a=>First(a,52)[2]=700,a=>First(a,50)[0]=5,
             a=>First(a,50)[1]=null,a=>First(a,77)[0]=700,

@@ -109,6 +109,7 @@ namespace DnoCoop.Il2Cpp
         }
         Dictionary<ulong,WorldTransfer.Building> buildings;
         OpeningQueues frozenQueues;
+        List<WorldTransfer.Wall> frozenWalls;
 
         internal NativeWorldDriver(bool host,IWorldHooks hooks,LobbySelection selected,
             int version,int cells,SessionTrace trace)
@@ -223,11 +224,12 @@ namespace DnoCoop.Il2Cpp
             byte[] plain;
             var poses=new Dictionary<ulong,WorldTransfer.Building>();
             var orders=new OpeningQueues();
+            var walls=new List<WorldTransfer.Wall>();
             var facts=WorldTransfer.Read(input,out plain,frozenExplored,unit,b=>{
                 if(poses.Count>=BuildingRecord.MaxBuildings || poses.ContainsKey((ulong)b.Id))
                     throw new InvalidDataException("Invalid frozen building");
                 poses.Add((ulong)b.Id,b);
-            },orders.Add);
+            },orders.Add,walls.Add);
             if(facts.FogCells!=cells || facts.SaveVersion!=version || facts.Map!=manifest.Map ||
                 facts.Difficulty!=manifest.Difficulty)throw new InvalidDataException("Wrong binary world selection");
             var budget=new WorldRecordReader();
@@ -238,9 +240,10 @@ namespace DnoCoop.Il2Cpp
                 throw;
             }
             buildings=poses;
+            frozenWalls=walls;
             frozenQueues=orders;
             trace.Event("world-directory",new { bytes=input.Length,plainBytes=plain.Length,entities=facts.References.Count,
-                buildings=poses.Count,
+                buildings=poses.Count,walls=walls.Count,
                 cells=facts.FogCells,pickups=facts.PickableCount,budget.Elements });
             return facts;
         }
@@ -285,6 +288,10 @@ namespace DnoCoop.Il2Cpp
                     trace.Event("building-catalog-miss",new {id=b.Id,prefab=b.Prefab});
                     throw new InvalidDataException("Unknown opening building");
                 }
+            if(frozenWalls==null)throw new InvalidOperationException("Missing frozen walls");
+            foreach(var link in frozenWalls)
+                if(!hooks.Game.CanLinkWalls(buildings[(ulong)link.A].Prefab,buildings[(ulong)link.B].Prefab))
+                    throw new InvalidDataException("Invalid frozen wall");
             foreach(var v in baseline.Objects)
             {
                 if(facts.References[v.Id].Kind!="buildings")continue;
@@ -295,6 +302,15 @@ namespace DnoCoop.Il2Cpp
             }
             Guard();
             trace.Event("building-catalog-verified",new {count=buildings.Count,types=prefabs.Count,farms=fieldCounts.Count});
+        }
+
+        internal List<WorldTransfer.Wall> TakeWalls()
+        {
+            Guard();
+            var result=frozenWalls;
+            if(result==null)throw new InvalidOperationException("Missing frozen walls");
+            frozenWalls=null;
+            return result;
         }
 
         internal Dictionary<ulong,WorldTransfer.Building> TakeBuildings()

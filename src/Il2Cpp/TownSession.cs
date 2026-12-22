@@ -294,12 +294,13 @@ namespace DnoCoop.Il2Cpp
 
         static bool IsTown(Packet p)
         {
-            return ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison || p.Kind==MessageKind.Resources || p.Kind==MessageKind.BuildingSpawn ||
+            return p.Kind==MessageKind.EntityReplacement || ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison || p.Kind==MessageKind.Resources || p.Kind==MessageKind.BuildingSpawn ||
                 p.Kind==MessageKind.Building || (p.Kind==MessageKind.Delete && p.Version!=ulong.MaxValue);
         }
 
         static ulong Version(Packet p)
         {
+            if(p.Kind==MessageKind.EntityReplacement)return p.Replacement.Version;
             if(p.Kind==MessageKind.Resources)return p.Resources.Version;
             if(p.Kind==MessageKind.Delete)return p.Version;
             if(p.Kind==MessageKind.Garrison)return p.Garrison.Version;
@@ -366,7 +367,7 @@ namespace DnoCoop.Il2Cpp
             foreach(var p in changes)
             {
                 Require(p.Epoch==epoch && IsTown(p) && Version(p)==next && p.Kind!=MessageKind.Resources);
-                if(ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison)continue;
+                if(p.Kind==MessageKind.EntityReplacement || ProductionKind(p.Kind) || p.Kind==MessageKind.Garrison)continue;
                 bool removal=p.Kind==MessageKind.Delete;
                 ulong id=removal?p.Id:p.Building.State.Id;
                 Require(id!=0 && seen.Add(id));
@@ -378,6 +379,7 @@ namespace DnoCoop.Il2Cpp
                     cells.Remove(id);
                     buildingFlags.Remove(id);
                     upgradeChanges.Remove(id);
+                    upgradeSites.Remove(id);
                     gates.Remove(id);
                     facing.Remove(id);
                     trainers.Remove(id);
@@ -397,7 +399,7 @@ namespace DnoCoop.Il2Cpp
                 }
                 else Require(buildings.ContainsKey(id) && buildings[id]==prefab && Live(id) &&
                     facing[id]==p.Building.Orientation);
-                UpgradeStage(id,p.Building.Flags,next);
+                UpgradeStage(id,p.Building,next);
                 buildingFlags[id]=p.Building.Flags;
                 if((p.Building.Gate.Flags&GatePresent)!=0)gates[id]=p.Building.Gate;
                 else gates.Remove(id);
@@ -425,12 +427,16 @@ namespace DnoCoop.Il2Cpp
             check();
             Require(stock.Version==revision+1 && stock.Version!=ulong.MaxValue);
             if(stock.Version==1)CheckFrozenBuildings("baseline");
+            var replacements=ReadReplacements(changes,stock.Version);
             Validate(changes,stock.Version);
             if(farmOrder!=null)FarmSettlement(farmOrder,farmId,stock.Version,changes);
             if(!host)
             {
-                var display=new Packet[changes.Length];
-                for(int i=0;i<changes.Length;i++)display[i]=Protocol.Decode(Protocol.Encode(changes[i],6),6);
+                var display=new Packet[changes.Length-(replacements==null?0:replacements.Count)];
+                int index=0;
+                foreach(var change in changes)
+                    if(change.Kind!=MessageKind.EntityReplacement)
+                        display[index++]=Protocol.Decode(Protocol.Encode(change,6),6);
                 world.PresentTown(display,new ResourcesRecord{Version=stock.Version,Values=(int[])stock.Values.Clone()});
             }
             check();
@@ -469,6 +475,7 @@ namespace DnoCoop.Il2Cpp
                     throw;
                 }
             }
+            ApplyReplacements(replacements,stock.Version);
             check();
             revision=stock.Version;
             SpellTrace(changes);

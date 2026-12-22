@@ -7,6 +7,14 @@ using N=DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
+    // Both tokens are local full generations and never travel over the wire.
+    internal struct BuildingReplacement
+    {
+        internal EntityReplacement Change;
+        internal StateRecord Destination;
+        internal ulong PreviousToken,CurrentToken;
+    }
+
     // All callbacks run on the fenced owner. Resolve the original, locally
     // unlocked recipe, snapped footprint, ownership, limits and actual price
     // in QuoteTown. Only ExecuteTown may mutate the authoritative simulation.
@@ -30,6 +38,10 @@ namespace DnoCoop.Il2Cpp
         Native.Ref ReadRayEntity(ulong id,ulong token);
         bool PickupPending(ulong id,ulong token);
         bool KnownBuilding(int prefab);
+        int DefaultUpgrade(int prefab);
+        // Keep local selection and groups only. Do not redirect existing
+        // orders, copy simulation components or select an unselected object.
+        bool RemapBuildingViews(BuildingReplacement[] changes);
         bool IsSection(int prefab);
         Native.Ref ReadBuildingEntity(ulong id,ulong token);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);

@@ -9,9 +9,9 @@ namespace DnoCoop.Il2Cpp
     internal sealed partial class BattleUnits
     {
         internal bool VerifyBuilding(ITownWorld map,ulong id,int prefab,ulong token,
-            GateVisualState? gate,BuildingManagementRecord flags,bool upgrading)
+            GateVisualState? gate,BuildingManagementRecord flags,bool upgrading,StateRecord? site=null)
         {
-            return battle.VerifyBuilding(map,id,prefab,token,gate,flags,upgrading);
+            return battle.VerifyBuilding(map,id,prefab,token,gate,flags,upgrading,site);
         }
     }
 
@@ -49,7 +49,7 @@ namespace DnoCoop.Il2Cpp
         // A peer can display an animation process while the gate system
         // remains disabled. Repair work tags are only read on the authority.
         internal bool VerifyBuilding(ITownWorld map,ulong id,int prefab,ulong token,
-            GateVisualState? gate,BuildingManagementRecord flags,bool upgrading)
+            GateVisualState? gate,BuildingManagementRecord flags,bool upgrading,StateRecord? site=null)
         {
             check();
             CheckBuilding(!disposed && token!=0 && id!=0);
@@ -57,7 +57,7 @@ namespace DnoCoop.Il2Cpp
             {
                 CheckBuilding(N.FieldShape(GateState,"opened")=="System.Boolean" &&
                     N.FieldShape(Motion,"toOpen")=="System.Boolean" && N.FieldShape(Motion,"time")=="System.Single");
-                var names=new List<string>{BuildingBase,BuildingId,Prefab,Parent,GateState,Motion};
+                var names=new List<string>{BuildingBase,BuildingId,Prefab,Parent,GateState,Motion,Transform};
                 if(host)names.AddRange(new[]{Enemy,Repair,Automatic,InUpgrade,UpgradeOverride});
                 buildingComponents=new NativeComponents(names);
             }
@@ -86,6 +86,15 @@ namespace DnoCoop.Il2Cpp
                     {
                         CheckBuilding(N.Int(N.ExactObject(N.Field(identity.Value,"value"),N.Class("System.Int32")))==prefab);
                         if(gate.HasValue)VerifyGate(m,debug.Value,e,gate.Value);
+                        if(site.HasValue)
+                        {
+                            StateRecord state=site.Value;
+                            CheckBuilding(state.Id==id && buildingComponents.Has(m,e,Transform));
+                            using(var transform=buildingComponents.Read(debug.Value,e,Transform,"Building entity mismatch"))
+                            using(var pos=Field(transform.Value,"Position",Vector))
+                                CheckBuilding(Read(pos.Value,"x")==state.X && Read(pos.Value,"y")==state.Y &&
+                                    Read(pos.Value,"z")==state.Z);
+                        }
                     }
                     if(host && flags!=null)
                         CheckBuilding(flags.Building==id &&
@@ -140,8 +149,10 @@ namespace DnoCoop.Il2Cpp
         {
             try
             {
+                StateRecord site;
                 return units.VerifyBuilding(world,id,buildings[id],tokens[id],
-                    gate?(GateVisualState?)gates[id]:null,gate?null:management[id],(buildingFlags[id]&Upgrading)!=0);
+                    gate?(GateVisualState?)gates[id]:null,gate?null:management[id],(buildingFlags[id]&Upgrading)!=0,
+                    upgradeSites.TryGetValue(id,out site)?(StateRecord?)site:null);
             }
             catch
             {

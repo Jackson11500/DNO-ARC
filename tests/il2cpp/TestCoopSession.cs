@@ -179,7 +179,7 @@ namespace DnoCoop.Il2Cpp
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
             if(Active.ReadingBuilding!=0 && Active.FieldRows.ContainsKey(Active.ReadingBuilding) &&
                 (v==708 || v==87 || v==129 || v==709 || v==14))return FarmRead(v,name);
-            if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124 || v==128))return BuildingField(v,name);
+            if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124 || v==128 || v==14))return BuildingField(v,name);
             if(Active.RayRead && (v==707 || v==87 || v==122 || v==14))return RayField(v,name);
             if(v==624 || v==626 || v==601 && name=="activeSpellType")return SpellField(v,name);
             if(v>=620 && v<=622)return MarketField(v,name);
@@ -1569,6 +1569,8 @@ static partial class TestCoopSession
         if(focus==null || focus=="upgrade")
         {
             Run(3,"upgrade");
+            foreach(string name in new[]{"duplicate","idle","delete","spawn","site","facing","prefab","catalog","display","host-pose","guest-pose"})
+                Run(2,"upgrade-link-"+name);
             foreach(string name in new[]{"missing","state","stock","marker","recipe"})Run(2,"upgrade-"+name);
         }
         if(focus==null || focus=="maintenance")

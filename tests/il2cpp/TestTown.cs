@@ -645,7 +645,8 @@ static partial class TestCoopSession
                 if(initial && BuildingFault=="wire" && p.Building!=null)
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
                         State=p.Building.State};
-                if(p.Pickable!=null)p.Pickable.Version=version;
+                if(p.Kind==MessageKind.EntityReplacement)p.Replacement.Version=version;
+                else if(p.Pickable!=null)p.Pickable.Version=version;
                 else if(p.SpellVisual!=null)p.SpellVisual.Version=version;
                 else if(p.GlobalSpell!=null)p.GlobalSpell.Version=version;
                 else if(p.Market!=null)p.Market.Version=version;

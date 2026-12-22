@@ -138,7 +138,9 @@ BuildingUpgradeCommand 和 BuildingCancelUpgradeCommand 支持双方操作相同
 
 升级和取消分别由原版报价与实际退款结算。整批确认必须同时包含每栋的 Building 和 BuildingManagement，核对一次共享库存。暂按 BuildingRecord.Flags 位值 2 表示升级中，进度存在位值 32。房主从原生 InUpgrade 和 OverrideNextLevel.objectId 回读。实际 NextLevelBase 的默认配方、解锁和可升级条件仍由游戏侧 QuoteTown 提供。回执异常查 upgrade-settlement、building-entity 或 stock-mismatch，正常两端查看 upgrade-commit、upgrade-publish、upgrade-apply。
 
--Scenario upgrade 验证三人同时请求、跨玩家取消、进度刷新、旧轮次和更换配方、资源不足、错误扣费及组件不符。完成时只测了原建筑退场、使用全新编号生成高一级建筑。原版升级完成时的实体替换、选择和编队承接、驻军、队列及关联对象仍待接入。实机未开放。
+-Scenario upgrade 验证三人同时请求、跨玩家取消、进度刷新、旧轮次和更换配方、资源不足、错误扣费及组件不符。升级完成时，房主必须在同一城镇版本内提供原版明确报告的 EntityReplacement、旧编号 Delete、新编号 BuildingSpawn 和新管理记录。没有明确替换关系的普通死亡不转移本地选择。两端先核对原建筑的升级状态、原版覆盖配方或本地 DefaultUpgrade、地面位置和朝向。禁止匹配附近建筑、复用旧编号、重复或交叉替换。客机先核对旧实体，再应用建筑变更。两端通过原版组件检查新代次、预制体和三维位置，最后调用 RemapBuildingViews 交接本地面板和编队。原有指令的目标保持不变。
+
+正常查 upgrade-replace-publish、upgrade-replace-apply。异常查 upgrade-replace-failed 的 phase、previous 和 current，再核对 upgrade-replacement 或 building-entity。替换诊断独立限频。多人离线验证含三种不同面板和编队、迟到取消、重复和缺失记录、错位、错误配方及显示失败。实际原版替换通知、默认配方查询、面板和编队写入仍缺游戏适配器，驻军、生产队列及附属对象随升级的行为也待验证。实机未开放。
 
 ## 新建农场和田地
 

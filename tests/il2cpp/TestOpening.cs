@@ -217,7 +217,7 @@ namespace DnoCoop.Il2Cpp
                 d.CrewInspection=true;
                 return item;
             }
-            if(item==(P)701){d.Subject=42;return (P)11;}
+            if(item==(P)701){d.Subject=42;return d.Friendly==0 && d.OpeningCrew?item:(P)11;}
             if(d.ReadingBuilding!=0)throw new Exception("nested building read");
             d.ReadingBuilding=item==(P)702?57UL:item==(P)893?58UL:(ulong)((int)item+91);
             return (P)708;
@@ -267,7 +267,7 @@ namespace DnoCoop.Il2Cpp
             {
                 int key=(int)component-1000;
                 bool exists=key==104 && Active.CrewFault!="citizen" || key==141 && Active.CrewFault!="ghost" && (Active.Friendly!=0 || Active.CrewFault=="sticky") ||
-                    key==87 || key==91 && Active.CrewFault=="prefab";
+                    key==87 || key==91 && Active.CrewFault=="prefab" || key==98 && Active.CrewFault=="marked";
                 if(receiver==(P)2)return (P)(exists?6401:6400);
                 if(receiver==(P)81 && exists)return (P)key;
                 throw new Exception("wrong crew component");
@@ -368,6 +368,7 @@ namespace DnoCoop.Il2Cpp
             if(receiver==(P)2)
             {
                 bool unit=entity==(P)701;
+                if(k==98)return (P)(Active.CrewFault=="marked"?6401:6400);
                 if(k==108)
                 {
                     if(!unit || !Active.Paused || Active.CrewAccess)throw new Exception("invalid crew access");
@@ -473,6 +474,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ActorField(int v,string name)
         {
+            if(v==701 && name=="m_RawData" && Active.OpeningCrew && Active.Friendly==0)return (P)9;
             if(v==701 && name=="m_RawData")return (P)(long)(Active.Friendly+(Active.OpeningFault=="raw"?1UL:0UL));
             if(v==893 && name=="m_RawData")return (P)(Active.Host?1058:2058);
             if(v==702 && name=="m_RawData")return (P)(Active.Host?1057:2057);
@@ -552,6 +554,7 @@ static partial class TestCoopSession
         internal bool OpeningCrew,CrewAccess,CrewStarted,CrewInspection,ReportDriver;
         internal int CrewReads;
         internal string CrewFault;
+        internal bool CombatLoss,PassengerGone;
         internal bool OrderAccess,OrderStarted;
         internal int OrderReads,OrderIndex;
         internal string OrderFault;

@@ -18,7 +18,7 @@ namespace DnoCoop.Il2Cpp
 
         // Read existing citizens through the local index, not a second
         // lookup by prefab. Never invent a GhostCitizen to repair a mismatch.
-        void VerifyCrew(List<SpawnRecord> passengers,Actor vehicle,ulong holder)
+        void VerifyCrew(List<SpawnRecord> passengers,Actor vehicle,ulong holder,HashSet<ulong> losses=null)
         {
             check();
             CheckCrew(host && !disposed && opening!=null && passengers.Count>=1 && passengers.Count<=7);
@@ -37,6 +37,16 @@ namespace DnoCoop.Il2Cpp
                         (released || vehicle.Current()));
                 };
                 guard();
+                if(losses!=null)
+                {
+                    // A missing network binding alone is not proof of death.
+                    using(var original=opening.Find(passengers[0].CrewOwner,holder,"units"))
+                    {
+                        CheckCrew(original!=null && N.ReadUInt64(N.Field(original.Value,"m_RawData"))==holder &&
+                            (!N.Bool(N.ValueCall(m,"Exists",N.Unbox(original.Value))) || types.Has(m,original.Value,Dead)));
+                        guard();
+                    }
+                }
                 var expected=new HashSet<ulong>();
                 foreach(var passenger in passengers)
                 {
@@ -45,8 +55,15 @@ namespace DnoCoop.Il2Cpp
                     {
                         guard();
                         P e=citizen.Value;
-                        CheckCrew(token!=holder && expected.Add(token) && N.ReadUInt64(N.Field(e,"m_RawData"))==token &&
-                            N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))) && types.Has(m,e,Citizen) &&
+                        CheckCrew(token!=holder && expected.Add(token) && N.ReadUInt64(N.Field(e,"m_RawData"))==token);
+                        bool exists=N.Bool(N.ValueCall(m,"Exists",N.Unbox(e)));
+                        if(losses!=null && losses.Contains(passenger.State.Id))
+                        {
+                            CheckCrew(!exists || types.Has(m,e,Dead));
+                            guard();
+                            continue;
+                        }
+                        CheckCrew(exists && types.Has(m,e,Citizen) &&
                             !types.Has(m,e,Prefab) && !types.Has(m,e,Enemy) && !types.Has(m,e,Dead) &&
                             !types.Has(m,e,Dying) && types.Has(m,e,GhostCitizen)!=released && types.Has(m,e,BuildingId));
                         using(var identity=types.Read(debug.Value,e,BuildingId,CrewError))
@@ -71,9 +88,9 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        internal void VerifyReleased(List<SpawnRecord> passengers,ulong token)
+        internal void VerifyReleased(List<SpawnRecord> passengers,ulong token,HashSet<ulong> losses=null)
         {
-            VerifyCrew(passengers,null,token);
+            VerifyCrew(passengers,null,token,losses);
         }
     }
 }

@@ -104,6 +104,12 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 第一批城镇记录以可靠 Resident.CrewOwner 表达同一关系，允许居民有住所，禁止同时在建筑工作。归属丢失、换人、换预制体或器械先于乘员退场均停止同步。客机只消费完整版本，不开经济和死亡结算。-Scenario crew 覆盖断链、跨端编号、代次变化、重复、超员和错误首批居民。日志按角色和阶段对照 crew-buffers-verified、crew-buffer-failed、crew-publish、crew-apply、crew-rejected 与 crew-retirement-blocked。原生乘员标志、加载时序、人物外观以及战斗中动态乘员变化仍待接入或实测。
 
+### 器械战毁
+
+房主将同一器械中消失的居民和幸存的居民一起提交。幸存者须保留身份、解除 GhostCitizen 并出现在这一版。死亡者须已被原版移除或带有 Dead。还要用原版器械的完整代次核对它确已死亡或移除，单独丢失本地登记不能算作死亡。战毁不会调用解散和退款。房主等全部客机确认居民结果后发送器械删除，再次观察到同一条原生移除时不会重复删除。
+
+对照房主 crew-loss 和客机 crew-detached 的 revision、dead、survivors，再查 crew-release-acked。crew-detached 也会出现在正常解散。crew-loss-failed、crew-outcome、crew-retirement-blocked 表示名单不全或原生状态不一致。-Scenario crew 包含原生死亡标志、完整移除、幸存、错误移除、假死、失效解散等路径。当前假设城镇采集能在器械退场时提供同一轮完整名单，未确认真实游戏的延迟销毁和乘员结算先后。
+
 ### 器械解散和退还人口
 
 原版 UnitDisbandCommand 对两端走同一条队列。房主按已确认的乘员名单逐人读取原实体、预制体、GhostCitizen.rootUnit 以及器械上的 GhostCitizenReference 缓冲。若原版禁止解散、乘员未登记或人口报价不符，不执行。成功要求原版空闲人数增加一名驾驶员加所有乘员，六种资源按实际报价只变化一次。驾驶员应创建一名新居民，乘员应保留原身份并解除标记，全部在同一版城镇更新里出现。收到全部客机对该版的回执后，房主才发送器械删除。原命令回执和已完成的删除分开核对。

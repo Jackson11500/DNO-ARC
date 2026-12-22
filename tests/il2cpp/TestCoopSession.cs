@@ -195,7 +195,7 @@ namespace DnoCoop.Il2Cpp
                 return Number(Active.PopulationFault=="negative"?-1:Active.People);
             }
             if(value==(IntPtr)931)return ClockQuery(name);
-            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)940)return Active.CrewFault=="gone"?IntPtr.Zero:(IntPtr)1;
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)940)return Active.CrewFault=="gone" || Active.CrewFault=="killed"?IntPtr.Zero:(IntPtr)1;
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && args[0]==(IntPtr)932)
                 return (IntPtr)(Active.ClockFault=="gone"?0:1);
             if(value==(IntPtr)868)return StockQuery(name);
@@ -237,6 +237,8 @@ namespace DnoCoop.Il2Cpp
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)704)
                 return (IntPtr)(Active.CommandFault=="retired-target"?0:1);
             if(name=="get_Debug")return (IntPtr)81;
+            if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)701 && Active.Friendly==0 && Active.CombatLoss)
+                return (IntPtr)(Active.CrewFault=="alive" || Active.CrewFault=="marked"?1:0);
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)701 || args[0]==(IntPtr)702 || args[0]==(IntPtr)893))
                 return (IntPtr)(Active.OpeningFault=="gone"?0:1);
             if(name=="get_World")return Active.ForeignManager ? (IntPtr)80 : Active.Pointer;
@@ -896,7 +898,7 @@ static partial class TestCoopSession
         {
             if(!Host && id==42 && OpeningCrew && generation==Friendly)
             {
-                if(CrewShown!=0 || Dismissals!=1)throw new Exception("vehicle retired before crew release");
+                if(CrewShown!=0 || Dismissals!=(CombatLoss?0:1))throw new Exception("vehicle retired before crew release");
                 Friendly=0;++Removals;
                 return;
             }
@@ -1059,6 +1061,11 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("loss-",StringComparison.Ordinal))
+            {
+                CrewLoss(sessions,drivers,poll,fault.Substring(5));
+                return;
+            }
             if(fault!=null && fault.StartsWith("release-",StringComparison.Ordinal))
             {
                 ReleaseCrew(sessions,drivers,poll,fault.Substring(8));
@@ -2217,6 +2224,9 @@ static partial class TestCoopSession
         {Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");}
         if(focus==null || focus=="market")
         {Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");}
+        if(focus==null || focus=="crew")
+            foreach(string issue in new[]{"survived","killed","marked","alive","fake","sticky","bound","orphan"})
+                Run(issue=="killed"?3:2,"loss-"+issue);
         if(focus==null || focus=="crew" || focus=="disband")
         {
             foreach(string issue in new[]{"host","guest","protected","price","reverse","sticky","population","omitted","double"})

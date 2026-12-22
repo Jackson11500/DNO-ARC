@@ -760,6 +760,10 @@ static partial class TestCoopSession
             changes.Add(new Packet{Kind=MessageKind.Building,Building=Buildings[id]});
         }
         internal ulong CrewShown;
+        internal void Casualty()
+        {
+            changes.Add(new Packet{Kind=MessageKind.Delete,Id=31});
+        }
         internal void Passenger(ulong owner)
         {
             changes.Add(new Packet{Kind=MessageKind.Resident,Spawn=new SpawnRecord{
@@ -830,6 +834,11 @@ static partial class TestCoopSession
             foreach(var p in packets)
             {
                 if(p.Kind==MessageKind.WallLink || p.Kind==MessageKind.WallLinkDelete)ShowWall(p);
+                else if(p.Kind==MessageKind.Delete && p.Id==31 && OpeningCrew)
+                {
+                    if(CrewShown!=42 || PassengerGone)throw new Exception("wrong passenger removed");
+                    PassengerGone=true;CrewShown=0;
+                }
                 else if(p.Kind==MessageKind.Delete)Buildings.Remove(p.Id);
                 else if(p.Kind==MessageKind.FarmDelete)FieldRows.Remove(p.Id);
                 else if(p.FarmField!=null)FieldRows[p.FarmField.Building.State.Id]=p.FarmField;
@@ -1011,6 +1020,39 @@ static partial class TestCoopSession
         poll();
         Check(!player.Accepted && player.Results.Count==index,label);
     }
+    static void CrewLoss(CoopSession[] sessions,Driver[] d,Action poll,string issue)
+    {
+        var h=d[0];
+        foreach(var p in d)p.OpeningCrew=p.Released=p.TownTest=p.CombatLoss=true;
+        Wait(()=>sessions.All(s=>s.Running),poll);
+        int free=h.Census[2],money=h.Stock[4];
+        bool killed=issue=="killed" || issue=="marked" || issue=="fake";
+        if(issue!="bound"){h.Friendly=0;h.ReportDriver=true;}
+        h.CrewFault=issue;
+        if(killed){h.Casualty();--h.Census[0];}
+        else if(issue!="orphan"){h.Passenger(0);++h.Census[2];}
+        if(issue=="killed" || issue=="survived" || issue=="marked")
+        {
+            Wait(()=>d.Skip(1).All(v=>v.Removals==1),poll);
+            Check(d.All(v=>v.Stock[4]==money && v.Dismissals==0 && v.TownWrites==0 && v.Friendly==0 &&
+                v.Census[2]==free+(killed?0:1) && v.Census[0]==h.Census[0]) &&
+                d.Skip(1).All(v=>v.CrewShown==0 && v.PassengerGone==killed && v.LocalSteps==0),
+                "authoritative siege loss without disband compensation "+issue);
+            NoClick(d[1],d[1].Input("UnitCommands.UnitDisbandCommand",42),poll,"no refund after destruction");
+            foreach(var s in sessions)s.Dispose();
+            string log=File.ReadAllText(sessions[0].TracePath);
+            Check(log.Contains("crew-loss") && log.Contains("crew-release-acked") &&
+                sessions.Skip(1).All(s=>File.ReadAllText(s.TracePath).Contains("crew-detached")),
+                "reliable crew outcome before retirement "+issue);
+            return;
+        }
+        if(issue=="bound" || issue=="orphan")Invalid(poll,"unverified retirement "+issue);
+        else Abort(poll,h,"inconsistent native loss "+issue);
+        Check(d[1].Removals==0 && d[1].CrewShown==42 && d[1].LocalSteps==0 &&
+            File.ReadAllText(sessions[0].TracePath).Contains(issue=="orphan"?"crew-retirement-blocked":"crew-loss-failed"),
+            "no partial casualty or fake death "+issue);
+    }
+
     static void ReleaseCrew(CoopSession[] sessions,Driver[] d,Action poll,string issue)
     {
         var h=d[0];

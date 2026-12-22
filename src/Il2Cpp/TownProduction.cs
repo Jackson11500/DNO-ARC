@@ -114,7 +114,7 @@ namespace DnoCoop.Il2Cpp
                 ++total;
             }
             if(next==1)CrewCheck(total==frozenCrew.Count,"count",0,0,next);
-            units.SetCrew(owners);
+            units.SetCrew(owners,residents,assigned,releasing,next);
             if(total!=crewSize && (next==1 || trace.Sample(3)))
                 trace.Event(host?"crew-publish":"crew-apply",new {revision=next,previous=crewSize,total,holders=owners.Count});
             crewSize=total;
@@ -168,8 +168,8 @@ namespace DnoCoop.Il2Cpp
                         {
                             Require(old.ObjectId==citizen.ObjectId && old.Male==citizen.Male &&
                                 old.State.HostTime<=citizen.State.HostTime);
-                            CrewCheck(citizen.CrewOwner==old.CrewOwner || citizen.CrewOwner==0 && citizen.Citizen &&
-                                (!host || releasing.Contains(id)),"changed",id,citizen.CrewOwner,next);
+                            CrewCheck(citizen.CrewOwner==old.CrewOwner || citizen.CrewOwner==0 && citizen.Citizen,
+                                "changed",id,citizen.CrewOwner,next);
                         }
                         else
                         {

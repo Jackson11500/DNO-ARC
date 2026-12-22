@@ -58,7 +58,7 @@ namespace DnoCoop.Il2Cpp
             internal bool SkillPending;
             internal byte Preference;
             internal ulong PreferenceVersion;
-            internal bool PreferencePending,Disbanded;
+            internal bool PreferencePending,RemovalRecorded;
         }
 
         struct Outgoing
@@ -331,9 +331,66 @@ namespace DnoCoop.Il2Cpp
             return Live(id,false) && !units[id].Summoned;
         }
 
-        internal void SetCrew(Dictionary<ulong,List<SpawnRecord>> owners)
+        // Crew loss is a result of the host simulation, never a second
+        // disband. Require the fate of every passenger in the same revision
+        // and an independent read of the original local entities.
+        internal void SetCrew(Dictionary<ulong,List<SpawnRecord>> owners,Dictionary<ulong,SpawnRecord> residents,
+            HashSet<ulong> assigned,HashSet<ulong> releasing,ulong revision)
         {
+            List<Binding> removed=null;
+            foreach(var previous in crewOwners)
+            {
+                ulong id=previous.Key;
+                List<SpawnRecord> active;
+                if(owners.TryGetValue(id,out active))
+                {
+                    if(active.Count!=previous.Value.Count)throw new InvalidDataException("Incomplete crew outcome");
+                    continue;
+                }
+                var dead=new HashSet<ulong>();
+                int disbanded=0;
+                foreach(var old in previous.Value)
+                {
+                    ulong member=old.State.Id;
+                    SpawnRecord survivor;
+                    if(releasing.Contains(member))++disbanded;
+                    if(!residents.TryGetValue(member,out survivor))dead.Add(member);
+                    else if(!survivor.Citizen || survivor.CrewOwner!=0 || survivor.State.Version!=revision ||
+                        assigned.Contains(member))throw new InvalidDataException("Incomplete crew outcome");
+                }
+                if(disbanded!=0)
+                {
+                    if(disbanded!=previous.Value.Count || dead.Count!=0)
+                        throw new InvalidDataException("Incomplete crew outcome");
+                    continue;
+                }
+                if(host)
+                {
+                    var binding=units[id];
+                    try
+                    {
+                        if(binding.Retired || !binding.Published || world.UnitGeneration(id)!=0)
+                            throw new InvalidDataException("Incomplete crew outcome");
+                        battle.VerifyReleased(previous.Value,binding.Token,dead);
+                    }
+                    catch
+                    {
+                        if(Trace!=null)Trace.Event("crew-loss-failed",new {id,revision,dead=dead.Count});
+                        throw;
+                    }
+                    if(removed==null)removed=new List<Binding>();
+                    removed.Add(binding);
+                }
+                if(Trace!=null && Trace.Sample(3))
+                    Trace.Event(host?"crew-loss":"crew-detached",new {id,revision,dead=dead.Count,
+                        survivors=previous.Value.Count-dead.Count});
+            }
             crewOwners=owners;
+            if(removed!=null)foreach(var binding in removed)
+            {
+                binding.RemovalRecorded=true;
+                Retire(binding,revision);
+            }
         }
 
         void CheckRetirement(ulong id)
@@ -363,7 +420,7 @@ namespace DnoCoop.Il2Cpp
             if(!host || !units.TryGetValue(id,out item) || item.Enemy || !item.Published ||
                 item.Retired || world.UnitGeneration(id)!=0)
                 throw new InvalidOperationException("Disbanded unit still bound");
-            item.Disbanded=true;
+            item.RemovalRecorded=true;
             Retire(item,afterTown);
         }
 
@@ -376,9 +433,9 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidDataException("Stale host retirement");
             // The next native change sweep can observe the same removal.
             // Consume it once and never send another terminal deletion.
-            if(item.Disbanded && item.Retired && world.UnitGeneration(id)==0)
+            if(item.RemovalRecorded && item.Retired && world.UnitGeneration(id)==0)
             {
-                item.Disbanded=false;
+                item.RemovalRecorded=false;
                 return;
             }
             if(item.Retired)throw new InvalidDataException("Stale host retirement");

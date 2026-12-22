@@ -22,6 +22,7 @@ namespace DnoCoop.Il2Cpp
     // overload selection, boxing and the transaction, not IL2CPP AOT code.
     struct Entity { internal Type Type; }
     struct Clock { internal byte Speed,Last;internal float Seconds; }
+    struct DisplayHealth { internal float Hp,Timer; }
     struct DisplayBar { internal float Value; }
     struct UnitVisibility { internal float Value; }
     struct DisplayTransform { internal float X,Scale; }
@@ -47,6 +48,14 @@ namespace DnoCoop.Il2Cpp
                 if(entity.Type!=typeof(T) || ((UnitVisibility)(object)data).Value!=.75f ||
                     Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe unit fog write");
                 Native.Events+="v";
+                return;
+            }
+            if(typeof(T)==typeof(DisplayHealth))
+            {
+                var copy=(DisplayHealth)(object)data;
+                if(entity.Type!=typeof(T) || copy.Hp!=100 || copy.Timer!=7.25f ||
+                    Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe health write");
+                Native.Events+="h";
                 return;
             }
             if(typeof(T)==typeof(DisplayBar))
@@ -152,6 +161,12 @@ namespace DnoCoop.Il2Cpp
                 NativeLoad.WriteUnitFog(setter,Manager,Box(new Entity{Type=typeof(UnitVisibility)}),
                     Box(new UnitVisibility{Value=.75f}),guard);
         }
+        internal static void VerifyHealth(Action guard)
+        {
+            using(var setter=NativeLoad.HealthSetter())
+                NativeLoad.WriteHealth(setter,Manager,Box(new Entity{Type=typeof(DisplayHealth)}),
+                    Box(new DisplayHealth{Hp=100,Timer=7.25f}),guard);
+        }
         internal static void VerifyBar(Action guard)
         {
             using(var setter=NativeLoad.BarSetter())
@@ -210,6 +225,7 @@ namespace DnoCoop.Il2Cpp
                 case "Unity.Entities.Entity": return Box(typeof(Entity));
                 case "Components.SingletonComponents.CurrentSessionTimeSingleton":return Box(typeof(Clock));
                 case "Components.RawComponents.HideUnitInFog": return Box(typeof(UnitVisibility));
+                case "Components.Health": return Box(typeof(DisplayHealth));
                 case "Components.BarFillPercent": return Box(typeof(DisplayBar));
                 case "Unity.Transforms.LocalTransform": return Box(typeof(DisplayTransform));
                 case Raw + "LoadData": return Box(typeof(LoadData));
@@ -586,6 +602,12 @@ namespace DnoCoop.Il2Cpp
             Native.VerifyVisibility(()=>++visibilityChecks);
             Check(visibilityChecks==2 && Native.Pins==0 && Native.Mutations==0 && Native.Events=="v",
                 "unit fog setter uses only the existing unit entity and original float");
+            Native.Reset("");
+            Native.Fenced=true;
+            int healthChecks=0;
+            Native.VerifyHealth(()=>++healthChecks);
+            Check(healthChecks==2 && Native.Pins==0 && Native.Mutations==0 && Native.Events=="h",
+                "health setter copies the existing HP with the host attack display timer");
             Native.Reset("");
             Native.Fenced=true;
             int barChecks=0;

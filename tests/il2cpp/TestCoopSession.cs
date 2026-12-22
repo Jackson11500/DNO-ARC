@@ -758,12 +758,12 @@ namespace DnoCoop.Il2Cpp
             if(v==138 && name=="Value")
             {
                 ++Active.BarReads;
-                scalar=Active.VisualFault=="range"?1.5f:Active.VisualFault=="late" && Active.BarReads>1?.3f:.8f;
+                scalar=Active.VisualFault=="range"?1.5f:Active.VisualFault=="late" && Active.BarReads>1?.3f:Active.OpeningBar;
                 return (IntPtr)17;
             }
             if(v==12 && name=="underAttackTimerEnd")
             {
-                scalar=Active.VisualFault=="timer"?0:7.25f;
+                scalar=Active.VisualFault=="timer"?0:Active.Subject==42?Active.OpeningTimer:7.25f;
                 return (IntPtr)17;
             }
             if(v==107 || v>=132 && v<=136 || v>=750 && v<=754)return PlaceField(v,name);
@@ -815,6 +815,12 @@ namespace DnoCoop.Il2Cpp
             {if(name=="x")Active.EndX=value;else Active.EndZ=value;return;}
             if(obj==(IntPtr)197 && name=="Value" && !Active.Host && Active.Subject==71)
             {Active.NextUnitFog=value;return;}
+            if(!Active.Host && Active.Replica.ApplyingBaseline && Active.Subject==42)
+            {
+                if(obj==(IntPtr)12 && name=="underAttackTimerEnd"){Active.NextOpeningTimer=value;return;}
+                if(obj==(IntPtr)138 && name=="Value" && !Active.LiveBar){Active.NextOpeningBar=value;return;}
+                throw new Exception("unrelated opening mutation");
+            }
             if(obj==(IntPtr)138 && name=="Value" && !Active.Host && Active.LiveBar)
             {Active.NextBar=value;return;}
             if(Active.Host || (obj!=(IntPtr)14 && obj!=(IntPtr)16))throw new Exception("unsafe component write");
@@ -1001,14 +1007,46 @@ namespace DnoCoop.Il2Cpp
             if(d.UnitFogIssue=="drift")++d.Version;
             fence();
         }
+        static void CheckBinder(IntPtr manager)
+        {
+            var d=Native.Active;
+            if(d.Host || !d.Replica.ApplyingBaseline || d.Replica.IsolatedAtBoundary ||
+                d.LocalSteps!=0 || d.World.Starts!=0 || d.ActorRegistrations!=0 || d.Subject!=42 ||
+                d.CurrentBoundary!=RootBoundary.Simulation || manager!=(IntPtr)2 || d.World.BoundActors==null)
+                throw new Exception("outside exclusive opening binder");
+        }
+        internal static Native.Ref HealthSetter(){return new Native.Ref((IntPtr)2941);}
+        internal static void WriteHealth(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
+        {
+            var d=Native.Active;
+            CheckBinder(manager);
+            if(setter.Value!=(IntPtr)2941 || entity!=(IntPtr)701 || value!=(IntPtr)12 ||
+                d.NextOpeningTimer!=7.25f || ++d.OpeningTimerWrites!=1)throw new Exception("wrong timer target");
+            fence();
+            if(d.LoaderFault!="display-timer")d.OpeningTimer=d.NextOpeningTimer;
+            if(d.LoaderFault=="display-hp")d.Hp--;
+            fence();
+        }
         internal static Native.Ref BarSetter()
         {
+            if(!Native.Active.Host && Native.Active.Replica.ApplyingBaseline)return new Native.Ref((IntPtr)2942);
             if(Native.Active.Host || ++Native.Active.BarSetters!=1)throw new Exception("invalid bar method lifetime");
             return new Native.Ref((IntPtr)890);
         }
         internal static void WriteBar(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
         {
             var d=Native.Active;
+            if(setter.Value==(IntPtr)2942)
+            {
+                CheckBinder(manager);
+                if(entity!=(IntPtr)851 || value!=(IntPtr)138 || ++d.OpeningBarWrites!=1 ||
+                    d.OpeningTimer!=7.25f || d.NextOpeningBar!=.8f)throw new Exception("wrong initial fill");
+                fence();
+                if(d.LoaderFault!="display-bar")d.OpeningBar=d.NextOpeningBar;
+                if(d.LoaderFault=="display-version")++d.Version;
+                fence();
+                return;
+            }
             if(setter.Value!=(IntPtr)890 || manager!=(IntPtr)2 || entity!=(IntPtr)891 || value!=(IntPtr)138 ||
                 d.Host || d.CurrentBoundary!=RootBoundary.Simulation || !d.Replica.FrozenAndBound ||
                 !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0 || !d.TransformReady)
@@ -1360,6 +1398,8 @@ static partial class TestCoopSession
         internal int UnitFogWrites,UnitFogSetters;
         internal string UnitFogIssue;
         internal string BarFault;
+        internal float NextOpeningTimer,NextOpeningBar,OpeningTimer=7.25f,OpeningBar=.8f;
+        internal int OpeningTimerWrites,OpeningBarWrites;
         internal float NextBar;
         internal int BarWrites,BarSetters;
         internal readonly System.Collections.Generic.Dictionary<ulong,float> BarValues=new System.Collections.Generic.Dictionary<ulong,float>();
@@ -3295,6 +3335,8 @@ static partial class TestCoopSession
             Run(2,"schedule-guest-inactive-scene");
             Run(2,"schedule-guest-inactive-ui");
             Run(2,"schedule-guest-map-size");
+            foreach(var problem in new[]{"timer","hp","bar","version"})
+                Run(2,"schedule-guest-display-"+problem);
             Run(2,"schedule-guest-bind-drift");
             Run(2,"schedule-guest-bind-lost");
             Run(2,"schedule-guest-marker-components");

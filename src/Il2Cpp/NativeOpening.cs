@@ -711,6 +711,82 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // The game's save does not carry these renderer values. Restore them
+        // once on the isolated replica, after binding and before public use.
+        // Position, faction, disabled state and HP must already match the save.
+        internal void RestoreDisplay(MapReplica baseline,NativeSaveFacts facts,Action fence,SessionTrace trace)
+        {
+            int id=0,timers=0,bars=0;
+            string phase="read";
+            N.Ref healthSetter=null,barSetter=null;
+            try
+            {
+                fence();
+                foreach(var expected in baseline.Objects)
+                {
+                    phase="read";
+                    id=expected.Id;
+                    var saved=facts.References[id];
+                    bool unit=saved.Kind=="units";
+                    Require((unit && saved.IsEnemy.HasValue || saved.Kind=="buildings") &&
+                        saved.ObjectId==expected.ObjectId);
+                    var entry=entities[(ulong)id];
+                    byte orientation;
+                    bool? side=unit?saved.IsEnemy:null;
+                    var actual=Read((ulong)id,entry.Token,expected.ObjectId,side,out orientation);
+                    Require(actual.X==expected.X && actual.Y==expected.Y && actual.Z==expected.Z &&
+                        actual.Health==expected.Health && actual.Disabled==expected.Disabled &&
+                        actual.BarFill.HasValue==expected.BarFill.HasValue);
+                    if(actual.AttackTimer==expected.AttackTimer && actual.BarFill==expected.BarFill)continue;
+                    using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+                    using(var debug=new N.Ref(N.ExactObject(N.ValueCall(manager.Value,"get_Debug"),N.Class(Debug))))
+                    {
+                        P m=manager.Value,e=entry.Entity.Value;
+                        Action guard=()=>{fence();Verify(m,e,entry.Token);};
+                        guard();
+                        if(actual.AttackTimer!=expected.AttackTimer)
+                        {
+                            phase="timer";
+                            using(var hp=Copy(m,debug.Value,e,Health))
+                            {
+                                Require(Number(hp.Value,"currentHealth")==expected.Health &&
+                                    Number(hp.Value,"underAttackTimerEnd")==actual.AttackTimer &&
+                                    !float.IsInfinity(expected.AttackTimer) && !float.IsNaN(expected.AttackTimer));
+                                if(healthSetter==null)healthSetter=NativeLoad.HealthSetter();
+                                N.PutFloat(hp.Value,"underAttackTimerEnd",expected.AttackTimer);
+                                NativeLoad.WriteHealth(healthSetter,m,e,hp.Value,guard);
+                            }
+                            using(var hp=Copy(m,debug.Value,e,Health))
+                                Require(Number(hp.Value,"currentHealth")==expected.Health &&
+                                    Number(hp.Value,"underAttackTimerEnd")==expected.AttackTimer);
+                            ++timers;
+                        }
+                        if(actual.BarFill!=expected.BarFill)
+                        {
+                            phase="bar";
+                            if(barSetter==null)barSetter=NativeLoad.BarSetter();
+                            Require(NativeHealthBar.Display(components,m,debug.Value,e,entry.Token,
+                                expected.BarFill.Value,guard,()=>barSetter));
+                            ++bars;
+                        }
+                        guard();
+                    }
+                }
+                fence();
+                trace.Event("replica-display-bound",new {actors=baseline.Objects.Length,timers,bars});
+            }
+            catch(Exception error)
+            {
+                trace.Event("replica-display-failed",new {id,phase,timers,bars,error=error.GetType().Name});
+                throw;
+            }
+            finally
+            {
+                if(healthSetter!=null)healthSetter.Dispose();
+                if(barSetter!=null)barSetter.Dispose();
+            }
+        }
+
         static void VerifyDisplay(MapReplica.Visual expected,MapReplica.Visual state)
         {
             if(expected.AttackTimer!=state.AttackTimer || expected.Disabled!=state.Disabled ||

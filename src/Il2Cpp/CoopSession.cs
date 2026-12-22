@@ -570,7 +570,7 @@ namespace DnoCoop.Il2Cpp
             if(Thread.CurrentThread.ManagedThreadId!=owner || host || !busy || disposed || !began ||
                 confirmed || frame.HasValue || files.Baseline==null || driver.CurrentBoundary!=RootBoundary.Simulation)
                 throw new InvalidOperationException("Outside guest actor binding");
-            return native.ApplyLoaded(files.DirectoryFacts,files.FrozenTick,apply);
+            return native.ApplyLoaded(files.Baseline,files.DirectoryFacts,files.FrozenTick,apply);
         }
 
         void LoadBoundary()

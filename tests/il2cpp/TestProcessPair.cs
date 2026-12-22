@@ -118,7 +118,7 @@ static partial class TestCoopSession
         }
         Wait(()=>room.Started,lobby);
         d.OpeningCrew=d.OpeningBuilding=d.OpeningOrders=d.LiveBars=true;
-        if(!host){d.Friendly=(1UL<<42)+9;d.Primary=0;}
+        if(!host){d.Friendly=(1UL<<42)+9;d.Primary=0;d.OpeningTimer=d.OpeningBar=0;}
         var match=d.Match;
         match.Claim(ref room,0);
         if(room!=null || !match.Poll(0,false,false) || match.Launch!=null || RootDispatch.Active!=null)
@@ -149,7 +149,9 @@ static partial class TestCoopSession
             Check(d.OrderReads==2 && !d.OrderAccess && d.PreparedOrders==(host?0:2) && d.Applied==0 &&
                 d.CrewReads==2 && !d.CrewAccess && (host || d.CrewShown==42 && d.Residents==1) &&
                 (host || d.World.BoundActors==d.OpeningActors) &&
-                d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==(host?4:3) && d.BarReads==(host?3:2) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
+                d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==4 &&
+                d.OpeningTimerWrites==(host?0:1) && d.OpeningBarWrites==(host?0:1) &&
+                d.OpeningTimer==7.25f && d.OpeningBar==.8f && d.BarReads==(host?3:5) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
                 d.ActorRegistrations==1 && d.UnitLookups>0 && d.BuildingLookups>0 &&
                 d.OpeningActors.UnitToken(42)==(host?9UL:(1UL<<42)+9) && d.OpeningActors.BuildingToken(57,330)==(host?1057UL:2057UL) &&
                 d.Menu==IntPtr.Zero && d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&

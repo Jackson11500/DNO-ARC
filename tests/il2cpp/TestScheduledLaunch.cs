@@ -562,7 +562,9 @@ static partial class TestCoopSession
         bool inactive=fault=="schedule-guest-inactive-scene";
         bool ui=fault=="schedule-guest-inactive-ui";
         bool marker=fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit";
-        bool binding=fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost";
+        bool display=fault.StartsWith("schedule-guest-display-",StringComparison.Ordinal);
+        if(display)guest.OpeningTimer=guest.OpeningBar=0;
+        bool binding=display || fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost";
         bool mapSize=fault=="schedule-guest-map-size";
         guest.Released=ui || marker || binding || mapSize;
         guest.LoaderFault=marker || binding || mapSize?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
@@ -586,6 +588,15 @@ static partial class TestCoopSession
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
                 guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker || binding || mapSize?2:0),
                 "guest failure at native submission boundary "+submitted);
+            if(display)
+            {
+                bool bar=guest.LoaderFault=="display-bar" || guest.LoaderFault=="display-version";
+                var log=File.ReadAllText(target.TracePath);
+                Check(guest.OpeningTimerWrites==1 && guest.OpeningBarWrites==(bar?1:0) &&
+                    !guest.Replica.ApplyingBaseline && log.Contains("replica-display-failed") &&
+                    !log.Contains("replica-display-bound") && !log.Contains("hello-sent"),
+                    "stop before hello if a display write would corrupt the new world "+fault);
+            }
             if(binding)
             {
                 var log=File.ReadAllText(target.TracePath);
@@ -657,6 +668,7 @@ static partial class TestCoopSession
         if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
             fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui" ||
             fault=="schedule-guest-map-size" ||
+            fault.StartsWith("schedule-guest-display-",StringComparison.Ordinal) ||
             fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost" ||
             fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit")
         {

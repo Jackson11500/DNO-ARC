@@ -516,7 +516,7 @@ namespace DnoCoop.Il2Cpp
             if(method!=receiver || (entity!=(P)701 && entity!=(P)702 && entity!=(P)893) ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Frozen ||
                 (!Active.Paused && !(Active.Host && NativeCapture.Open==1)) ||
-                (!Active.Host && !Active.Replica.IsolatedAtBoundary))
+                (!Active.Host && !Active.Replica.IsolatedAtBoundary && !Active.Replica.ApplyingBaseline))
                 throw new Exception("component read outside frozen boundary");
             int k=(int)component-1000;
             string fault=Active.OpeningFault;

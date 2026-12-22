@@ -428,6 +428,14 @@ namespace DnoCoop.Il2Cpp
         internal ulong Sequence { get { return sequence; } }
         internal bool NeedsLoader { get { return !bound && !Loaded; } }
         internal bool NeedsBinding { get { return !bound && Loaded; } }
+        bool bindingBaseline;
+        // Only the synchronous binder owns writes here. Keep the ordinary
+        // boundary closed to recursive steps and unrelated input callbacks.
+        internal bool ApplyingBaseline
+        {
+            get {return bindingBaseline && busy && begun && !closed && !Stopping &&
+                NeedsBinding && Live && world.AtBoundary && !Stopping;}
+        }
         internal bool NeedsStart { get { return bound && startPermitted && deferredStart!=null; } }
 
         internal void BeginPartyLoad()
@@ -592,7 +600,9 @@ namespace DnoCoop.Il2Cpp
                 Check();
                 if (!bound && simulation && Loaded)
                 {
-                    world.ApplyBaseline();
+                    bindingBaseline=true;
+                    try {world.ApplyBaseline();}
+                    finally {bindingBaseline=false;}
                     Check();
                     Require(world.BoundToHost);
                     guard.Enforce();

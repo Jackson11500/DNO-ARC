@@ -106,7 +106,7 @@ namespace DnoCoop.Il2Cpp
         // Mapping is copied at LoadNavigations. The isolated baseline binder
         // needs local identities before it can report that it bound anything.
         // Publication to ordinary input and gameplay stays behind ReadFrozen.
-        internal IOpeningActors ApplyLoaded(NativeSaveFacts facts,ulong tick,Action<IOpeningActors> apply)
+        internal IOpeningActors ApplyLoaded(MapReplica baseline,NativeSaveFacts facts,ulong tick,Action<IOpeningActors> apply)
         {
             var launch=hooks as NativeLaunch;
             if(host || launch==null || !applying || !submitted || !launch.Loader.Mapped ||
@@ -131,6 +131,13 @@ namespace DnoCoop.Il2Cpp
                 if(!replica.NeedsBinding || hooks.CompletedTick!=tick || hooks.SimulatedSteps!=0 ||
                     N.ValueCall(m,"get_World")!=Handle || N.Int(N.ValueCall(m,"get_Version"))!=revision)
                     throw new InvalidOperationException("Guest actor binding changed");
+                Opening.RestoreDisplay(baseline,facts,delegate {
+                    CheckWorld();
+                    if(!applying || !replica.ApplyingBaseline || replica.Sequence!=sequence ||
+                        hooks.SimulatedSteps!=0 || hooks.CompletedTick!=tick ||
+                        N.ValueCall(m,"get_World")!=Handle || N.Int(N.ValueCall(m,"get_Version"))!=revision)
+                        throw new InvalidOperationException("Guest display binding changed");
+                },trace);
                 loadedRevision=revision;
                 trace.Mark("replica-actors-applied",new {tick,revision,generation=sequence});
                 return Index;

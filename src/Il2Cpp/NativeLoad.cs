@@ -130,6 +130,13 @@ namespace DnoCoop.Il2Cpp
         // Share the exact Entity overload resolver with the scene loader,
         // without acquiring any loading state or creating a new entity.
         internal static N.Ref TransformSetter(){return DisplaySetter(Transform);}
+        const string Health="Components.Health";
+        internal static N.Ref HealthSetter(){return DisplaySetter(Health);}
+        internal static void WriteHealth(N.Ref setter,P manager,P entity,P value,Action fence)
+        {
+            WriteDisplay(setter,manager,entity,value,Health,fence);
+        }
+
         internal static N.Ref BarSetter(){return DisplaySetter(Bar);}
         const string UnitFog=Raw+"HideUnitInFog";
         internal static N.Ref UnitFogSetter(){return DisplaySetter(UnitFog);}

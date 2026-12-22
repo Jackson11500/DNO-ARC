@@ -11,6 +11,7 @@ namespace DnoCoop.Il2Cpp
     internal sealed class NativeLoader : IDisposable
     {
         const string Type="Systems.GameWorldLoaderSystem",SceneType="Systems.SceneLoadingSystem";
+        const string LoadState="Utility.EnumsStorage.WorldLoadState";
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
         readonly NativeWorldBinding binding;
         readonly Func<RootBoundary,bool> allowed;
@@ -21,6 +22,8 @@ namespace DnoCoop.Il2Cpp
         P origin,target;
         ulong handle;
         bool calling,admitted,failed,closed,stepped,finished,reported;
+        bool starting,startAdmitted,startHeld;
+        P startWorld,startLoader;
 
         internal NativeLoader(NativeWorldBinding binding,Func<RootBoundary,bool> allowed,Action<string> report)
         {
@@ -142,6 +145,10 @@ namespace DnoCoop.Il2Cpp
                 if(!stepped)
                 {
                     N.ExactMethod(N.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                    N.ExactMethod(N.Class(Type),"RunGame",false,"System.Void");
+                    Require(N.FieldShape(Type,"_worldLoadState")==LoadState &&
+                        N.FieldShape(LoadState,"value__")=="System.Int32" &&
+                        N.FieldShape(LoadState,"ReadyToRun")==LoadState,"run-contract");
                     stepped=true;
                     report("loader-enter");
                 }
@@ -186,21 +193,56 @@ namespace DnoCoop.Il2Cpp
             Event(sender,"prepare",()=>callbacks.AfterPrepareSystems(binding.Generation));
         }
 
-        internal void AfterWorldLoadingFinished(P sender,Action start)
+        // Called by the independent RunGame interceptor. A normal loader
+        // update may try to start too early. Suppress the original invocation,
+        // and grant only our one explicit call after the party barrier.
+        internal bool AdmitStart(P world,P sender)
+        {
+            if(owner!=Thread.CurrentThread.ManagedThreadId || closed || failed || sender==P.Zero)return false;
+            if(!starting)
+            {
+                if(calling && admitted && callbacks!=null && sender==target && world==origin && !startHeld)
+                {
+                    startHeld=true;
+                    report("run-game-held");
+                }
+                return false;
+            }
+            if(world!=startWorld || sender!=startLoader || startAdmitted)
+            {
+                Fail(startAdmitted?"run-reentered":"run-origin");
+                return false;
+            }
+            startAdmitted=true;
+            return true;
+        }
+
+        void StartGame()
+        {
+            try
+            {
+                Require(!calling && finished && !starting && !startAdmitted,"start-order");
+                Check(RootBoundary.Simulation);
+                int expected=N.Int(N.StaticField(LoadState,"ReadyToRun"));
+                int actual=N.Int(N.Field(loader.Value,"_worldLoadState"));
+                Require(actual==expected,"run-state-"+actual);
+                Check(RootBoundary.Simulation);
+                startWorld=binding.Root.Value;
+                startLoader=loader.Value;
+                starting=true;
+                try {N.Call(startLoader,"RunGame");}
+                finally {starting=false;startWorld=startLoader=P.Zero;}
+                Require(startAdmitted,"run-not-intercepted");
+                Check(RootBoundary.Simulation);
+                report("loader-started");
+            }
+            catch {Fail("start");throw;}
+        }
+
+        internal void AfterWorldLoadingFinished(P sender)
         {
             Event(sender,"finished",()=>{
-                Require(start!=null,"missing-start");
-                callbacks.AfterWorldLoadingFinished(binding.Generation,()=>{
-                    try
-                    {
-                        Require(!calling && finished,"start-order");
-                        Check(RootBoundary.Simulation);
-                        start();
-                        Check(RootBoundary.Simulation);
-                        report("loader-started");
-                    }
-                    catch {Fail("start");throw;}
-                });
+                callbacks.AfterWorldLoadingFinished(binding.Generation,StartGame);
                 finished=true;
                 report("loader-held");
             });
@@ -208,7 +250,7 @@ namespace DnoCoop.Il2Cpp
 
         public void Dispose()
         {
-            Require(owner==Thread.CurrentThread.ManagedThreadId && !calling,"dispose");
+            Require(owner==Thread.CurrentThread.ManagedThreadId && !calling && !starting,"dispose");
             closed=true;
             if(scene!=null){scene.Dispose();scene=null;}
             if(loader!=null){loader.Dispose();loader=null;}

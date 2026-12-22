@@ -161,6 +161,8 @@ static partial class TestReplicaGuard
         internal NativeLaunch Launch;
         public NativeWorldBinding Binding {get;set;}
         public bool InstalledFor(ReplicaFrameGate gate){return Launch!=null && gate==Launch.GuestGate;}
+        internal bool LostRunGame;
+        public bool RunGameHookReady {get{return !LostRunGame;}}
         public bool RecoveryInitialization {get{return false;}}
         public bool NoPendingPlayerLoopWrites {get{return false;}}
         internal int UnmanagedWrites;
@@ -201,7 +203,7 @@ static partial class TestCoopSession
     static void LoaderWindows()
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
-            "sender","map","early","wrong-root","no-binding","late","replaced-before-start",
+            "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
             "handle-swap","foreign-save","swap-save","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
@@ -249,7 +251,7 @@ static partial class TestCoopSession
                         "pending load closes window between updates");
                 }
                 d.Released=true;
-                if(fault!="ok" && fault!="late" && fault!="replaced-before-start")
+                if(fault!="ok" && fault!="late" && fault!="replaced-before-start" && !fault.StartsWith("run-",StringComparison.Ordinal))
                 {
                     DeniedSchedule(lifecycle.LoadStep,"failed closed loader "+fault);
                     Check(errors==1 && d.World.Starts==0 && !lifecycle.FrozenAndBound,"one reported loader failure, no start "+fault);
@@ -275,7 +277,8 @@ static partial class TestCoopSession
                 }
                 lifecycle.BeforeSimulation();
                 lifecycle.BeforeSimulation();
-                Check(errors==0 && d.World.Starts==1 && d.LoaderUpdates==2 && d.LocalSteps==0 && lifecycle.PartyStarted,
+                Check(!loader.AdmitStart(d.Pointer,(IntPtr)956) && d.StartAttempts==1 &&
+                    errors==0 && d.World.Starts==1 && d.LoaderUpdates==2 && d.LocalSteps==0 && lifecycle.PartyStarted,
                     "one deferred start after confirmation, no guest simulation");
             }
         }
@@ -306,6 +309,12 @@ static partial class TestCoopSession
             Check(d.MenuChanged && d.Launch!=null && RootDispatch.Active==null,"lost manager before registration");
         }
         else if(fault=="claim-host-timeout")pending=match.Poll(15002,true,false);
+        else if(fault=="claim-guest-start")
+        {
+            d.World.LostRunGame=true;
+            pending=match.Poll(4,true,false);
+            Check(d.Launch==null && RootDispatch.Active==null,"no game handoff without deferred start filter");
+        }
         else if(fault=="claim-guest-filter")
         {
             d.World.InputFiltered=false;
@@ -487,11 +496,26 @@ static partial class TestCoopSession
             }
             if(Launch!=null && (LoaderUpdates!=2 || !World.State[9] || World.State[10]))
                 throw new Exception("lost active loader before WorldLoadingFinished");
-            window.AfterWorldLoadingFinished(loader,()=>{
-                if(CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0)
-                    throw new Exception("premature or repeated world start");
-                ++World.Starts;
-            });
+            window.AfterWorldLoadingFinished(loader);
+            if(AdmitRunGame(Pointer,loader))throw new Exception("native start escaped while still loading");
+        }
+        internal int StartAttempts;
+        bool AdmitRunGame(IntPtr world,IntPtr loader)
+        {
+            return Launch==null?TestLoader.AdmitStart(world,loader):Launch.BeforeReplicaRunGame(world,loader);
+        }
+        internal void RunGame(IntPtr loader)
+        {
+            if(Host || CurrentBoundary!=RootBoundary.Simulation || !World.BoundToHost || World.Starts!=0 ||
+                LocalSteps!=0 || ++StartAttempts!=1)throw new Exception("premature or repeated world start");
+            if(LoaderFault=="run-missing")return;
+            if(!AdmitRunGame(LoaderFault=="run-origin"?IntPtr.Zero:Pointer,loader))return;
+            if(LoaderFault=="run-nested")
+            {
+                if(AdmitRunGame(Pointer,loader))throw new Exception("recursive start");
+                return;
+            }
+            ++World.Starts;
         }
         internal int Frames;
         internal NativeLaunch Schedule(Room room)

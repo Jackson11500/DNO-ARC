@@ -101,7 +101,7 @@ namespace DnoCoop.Il2Cpp
                 !game.DecoderVerified || !game.InputIntercepted || game.ReplicaHooks!=replica)return false;
             return host ? game.CaptureContractVerified : replica.Binding==game.WorldBinding &&
                 replica.InputFiltered && replica.ManagedHookReady && replica.UnmanagedHookReady &&
-                replica.LifecycleHooksReady;
+                replica.LifecycleHooksReady && replica.RunGameHookReady;
         }
 
         internal static void ConfigureRoom(NativeMatch match,Room value,Func<int,int,LobbySelection> resolve)

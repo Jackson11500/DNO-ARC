@@ -12,6 +12,7 @@ namespace DnoCoop.Il2Cpp
         bool ManagedHookReady { get; }
         bool UnmanagedHookReady { get; }
         bool LifecycleHooksReady { get; }
+        bool RunGameHookReady { get; }
         bool InputFiltered { get; }
         bool RecoveryInitialization { get; }
         bool NoPendingPlayerLoopWrites { get; }
@@ -70,7 +71,7 @@ namespace DnoCoop.Il2Cpp
         public bool HookReady {get{return Installed && hooks.UnmanagedHookReady;}}
         public bool UnmanagedHookReady {get{return HookReady;}}
         public bool InputFiltered {get{return Installed && hooks.InputFiltered && game.InputIntercepted;}}
-        public bool LifecycleHooksReady {get{return Installed && hooks.LifecycleHooksReady;}}
+        public bool LifecycleHooksReady {get{return Installed && hooks.LifecycleHooksReady && hooks.RunGameHookReady;}}
         public bool NoPendingPlayerLoopWrites {get{return Installed && hooks.NoPendingPlayerLoopWrites;}}
         public bool RecoveryInitialization {get{return Installed && hooks.RecoveryInitialization;}}
         public bool BoundToHost {get{return applied && Installed && hooks.BoundToHost;}}

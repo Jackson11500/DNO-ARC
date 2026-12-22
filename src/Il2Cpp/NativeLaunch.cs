@@ -77,6 +77,12 @@ namespace DnoCoop.Il2Cpp
 
         // Both interceptors receive the actual dispatch arguments. A type
         // string or a network id is never sufficient to allow an update.
+        internal bool BeforeReplicaRunGame(IntPtr world,IntPtr loader)
+        {
+            return Owner && !host && installed && session!=null && !stopping && !stopped && !detached &&
+                !failed && !guest.Presenting && Loader.AdmitStart(world,loader);
+        }
+
         internal bool BeforeReplicaManaged(IntPtr world,IntPtr component)
         {
             return BeforeReplicaUpdate(world,component,true);

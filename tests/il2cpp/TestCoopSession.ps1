@@ -144,6 +144,10 @@ if($Members){
         'DNO.Main|Systems.GameWorldLoaderSystem|method|LoadPickableResources|1|System.Void|Unity.Entities.EntityCommandBuffer& buffer',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|PrepareSystems|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|WorldLoadingFinished|0|System.Void',
+        'DNO.Main|Systems.GameWorldLoaderSystem|method|RunGame|0|System.Void',
+        'DNO.Main|Systems.GameWorldLoaderSystem|field|_worldLoadState||Utility.EnumsStorage.WorldLoadState',
+        'DNO.Main|Utility.EnumsStorage.WorldLoadState|field|value__||System.Int32',
+        'DNO.Main|Utility.EnumsStorage.WorldLoadState|field|ReadyToRun||Utility.EnumsStorage.WorldLoadState',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|OnUpdate|0|System.Void',
         'DNO.Main|Systems.SceneLoadingSystem|method|OnUpdate|0|System.Void',
         'Unity.Entities|Unity.Entities.SystemBase|method|Update|0|System.Void',
@@ -437,7 +441,7 @@ if($ProcessPair) {
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
         $expected=@('registered','attached',$middle)
-        if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped','loader-held','loader-started',
+        if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped','loader-held','run-game-held','loader-started',
             'managed-display','managed-blocked','unmanaged-blocked')}
         $expected+=@('stopping','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}

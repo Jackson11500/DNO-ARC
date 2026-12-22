@@ -149,6 +149,9 @@ namespace DnoCoop.Il2Cpp
         internal static string FieldShape(string type,string name)
         {
             if(type==ClockType && (name=="timeSpeed" || name=="lastTimeSpeed"))return SpeedType;
+            if(type=="Systems.GameWorldLoaderSystem" && name=="_worldLoadState")
+                return "Utility.EnumsStorage.WorldLoadState";
+            if(type=="Utility.EnumsStorage.WorldLoadState")return name=="value__"?"System.Int32":type;
             if(type==ClockType && name=="dirty")return "System.Boolean";
             if(type==SpeedType && name=="value__")return "System.Byte";
             if(type==ClockType && name=="elapsedTime")return Active.ClockFault=="shape"?"System.Double":"System.Single";

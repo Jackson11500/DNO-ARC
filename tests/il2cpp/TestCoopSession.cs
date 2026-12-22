@@ -184,6 +184,7 @@ namespace DnoCoop.Il2Cpp
                 if(name=="get_Enabled")return (IntPtr)(Active.LoaderFault=="disabled" ||
                     Active.Launch!=null && !Active.World.State[9]?0:1);
                 if(name=="Update"){Active.UpdateLoader(value);return IntPtr.Zero;}
+                if(name=="RunGame"){Active.RunGame(value);return IntPtr.Zero;}
                 throw new Exception("unknown loader call");
             }
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)8940)
@@ -313,6 +314,7 @@ namespace DnoCoop.Il2Cpp
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
             }
+            if(v==956 && name=="_worldLoadState")return (IntPtr)(Active.LoaderFault=="run-state"?24:27);
             if(v==965 && name=="m_RawData")return (IntPtr)(Active.GameFault=="changed"?965:Active.Host?966:967);
             if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
             if(v>=951 && v<=954 && name=="value__")return value;
@@ -2623,7 +2625,7 @@ static partial class TestCoopSession
             Console.WriteLine("Checks passed "+checks);
             return;
         }
-        foreach(string fault in new[]{"host-timeout","guest-filter","guest-abort","host-cancel","guest-swap","host-swap"})
+        foreach(string fault in new[]{"host-timeout","guest-filter","guest-start","guest-abort","host-cancel","guest-swap","host-swap"})
             Run(2,"claim-"+fault);
         foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
             "host-drift","host-lost","guest-lost","guest-identity","host-attach"})

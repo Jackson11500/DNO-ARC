@@ -15,6 +15,7 @@ namespace DnoCoop.Il2Cpp
     {
         internal static P StaticField(string type,string member)
         {
+            if(type=="Utility.EnumsStorage.WorldLoadState" && member=="ReadyToRun")return (P)27;
             if(type==SpeedType)return (P)(951+Array.IndexOf(SpeedValues,member));
             if(type=="Systems.GameStateSystems.GameState" && member=="ResourceState")return ReadHud();
             if(type=="Utility.ResourceUtility" && member=="EntityContainer")

@@ -36,11 +36,11 @@ NativeStart 仅在 StartNewGame 正常返回后公布本局仍由强引用持有
 
 场景请求完成只解除请求实体的临时引用。原世界、LoadDataManagedWrapper 和经本机受限解码的 SaveContainer 各自保留强引用，确认卸载后才释放。BeforeLoadPickableResources 与 AfterLoadNavigations 两个窗口在动作前后核对当前世界、本次加载器、_loadData 和 LoadedData 的对象身份。偏移时检查 loader-failed-pickables-payload、loader-failed-mapping-payload 或后缀 changed。仍需实测加载器是否在这两个阶段都持有原始包装和容器。
 
-NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 后应接管原版开始动作，在所有队友确认后下一个受保护的模拟边界重新核实加载器再调用。
+NativeReplicaWorld 在场景就绪后解析本局已有的 GameWorldLoaderSystem，调用其 Update。每次调用都要由托管系统分发拦截器回报同一世界和同一实例，只允许一次。正常载入时可见 loader-enter、loader-mapped、loader-held 和 loader-started。异常记录一条 loader-failed- 原因码。载入期间不开放完整初始化组、模拟组或其他系统。LoadNavigations 返回时必须立即复制真实本地实体映射。WorldLoadingFinished 之后登记受控启动。原版 RunGame 的独立拦截必须在客机交接前安装，逐次调用 BeforeReplicaRunGame，返回 false 时跳过本地调用。早到的启动会被拦下并记录一次 run-game-held。只有全员确认后的受控模拟边界，才核实加载器、系统句柄和原版枚举 ReadyToRun，显式调用同一实例的 RunGame 一次。未见对应拦截、来源不符或重入时中止，不发送启动成功。之后仍须核对运行实体与冻结帧。
 
 PrepareSystems 和 WorldLoadingFinished 可以在不同帧。隔离时只为当前已启用、与强引用和完整 SystemHandle 一致的原版世界加载器保留启用位，不主动启用它，也不加入普通分发名单。进入载入完成回调后下一次隔离检查连它一起停住。同类不同实体、非托管实例和错误世界不得继续。-ProcessPair 将两个回调分开，模拟同类型的另一个系统并检查回收时的启用位。
 
--Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认场景实际转换及其他流式加载依赖、启动动作的实际挂接点、四个回调的顺序和系统启用状态。未观察到预期回调时不得放开模拟。
+-Scenario opening 验证等待期间关闭调用窗口、拒绝错误世界和回调、重复调用、暂停待确认、丢失拦截或替换加载器。-ProcessPair 通过真实 NativeLaunch.BeforeReplicaManaged 和 NativeLoader 驱动合成的 Update 及四个生命周期回调。仍待安装原版分发及载入拦截，确认场景实际转换及其他流式加载依赖、RunGame 相对 WorldLoadingFinished 和 ReadyToRun 的真实顺序、冻结时实体版本和系统启用状态。未观察到预期回调时不得放开模拟。
 
 ## 版本与最终选图
 

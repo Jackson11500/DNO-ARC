@@ -145,9 +145,11 @@ namespace DnoCoop.Il2Cpp
         {
             var changed=new HashSet<ulong>();
             ulong ray=spells==null?0:spells.Ray;
+            if(revision==0 && ray!=0)throw new InvalidOperationException("Unexpected new map spells");
             foreach(var p in changes)
             {
                 if(!SpellVisualKind(p.Kind))continue;
+                if(revision==0)throw new InvalidOperationException("Unexpected new map spells");
                 if(p.Kind==MessageKind.SpellVisualDelete)
                 {
                     Effect(p.Id!=ray && changed.Add(p.Id) && effects.Remove(p.Id));

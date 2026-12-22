@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('opening','bar','pose','queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -202,6 +202,11 @@ if($Members){
         'DNO.Main|Utility.EnumsStorage.GateParameterType|field|value__||System.Int32',
         'DNO.Main|Utility.EnumsStorage.GateParameterType|field|Open||Utility.EnumsStorage.GateParameterType',
         'DNO.Main|Utility.EnumsStorage.GateParameterType|field|Close||Utility.EnumsStorage.GateParameterType',
+        'DNO.Main|Components.Meteorite|field|exploded||System.Boolean',
+        'DNO.Main|Components.RawComponents.MeteoriteRainTarget|field|time||System.Single',
+        'DNO.Main|Components.RawComponents.SpellEffect|field|sourceReference||Unity.Entities.Entity',
+        'DNO.Main|Components.RawComponents.SummonSpell|field|remainingCount||System.Int32',
+        'DNO.Main|Components.RawComponents.SummonSpellPoint|field|timeForSummon||System.Single',
         'DNO.Main|Components.RawComponents.DeathRay|field|timeToEnd||System.Single',
         'DNO.Main|Components.RawComponents.DeathRay|field|isFixed||System.Boolean',
         'DNO.Main|Systems.GameStateSystems.GameState|field|SpellsSettingSingleton||Components.SingletonComponents.SpellsSettingSingleton',

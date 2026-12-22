@@ -253,6 +253,7 @@ namespace DnoCoop.Il2Cpp
         internal void CheckOpening(MapReplica baseline,NativeSaveFacts facts)
         {
             Guard();
+            NativeOpening.CheckSpellPayload(baseline.Spells);
             if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
             frozenQueues.Verify(baseline.Commands,facts.PickableCount);
             trace.Event("opening-queues-verified",new {units=frozenQueues.Units,orders=frozenQueues.Count});
@@ -365,6 +366,7 @@ namespace DnoCoop.Il2Cpp
                     trace.Event("replica-mapping-copied",new {generation=sequence});
                 });
                 hooks.PrepareReplica(tick,baseline,facts);
+                NativeOpening.CheckSpellPayload(baseline.Spells);
                 frozenQueues.Verify(baseline.Commands,facts.PickableCount);
                 frozenQueues=null;
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");

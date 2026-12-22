@@ -42,9 +42,65 @@ namespace DnoCoop.Il2Cpp
 
 static partial class TestCoopSession
 {
+    static void RejectOpeningSpells()
+    {
+        foreach(var checkpoint in new SpellCheckpoint[]{null,new SpellCheckpoint{RayOwner=1},
+            new SpellCheckpoint{Objects=new[]{new SavedSpellObject()}},new SpellCheckpoint{Points=new[]{new SavedSummonPoint()}},
+            new SpellCheckpoint{Effects=new[]{new SavedSpellEffect()}},new SpellCheckpoint{Summons=null}})
+        {
+            try {NativeOpening.CheckSpellPayload(checkpoint);throw new Exception("active new map spell accepted");}
+            catch(InvalidOperationException error){Check(error.Message=="Unexpected new map spells","reject foreign spell payload");}
+        }
+    }
+
+    static void CheckOpeningSpells(Driver[] d,CoopSession[] sessions,Action poll,string issue)
+    {
+        int slot=issue=="payload" || issue.StartsWith("guest",StringComparison.Ordinal)?1:0;
+        d[slot].OpeningSpellFault=issue;
+        d[1].Released=true;
+        Action start=()=>Wait(()=>sessions.All(x=>x.Running),poll);
+        if(issue=="clear")
+        {
+            start();
+            Check(d[0].OpeningSpellReads==18 && d[1].OpeningSpellReads==12 && d[1].LocalSteps==0,
+                "no hidden replay of spells at capture, Hello and Ready");
+            foreach(var session in sessions)session.Dispose();
+            Check(sessions.All(s=>File.ReadAllText(s.TracePath).Contains("opening-spells-clear")),
+                "clear spell state confirmed by both sides");
+            return;
+        }
+        Abort(start,d[slot],"stop at opening spell "+issue);
+        var log=File.ReadAllText(sessions[slot].TracePath);
+        bool query=issue!="payload" && issue!="first";
+        string phase=issue=="late" || issue=="guest-late"?"ready":slot==1?"hello":"capture";
+        Check(!log.Contains("town-ready") && (issue=="version" || issue=="query" || log.Contains("opening-spells")) &&
+            (!query || log.Contains("opening-spell-failed") && log.Contains("\"phase\":\""+phase+"\"")) &&
+            (issue!="payload" || d[1].Loads==0) && (issue!="first" || d[1].Effects.Count==0) &&
+            NativeCapture.Open==0 && d[1].LocalSteps==0 && d.All(p=>p.SpellWrites==0 && p.TownWrites==0),
+            "no publication or replay of unknown opening spells "+issue);
+    }
+
     internal sealed partial class Driver
     {
         public string SpellSelection,SpellFault;
+        internal string OpeningSpellFault;
+        internal int OpeningSpellReads;
+        internal int CountOpeningSpell(string name)
+        {
+            int round=OpeningSpellReads/6;
+            int i=OpeningSpellReads++%6;
+            var expected=new[]{"Components.Meteorite","Components.RawComponents.MeteoriteRainTarget",
+                "Components.RawComponents.DeathRay","Components.RawComponents.SpellEffect",
+                "Components.RawComponents.SummonSpell","Components.RawComponents.SummonSpellPoint"};
+            if(name!=expected[i] || (Host && round==0)!=(NativeCapture.Open==1))
+                throw new Exception("spell query lifetime or component");
+            if(OpeningSpellFault=="query" && i==3)throw new InvalidOperationException("query failure");
+            if(OpeningSpellFault=="version" && i==5)++Version;
+            if(OpeningSpellFault=="late" && round==2 || OpeningSpellFault=="guest-late" && round==1)
+                return i==2?1:0;
+            if(OpeningSpellFault=="guest")return i==3?1:0;
+            return OpeningSpellFault==new[]{"meteor","rain","ray","effect","summon","point"}[i]?1:0;
+        }
         public GlobalSpellState Magic;
         public bool SummonFixture,SummonPending,SummonMarker,ExpireSummon;
         public int SpellWrites,SpellCost=2,SummonSize=3;

@@ -15,6 +15,15 @@ namespace DnoCoop.Il2Cpp
 
         internal sealed class SingletonReader
         {
+            internal int Count(P manager,string marker)
+            {
+                if(manager!=(P)2 || Active.InQuery || Active.InArray || Active.StockSlot!=-1 ||
+                    !Active.Frozen || Active.CurrentBoundary!=RootBoundary.Simulation ||
+                    !Active.Host && (!Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0))
+                    throw new Exception("unsafe opening spell query");
+                return Active.CountOpeningSpell(marker);
+            }
+
             internal P Open(P manager,string component)
             {
                 if(component.StartsWith("Components.RawComponents.Current",StringComparison.Ordinal))

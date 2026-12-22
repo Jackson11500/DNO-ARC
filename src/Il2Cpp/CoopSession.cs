@@ -35,9 +35,6 @@ namespace DnoCoop.Il2Cpp
         bool DecoderVerified { get; }
         bool Unloaded { get; }
         bool CaptureContractVerified { get; }
-        // Supply spell effects only. Orders come from the native map
-        // and visual state is copied directly from the frozen world.
-        MapReplica CaptureSpellBaseline(NativeCapture mapping, NativeSaveFacts facts);
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
         bool OwnsWorld { get; }
@@ -288,6 +285,7 @@ namespace DnoCoop.Il2Cpp
         {
             CheckFrozen();
             trace.Mark("check-frozen-units",new {phase,count=frozenUnits.Length});
+            native.Opening.CheckNewMapSpells(phase,trace);
             units.CheckBaseline(frozenUnits,native.Opening);
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
@@ -317,13 +315,11 @@ namespace DnoCoop.Il2Cpp
                 bytes=NativeSaveCodec.EncodeForTransfer(mapping,saveVersion,selected.Freeze(),out facts,queues.Add);
                 if(!guarded()) throw new InvalidOperationException("Lost world during encoding");
                 trace.Mark("copy-baseline",new { bytes=bytes.Length, references=facts.References.Count });
-                baseline=game.CaptureSpellBaseline(mapping,facts);
-                if(baseline==null || baseline.Objects!=null || baseline.Commands!=null || baseline.Spells==null)
-                    throw new InvalidOperationException("Invalid opening checkpoints");
-                baseline.Commands=queues.Build(facts.PickableCount);
+                native.SealOpening(facts,frame.Value.EntityVersion);
+                native.Opening.CheckNewMapSpells("capture",trace);
+                baseline=new MapReplica{Spells=new SpellCheckpoint(),Commands=queues.Build(facts.PickableCount)};
                 trace.Event("capture-queues",new {units=queues.Units,orders=queues.Count});
                 CheckFrozen();
-                native.SealOpening(facts,frame.Value.EntityVersion);
                 baseline.Objects=native.Opening.CaptureVisuals(facts,trace);
                 CheckFrozen();
                 trace.Mark("capture-frozen-fog",new {cells=facts.FogCells});

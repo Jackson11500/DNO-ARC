@@ -275,6 +275,59 @@ namespace DnoCoop.Il2Cpp
             return v;
         }
 
+        // A new game freezes before any player cast. v112 has no transfer
+        // for active spells. Never silently discard an effect or replay a
+        // queued summon as an order on the guest.
+        static readonly string[] spellMarkers={
+            "Components.Meteorite","Components.RawComponents.MeteoriteRainTarget",
+            "Components.RawComponents.DeathRay","Components.RawComponents.SpellEffect",
+            "Components.RawComponents.SummonSpell","Components.RawComponents.SummonSpellPoint"
+        };
+        N.SingletonReader spellReader;
+
+        internal static void CheckSpellPayload(SpellCheckpoint spells)
+        {
+            if(spells==null || spells.RayOwner!=0 || spells.Objects==null || spells.Objects.Length!=0 ||
+                spells.Summons==null || spells.Summons.Length!=0 || spells.Points==null || spells.Points.Length!=0 ||
+                spells.Effects==null || spells.Effects.Length!=0)
+                throw new InvalidOperationException("Unexpected new map spells");
+        }
+
+        internal void CheckNewMapSpells(string phase,SessionTrace trace)
+        {
+            Require(!closed && sealedMap && owner==Thread.CurrentThread.ManagedThreadId);
+            check();
+            Require(world.Matches());
+            string marker=null;
+            int count=-1;
+            try
+            {
+                if(spellReader==null)spellReader=new N.SingletonReader();
+                using(var manager=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+                {
+                    P m=manager.Value;
+                    foreach(var name in spellMarkers)
+                    {
+                        marker=name;
+                        count=-1;
+                        Require(world.Matches() && N.ValueCall(m,"get_World")==world.Root.Value &&
+                            N.Int(N.ValueCall(m,"get_Version"))==version);
+                        count=spellReader.Count(m,name);
+                        if(count!=0)throw new InvalidOperationException("Unexpected new map spells");
+                    }
+                    Require(world.Matches() && N.ValueCall(m,"get_World")==world.Root.Value &&
+                        N.Int(N.ValueCall(m,"get_Version"))==version);
+                }
+                check();
+            }
+            catch
+            {
+                trace.Event("opening-spell-failed",new {phase,marker,count});
+                throw;
+            }
+            trace.Event("opening-spells-clear",new {phase,types=spellMarkers.Length});
+        }
+
         // Only unit and building roots have a visual row. Farm children
         // follow their own saved pose and parent validation.
         internal MapReplica.Visual[] CaptureVisuals(NativeSaveFacts facts,SessionTrace trace)

@@ -486,6 +486,7 @@ namespace DnoCoop.Il2Cpp
                 if(Native.Active.QueueFault=="capture")values[0].Group=78;
                 orders(id,values);
             });
+            Native.Active.EncodedWorld(capture,facts);
             return bytes;
         }
     }
@@ -614,24 +615,20 @@ static partial class TestCoopSession
         internal bool OpeningOrders;
         internal int PreparedOrders;
 
-        public MapReplica CaptureSpellBaseline(NativeCapture capture,NativeSaveFacts facts)
+        internal void EncodedWorld(NativeCapture capture,NativeSaveFacts facts)
         {
             if(!Host || !Frozen || capture==null || NativeCapture.Open!=1 || facts.References[42].ObjectId!=17)
                 throw new Exception("mapping lifetime");
             Captures++;
             if(DriftInCapture)Version++;
-            var baseline=WorldFixture.Baseline();
             if(OpeningBuilding)
             {
                 AddOpeningBuilding();
                 if(BuildingFault=="pair")Buildings[57].State.Health=249;
             }
-            if(VisualFault!="inject")baseline.Objects=null;
-            if(QueueFault!="inject")baseline.Commands=null;
-            if(FogFault!="source")baseline.Explored=baseline.Visible=null;
             if(WrongExplored)Explored[3]=1;
             if(WrongBaseline)Hp=99;
-            return baseline;
+            if(OpeningSpellFault=="first")SpellObject(904,true,false,4,5);
         }
         public void ValidatePayload(string path,SessionManifest m)
         {
@@ -673,6 +670,7 @@ static partial class TestCoopSession
                 }
             }
             Received=path;
+            if(OpeningSpellFault=="payload")baseline.Spells.Summons=new[]{new SavedSummon{Count=1}};
             if(FogFault=="guest-mutate")baseline.Explored[0]^=1;
             // A newly loaded guest starts with blank display grids.
             Explored=new int[4];
@@ -950,6 +948,11 @@ static partial class TestCoopSession
                 FrozenWallPlay(drivers,sessions,poll,fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("opening-magic-",StringComparison.Ordinal))
+            {
+                CheckOpeningSpells(drivers,sessions,poll,fault.Substring("opening-magic-".Length));
+                return;
+            }
             if(fault!=null && fault.StartsWith("fog-",StringComparison.Ordinal))
             {
                 string issue=fault.Substring(4);
@@ -959,7 +962,7 @@ static partial class TestCoopSession
                 drivers[1].Released=true;
                 Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
                 string log=File.ReadAllText(sessions[slot].TracePath);
-                string reason=issue=="job"?"fog-dependency":issue=="source"?"fog-source":
+                string reason=issue=="job"?"fog-dependency":
                     issue=="guest-world" || issue=="guest-enabled"?"fog-system":
                     issue=="guest-alias" || issue=="guest-swap" || issue=="guest-invalid" ||
                     issue=="guest-count" || issue=="guest-stride"?"fog-buffer":issue=="guest-upload"?"fog-upload":
@@ -987,7 +990,7 @@ static partial class TestCoopSession
             {
                 foreach(var p in drivers)p.OpeningBuilding=p.OpeningOrders=p.Released=true;
                 string issue=fault.Substring(6);
-                int side=issue=="capture" || issue=="inject"?0:1;
+                int side=issue=="capture"?0:1;
                 var peer=drivers[side];
                 peer.QueueFault=issue;
                 if(issue=="ok")
@@ -1002,7 +1005,7 @@ static partial class TestCoopSession
                 {
                     Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
                     var log=File.ReadAllText(sessions[side].TracePath);
-                    Check(log.Contains(issue=="inject"?"opening-checkpoints":"opening-queue") &&
+                    Check(log.Contains("opening-queue") &&
                         drivers[1].Loads==0 && drivers[1].LocalSteps==0 && drivers.All(p=>p.Applied==0) &&
                         (side==0?!log.Contains("host-ready"):peer.PreparedOrders==2 && !log.Contains("native-load")),
                         "no approval of changed queue "+issue);
@@ -1057,8 +1060,7 @@ static partial class TestCoopSession
                 string log=File.ReadAllText(sessions[side].TracePath);
                 Check(drivers[1].LocalSteps==0 && drivers.All(d=>d.TownWrites==0) &&
                     (side==0?drivers[1].Loads==0 && !log.Contains("host-ready") &&
-                        (issue=="inject"?log.Contains("opening-checkpoints"):
-                        log.Contains("opening-bar") && log.Contains("capture-visual-failed")):
+                        log.Contains("opening-bar") && log.Contains("capture-visual-failed"):
                     log.Contains("opening-display") && !log.Contains("ready-sent") &&
                         (issue=="late"?log.Contains("hello-sent"):!log.Contains("hello-sent"))),
                     "stop before publication or Ready on visual mismatch "+issue);
@@ -2085,11 +2087,18 @@ static partial class TestCoopSession
         bool scenario=args.Length==2 && args[0]=="--scenario";
         if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
         string focus=scenario?args[1]:null;
+        if(handoff || args.Length==0 || focus=="opening")
+        {
+            RejectOpeningSpells();
+            foreach(string issue in new[]{"clear","meteor","rain","ray","effect","summon","point",
+                "late","guest","guest-late","query","version","payload","first"})
+                Run(2,"opening-magic-"+issue);
+        }
         if(handoff || args.Length==0 || focus=="queue")
-            foreach(string issue in new[]{"ok","capture","inject","missing","head","order","direction","skill","target","kind"})
+            foreach(string issue in new[]{"ok","capture","missing","head","order","direction","skill","target","kind"})
                 Run(2,"queue-"+issue);
         if(handoff || args.Length==0 || focus=="visual")
-            foreach(string issue in new[]{"inject","range","self","gone","missing","prefab","timer","disabled","height","late"})
+            foreach(string issue in new[]{"range","self","gone","missing","prefab","timer","disabled","height","late"})
                 Run(2,"visual-"+issue);
         if(handoff || args.Length==0 || focus=="index")
         {
@@ -2097,7 +2106,7 @@ static partial class TestCoopSession
             foreach(string fault in new[]{"shape","length","element","swap"})Run(2,"index-"+fault);
         }
         if(handoff || args.Length==0 || focus=="fog")
-            foreach(string issue in new[]{"job","shape","size","disposed","copy","source","version",
+            foreach(string issue in new[]{"job","shape","size","disposed","copy","version",
                 "guest-world","guest-enabled","guest-count","guest-stride","guest-invalid","guest-alias","guest-swap","guest-upload",
                 "guest-mutate","guest-size","guest-late","late"})Run(2,"fog-"+issue);
         if(args.Length==0 || focus=="fog"){FogPages();Run(2,"fogview");}

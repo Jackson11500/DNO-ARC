@@ -194,12 +194,12 @@ static partial class TestCoopSession
                 Check(d.Primary==1 && d.PreferenceWrites==2 && d.Results[3].Code==ResultCode.Committed &&
                     !d.ProducerEvent.HasValue,"host retargets the guest-controlled unit after the original step");
                 d.TownTest=false;
-                d.Born=true;d.Hp=40;d.Sample+=2;
+                d.UnitFog=.25f;d.Born=true;d.Hp=40;d.Sample+=2;
             }
             else
             {
                 Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40 && d.Primary==1,tick);
-                Check(d.Births==1 && d.LocalSteps==0 && Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),
+                Check(d.Births==1 && d.UnitFog==.25f && d.UnitFogWrites==1 && d.LocalSteps==0 && Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),
                     "spawn and movement received before guest pause");
             }
             Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);
@@ -218,8 +218,8 @@ static partial class TestCoopSession
             Wait(()=>session.TimeState.Version==4 && !d.Paused && d.EnemyHp==75,tick);
             if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),"guest acknowledges damage through second pause");
             Wait(()=>session.TimeState.Version==5 && d.Paused && !session.AligningPause,tick);
-            Check((host?d.TransformWrites==0 && d.BarWrites==0 && d.MatrixCount==0:
-                d.TransformSetters==1 && d.TransformWrites>0 && d.MatrixCount==d.TransformWrites &&
+            Check((host?d.UnitFogWrites==0 && d.TransformWrites==0 && d.BarWrites==0 && d.MatrixCount==0:
+                d.UnitFogWrites==1 && d.UnitFogSetters==1 && d.TransformSetters==1 && d.TransformWrites>0 && d.MatrixCount==d.TransformWrites &&
                 !d.TransformReady && d.BarSetters==1 && d.BarWrites>0 && d.BarValues[71]==.6f && d.BarValues[42]==.32f) &&
                 d.TimeChanges==5 && d.TimeSetters==1 && d.SavedSpeed==951 && d.SavedLast==953 &&
                 launch.CompletedTick>stopped && d.EnemyHp==75 && RootDispatch.Active.Presentations>0 &&

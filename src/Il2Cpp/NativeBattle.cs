@@ -61,7 +61,8 @@ namespace DnoCoop.Il2Cpp
             Exploded="Components.RawComponents.Exploded", Tower="Components.RawComponents.UnitOnTower",
             Crew="Components.RawComponents.GhostCitizenReference", Healer="Components.Skills.Healer";
         NativeComponents components;
-        N.Ref transformSetter,barSetter;
+        const string UnitFog="Components.RawComponents.HideUnitInFog";
+        N.Ref transformSetter,barSetter,unitFogSetter;
         N.Ref BarSetter()
         {
             if(host || disposed)throw new InvalidOperationException("Invalid native health bar");
@@ -79,6 +80,7 @@ namespace DnoCoop.Il2Cpp
             if(timeEntity!=null){timeEntity.Dispose();timeEntity=null;}
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
             if(queueTime!=null){queueTime.Dispose();queueTime=null;}
+            if(unitFogSetter!=null){unitFogSetter.Dispose();unitFogSetter=null;}
             if(barSetter!=null){barSetter.Dispose();barSetter=null;}
             if(transformSetter!=null){transformSetter.Dispose();transformSetter=null;}
             if(components!=null)components.Dispose();
@@ -117,6 +119,9 @@ namespace DnoCoop.Il2Cpp
                         var names=new System.Collections.Generic.List<string>{Unit,Prefab,Parent,Enemy,Health,Transform,Filter,Dead,Dying,Disabled,Destroy,
                             UnitBase,Citizen,Summoned,Exploded,Tower,Crew,Healer};
                         NativeHealthBar.Contract();
+                        if(N.FieldShape(UnitFog,"Value")!="System.Single")
+                            throw new InvalidOperationException("Invalid unit fog");
+                        names.Add(UnitFog);
                         names.AddRange(new[]{BuildingBase,NativeHealthBar.Reference,NativeHealthBar.Fill});
                         names.AddRange(SkillComponents);
                         battle.components=new NativeComponents(names);
@@ -159,6 +164,53 @@ namespace DnoCoop.Il2Cpp
                 DisplayFence();
                 if(battle.transformSetter==null)battle.transformSetter=NativeLoad.TransformSetter();
                 NativeLoad.WriteTransform(battle.transformSetter,manager.Value,Value,component,DisplayFence);
+            }
+
+            internal void CaptureFog(ref StateRecord state)
+            {
+                if(!battle.host)throw new InvalidOperationException("Invalid unit fog");
+                // Never accept a guessed visibility bit from a presentation
+                // provider. The original ray and selection jobs read this value.
+                state.Flags=(byte)(state.Flags & ~4);
+                state.HideInFog=0;
+                if(!Has(UnitFog))
+                {
+                    if(Has(Enemy))throw new InvalidOperationException("Missing enemy visibility");
+                    return;
+                }
+                using(var copy=Copy(UnitFog))
+                {
+                    float amount=Read(copy.Value,"Value");
+                    if(amount<0 || amount>1)throw new InvalidOperationException("Invalid unit fog");
+                    state.Flags|=4;
+                    state.HideInFog=amount;
+                }
+            }
+
+            internal bool ApplyFog(StateRecord state)
+            {
+                DisplayFence();
+                bool present=Has(UnitFog);
+                if(present!=((state.Flags & 4)!=0) || !present && Has(Enemy))
+                    throw new InvalidOperationException("Invalid unit fog");
+                if(!present)return false;
+                float amount=state.HideInFog;
+                if(!(amount>=0 && amount<=1))throw new InvalidOperationException("Invalid unit fog");
+                using(var copy=battle.components.Read(debug.Value,Value,UnitFog,"Invalid unit fog"))
+                {
+                    if(Read(copy.Value,"Value")==amount)return false;
+                    N.PutFloat(copy.Value,"Value",amount);
+                    if(battle.unitFogSetter==null)battle.unitFogSetter=NativeLoad.UnitFogSetter();
+                    NativeLoad.WriteUnitFog(battle.unitFogSetter,manager.Value,Value,copy.Value,delegate {
+                        DisplayFence();
+                        if(!Has(UnitFog))throw new InvalidOperationException("Invalid unit fog");
+                    });
+                }
+                using(var actual=battle.components.Read(debug.Value,Value,UnitFog,"Invalid unit fog"))
+                    if(Read(actual.Value,"Value")!=amount)
+                        throw new InvalidOperationException("Unit fog readback mismatch");
+                DisplayFence();
+                return true;
             }
 
             internal float? CaptureBar()
@@ -279,6 +331,7 @@ namespace DnoCoop.Il2Cpp
                 state.RotationZ=Read(v.Value,"z");
                 state.RotationW=Read(v.Value,"w");
                 state.Health=Math.Max(0,Read(hp.Value,"currentHealth"));
+                actor.CaptureFog(ref state);
                 float? bar=actor.CaptureBar();
                 if(bar.HasValue)state.BarFill=bar.Value;
                 summoned=birth && actor.Has(Summoned);
@@ -302,7 +355,14 @@ namespace DnoCoop.Il2Cpp
                     throw new InvalidOperationException("Replica transform readback mismatch");
         }
 
-        internal bool Display(StateRecord state,ulong token)
+        internal bool ApplyBirthFog(StateRecord state,ulong token)
+        {
+            if(host)throw new InvalidOperationException("Invalid unit fog");
+            check();
+            using(var actor=new Actor(this,state.Id,token))return actor.ApplyFog(state);
+        }
+
+        internal bool Display(StateRecord state,ulong token,out bool fogChanged)
         {
             if(host) throw new InvalidOperationException("Host cannot apply replica transform");
             using(var actor=new Actor(this,state.Id,token))
@@ -311,6 +371,7 @@ namespace DnoCoop.Il2Cpp
             using(var rotation=Field(transform.Value,"Rotation",Quaternion))
             using(var v=Field(rotation.Value,"value",Rotation))
             {
+                fogChanged=actor.ApplyFog(state);
                 float scale=Read(transform.Value,"Scale");
                 N.PutFloat(position.Value,"x",state.X);
                 N.PutFloat(position.Value,"y",state.Y);

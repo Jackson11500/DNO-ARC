@@ -206,6 +206,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.ResourceUtility" && name=="EntityContainer")return type+"/CurrentResourceEntityContainer";
             if(type=="Utility.ResourceUtility/CurrentResourceEntityContainer")
                 return name=="IsInitialized"?"System.Boolean":"Unity.Entities.Entity";
+            if(type=="Components.RawComponents.HideUnitInFog" && name=="Value")return "System.Single";
             if(type=="Components.HealthBarReference" && name=="Bar")return "Unity.Entities.Entity";
             if(type=="Components.BarFillPercent" && name=="Value" || name=="underAttackTimerEnd")return "System.Single";
             if(type=="Utility.EnumsStorage.UnitTowerSize" && name=="value__")return "System.Byte";
@@ -404,6 +405,13 @@ namespace DnoCoop.Il2Cpp
                     Active.CrewAccess=true;
                     Active.CrewStarted=false;
                     return (P)6401;
+                }
+                if(type==197)
+                {
+                    bool present=Active.Subject==71 && Active.UnitFogIssue!="missing" && Active.UnitFogIssue!="absent";
+                    if(receiver==(P)2)return (P)(present?6401:6400);
+                    if(receiver==(P)81 && present)return (P)197;
+                    throw new Exception("foreign visibility read");
                 }
                 if(type==137)
                 {

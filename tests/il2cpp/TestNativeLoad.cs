@@ -23,6 +23,7 @@ namespace DnoCoop.Il2Cpp
     struct Entity { internal Type Type; }
     struct Clock { internal byte Speed,Last;internal float Seconds; }
     struct DisplayBar { internal float Value; }
+    struct UnitVisibility { internal float Value; }
     struct DisplayTransform { internal float X,Scale; }
     struct LoadData { internal Wrapper Value; }
     struct LoadSceneData { internal int Index, Mode; }
@@ -39,6 +40,13 @@ namespace DnoCoop.Il2Cpp
                 if(entity.Type!=typeof(T) || clock.Speed!=0 || clock.Last!=4 || clock.Seconds!=5.75f ||
                     Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe clock write");
                 Native.Events+="c";
+                return;
+            }
+            if(typeof(T)==typeof(UnitVisibility))
+            {
+                if(entity.Type!=typeof(T) || ((UnitVisibility)(object)data).Value!=.75f ||
+                    Native.State!=8 || Native.Loading || !Native.Fenced)throw new Exception("unsafe unit fog write");
+                Native.Events+="v";
                 return;
             }
             if(typeof(T)==typeof(DisplayBar))
@@ -138,6 +146,12 @@ namespace DnoCoop.Il2Cpp
                 NativeLoad.WriteTime(setter,Manager,Box(new Entity{Type=typeof(Clock)}),
                     Box(new Clock{Speed=0,Last=4,Seconds=5.75f}),guard);
         }
+        internal static void VerifyVisibility(Action guard)
+        {
+            using(var setter=NativeLoad.UnitFogSetter())
+                NativeLoad.WriteUnitFog(setter,Manager,Box(new Entity{Type=typeof(UnitVisibility)}),
+                    Box(new UnitVisibility{Value=.75f}),guard);
+        }
         internal static void VerifyBar(Action guard)
         {
             using(var setter=NativeLoad.BarSetter())
@@ -195,6 +209,7 @@ namespace DnoCoop.Il2Cpp
                 case "Unity.Entities.EntityManager": return Box(typeof(FakeManager));
                 case "Unity.Entities.Entity": return Box(typeof(Entity));
                 case "Components.SingletonComponents.CurrentSessionTimeSingleton":return Box(typeof(Clock));
+                case "Components.RawComponents.HideUnitInFog": return Box(typeof(UnitVisibility));
                 case "Components.BarFillPercent": return Box(typeof(DisplayBar));
                 case "Unity.Transforms.LocalTransform": return Box(typeof(DisplayTransform));
                 case Raw + "LoadData": return Box(typeof(LoadData));
@@ -565,6 +580,12 @@ namespace DnoCoop.Il2Cpp
             Native.VerifyClock(()=>++timeChecks);
             Check(timeChecks==2 && Native.Pins==0 && Native.Mutations==0 && Native.Events=="c",
                 "clock setter uses the singleton entity overload and preserves elapsed time");
+            Native.Reset("");
+            Native.Fenced=true;
+            int visibilityChecks=0;
+            Native.VerifyVisibility(()=>++visibilityChecks);
+            Check(visibilityChecks==2 && Native.Pins==0 && Native.Mutations==0 && Native.Events=="v",
+                "unit fog setter uses only the existing unit entity and original float");
             Native.Reset("");
             Native.Fenced=true;
             int barChecks=0;

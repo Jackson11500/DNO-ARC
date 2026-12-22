@@ -93,6 +93,13 @@ namespace DnoCoop.Il2Cpp
         bool collecting;
         internal long Births, Retirements, Acks, Captured, Displayed, BarUpdates, HealthDrops, HealthGains;
         internal SessionTrace Trace;
+        bool loggedFog;
+        void AppliedFog(StateRecord state,bool birth)
+        {
+            if(loggedFog || Trace==null)return;
+            loggedFog=true;
+            Trace.Event("unit-fog-applied",new {state.Id,state.Version,birth});
+        }
         internal int LiveCount { get { return checked(units.Count-(int)Retirements); } }
         internal bool Settled
         {
@@ -301,9 +308,12 @@ namespace DnoCoop.Il2Cpp
             int prefab=value.ObjectId;
             check();
             float bornAt=value.State.HostTime;
+            // Preserve the authenticated state across prefab creation.
+            var initial=value.State;
             if (!host) world.ShowInfantry(value);
             check();
             var binding=Bind(high,prefab,enemy,!host);
+            if(!host && battle.ApplyBirthFog(initial,binding.Token))AppliedFog(initial,true);
             binding.BornAt=bornAt;
             binding.Summoned=summoned;
             binding.LastHealth=value.State.Health;
@@ -753,7 +763,10 @@ namespace DnoCoop.Il2Cpp
             check();
             try
             {
-                if(battle.Display(state,generation))
+                bool fogChanged;
+                bool barChanged=battle.Display(state,generation,out fogChanged);
+                if(fogChanged)AppliedFog(state,false);
+                if(barChanged)
                 {
                     ++BarUpdates;
                     if(BarUpdates==1 && Trace!=null)Trace.Event("bar-applied",new {state.Id,state.Version,state.BarFill});
@@ -762,7 +775,8 @@ namespace DnoCoop.Il2Cpp
             catch(Exception error)
             {
                 bool bar=error.Message=="Replica health bar readback mismatch" || error.Message=="Invalid native health bar";
-                if(Trace!=null)Trace.Event(bar?"bar-failed":"transform-failed",new {state.Id,state.Version});
+                bool fog=error.Message=="Invalid unit fog" || error.Message=="Unit fog readback mismatch";
+                if(Trace!=null)Trace.Event(bar?"bar-failed":fog?"unit-fog-failed":"transform-failed",new {state.Id,state.Version});
                 throw;
             }
             if(Displayed==0 && Trace!=null)Trace.Event("transform-applied",new {state.Id,state.Version});

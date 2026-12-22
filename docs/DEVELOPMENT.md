@@ -182,6 +182,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 ## 受伤、治疗和原版血条
 
+房主从本地单位的 Components.RawComponents.HideUnitInFog.Value 取得可见性，覆盖适配层原始标记。敌人缺组件、值越界时停止同步。客机创建后先按本地完整代次在同一单位上确认组件，再经 SetComponentData 写入并读回，成功后才确认出生。后续位姿和暂停沿用此路径，值未变化跳过写入。不放开客机视野计算、目标搜索、伤害或死亡系统。日志 unit-fog-applied 首次记录，unit-fog、unit-fog-readback、missing-fog 区分异常。pose 专项含缺失、越界、写入未生效和代次变化，-ProcessPair 核对首次出生与后续暂停的写入次数。实际原版组件范围、渲染器和选择系统仍需实测。
+
 冻结和战斗共用 HealthBarReference.Bar 查找本机的显示实体。房主有原版条时采集 BarFillPercent.Value，沿用现有 StateRecord.BarFill。血条比例可能与当前生命值除以 100 不同。无引用时沿用既有采样，客机缺条或空引用时跳过显示写入。只修改客机已有的显示组件，不写 Health，不触发伤害和治疗。检查范围、目标存活、完整代次、类型及可选 Parent，写入前后复查引用和所属单位。与现值相同时省略写入。
 
 观察首次 bar-applied、会话结束 barUpdates、失败 bar-failed 及 unit-bar、bar-readback。-Scenario bar 在接收初始暂停帧后再注入故障，覆盖错绑、父对象不符、换代、缺失组件和写回不生效。-ProcessPair 同时检查友军与敌军的独立数值。仍需确认真实血条创建时序、父级结构、泛型实例及渲染刷新，尚未安装游戏回调。

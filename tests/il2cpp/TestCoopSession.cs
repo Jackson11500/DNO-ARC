@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id==197 || id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -99,6 +99,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.EnumsStorage.UnitTowerSize")return (IntPtr)136;
             if(type=="Components.RawComponents.FightComponents.UnitQueueCommand")return (IntPtr)139;
             if(type=="Components.WallMergeGroup")return (IntPtr)131;
+            if(type=="Components.RawComponents.HideUnitInFog")return (IntPtr)197;
             if(type=="Components.HealthBarReference")return (IntPtr)137;
             if(type=="Components.BarFillPercent")return (IntPtr)138;
             if(type=="Components.Health")return (IntPtr)12;
@@ -636,6 +637,11 @@ namespace DnoCoop.Il2Cpp
             }
             if(v>=881 && v<=883)return Number(Active.HudCopies[value][Array.IndexOf(hud,name)]);
             if(v>=860 && v<=867)return StockField(v,name);
+            if(v==197 && name=="Value")
+            {
+                scalar=Active.UnitFogIssue=="range"?1.25f:Active.UnitFog;
+                return (IntPtr)17;
+            }
             if(v==137 && name=="Bar")return (IntPtr)(Active.LiveBar?891:851);
             if(v==891 && name=="m_RawData")
                 return (IntPtr)(long)(Active.BarFault=="self"?Active.UnitGeneration(Active.Subject):
@@ -707,6 +713,8 @@ namespace DnoCoop.Il2Cpp
         internal static float Float(IntPtr value){if(value!=(IntPtr)17)throw new Exception();return scalar;}
         internal static void PutFloat(IntPtr obj,string name,float value)
         {
+            if(obj==(IntPtr)197 && name=="Value" && !Active.Host && Active.Subject==71)
+            {Active.NextUnitFog=value;return;}
             if(obj==(IntPtr)138 && name=="Value" && !Active.Host && Active.LiveBar)
             {Active.NextBar=value;return;}
             if(Active.Host || (obj!=(IntPtr)14 && obj!=(IntPtr)16))throw new Exception("unsafe component write");
@@ -864,6 +872,24 @@ namespace DnoCoop.Il2Cpp
             d.Paused=d.SavedSpeed==951;
             if(d.DriftOnPause)++d.Tick;
             if(d.ClockFault=="write-drift")++d.Version;
+            fence();
+        }
+        internal static Native.Ref UnitFogSetter()
+        {
+            if(Native.Active.Host || ++Native.Active.UnitFogSetters!=1)throw new Exception("unit fog method lifetime");
+            return new Native.Ref((IntPtr)884);
+        }
+        internal static void WriteUnitFog(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
+        {
+            var d=Native.Active;
+            if(setter.Value!=(IntPtr)884 || manager!=(IntPtr)2 || entity!=(IntPtr)11 || value!=(IntPtr)197 ||
+                d.Host || d.Subject!=71 || !d.Enemy || d.CurrentBoundary!=RootBoundary.Simulation ||
+                !d.Replica.FrozenAndBound || !d.Replica.IsolatedAtBoundary || d.LocalSteps!=0)
+                throw new Exception("unsafe unit fog invocation");
+            fence();
+            ++d.UnitFogWrites;
+            if(d.UnitFogIssue!="ignored")d.UnitFog=d.NextUnitFog;
+            if(d.UnitFogIssue=="drift")++d.Version;
             fence();
         }
         internal static Native.Ref BarSetter()
@@ -1219,6 +1245,9 @@ static partial class TestCoopSession
         public ulong Subject;
         public int Writes,Built;
         internal bool LiveBars,LiveBar;
+        internal float UnitFog,NextUnitFog;
+        internal int UnitFogWrites,UnitFogSetters;
+        internal string UnitFogIssue;
         internal string BarFault;
         internal float NextBar;
         internal int BarWrites,BarSetters;
@@ -1374,7 +1403,7 @@ static partial class TestCoopSession
         public bool InfantryPrefab(int objectId,out bool enemy){enemy=objectId==19;return objectId==19 || objectId==17;}
         StateRecord EnemyState()
         {
-            return new StateRecord{Id=71,Version=1,HostTime=Sample,Health=EnemyHp,Flags=5,
+            return new StateRecord{Id=71,Version=1,HostTime=Sample,Health=EnemyHp,Flags=1,
                 X=83,Y=2,Z=2,BarFill=EnemyHp/100,RotationW=1};
         }
         public void CollectChanges(Action<SpawnRecord> birth,Action<ulong,ulong> retire)
@@ -1441,7 +1470,7 @@ static partial class TestCoopSession
         {
             if(!Host || !Bound || !Released)throw new Exception("capture before binding");
             if(!OmitUnit && Friendly!=0 && slice.Contains(42UL))yield return new StateRecord{Id=42,HostTime=Sample,Flags=1,BarFill=Hp/100};
-            if(Enemy && slice.Contains(71UL))yield return new StateRecord{Id=71,HostTime=Sample,Flags=5,BarFill=EnemyHp/100};
+            if(Enemy && slice.Contains(71UL))yield return new StateRecord{Id=71,HostTime=Sample,Flags=1,BarFill=EnemyHp/100};
             if(Recruit && slice.Contains(420UL))yield return new StateRecord{Id=420,HostTime=Sample,Flags=1,BarFill=1};
         }
         public ulong UnitGeneration(ulong id) {
@@ -2064,13 +2093,13 @@ static partial class TestCoopSession
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && drivers.All(d=>d.IndexItems!=null && d.IndexItems.Length==(d.OpeningBuilding?2:1)) &&
                 drivers.All(d=>d.TimeSetters==1) &&
-                Native.Pins-Native.ComponentPins==4*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters) && drivers[0].PagePins<=1 &&
+                Native.Pins-Native.ComponentPins==4*players+3*(players-1)+drivers[0].PagePins+drivers.Sum(d=>d.TransformSetters+d.BarSetters+d.UnitFogSetters) && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 drivers[0].StockDisposals==6 && drivers[0].StockSlot==-1 && drivers[0].StockCopies>=6 &&
                 drivers.Skip(1).All(d=>d.StockDirectories==0) &&
                 drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
-                Native.ComponentPins<=7+players*(23+NativeBattle.SkillComponents.Length),
+                Native.ComponentPins<=7+players*(24+NativeBattle.SkillComponents.Length),
                 "one world, clock singleton, clock setter and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("running-",StringComparison.Ordinal))
             {
@@ -2092,6 +2121,39 @@ static partial class TestCoopSession
                 Check(!s.Running && d.TimeChanges==1 && d.LocalSteps==steps && !d.GameQuery &&
                     File.ReadAllText(s.TracePath).Contains("running-world-lost"),
                     "never resume or write to a retired game "+fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("unitfog-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                string issue=fault.Substring(8);
+                bool hostFault=issue=="missing" || issue=="range";
+                if(hostFault)h.UnitFogIssue=issue;
+                else g.UnitFogIssue=issue;
+                h.UnitFog=.75f;
+                h.Born=true;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before enemy arrives");
+                if(issue=="ok")
+                {
+                    Wait(()=>g.EnemySamples>=2,poll);
+                    Check(g.UnitFog==.75f && g.UnitFogWrites==1 && h.UnitFogWrites==0 &&
+                        g.UnitFogSetters==1 && g.LocalSteps==0,"spawn before motion and unchanged visibility");
+                    h.UnitFog=.125f;
+                    h.Sample=1;
+                    Wait(()=>g.UnitFog==.125f,poll);
+                    Check(g.UnitFogWrites==2 && g.LocalSteps==0 && g.UnitFogSetters==1,
+                        "live enemy visibility from the original component");
+                }
+                else
+                {
+                    int slot=hostFault?0:1;
+                    Abort(()=>Wait(()=>g.EnemySamples>0,poll),drivers[slot],fault);
+                    string log=File.ReadAllText(sessions[slot].TracePath);
+                    Check(log.Contains(issue=="missing"?"missing-fog":issue=="ignored"?"unit-fog-readback":
+                        issue=="drift"?"stale-combat-entity":"unit-fog") && h.UnitFogWrites==0 &&
+                        g.UnitFogWrites==(issue=="drift" || issue=="ignored"?1:0) && g.LocalSteps==0 &&
+                        g.EnemySamples==0 && (!hostFault || !g.Enemy),"no play after invalid enemy visibility "+issue);
+                }
                 return;
             }
             // Drain the initial paused sample before attributing a display to a live update.
@@ -2918,6 +2980,9 @@ static partial class TestCoopSession
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
+        if(focus==null || focus=="pose")
+            foreach(string issue in new[]{"ok","missing","range","absent","ignored","drift"})
+                Run(2,"unitfog-"+issue);
         if(focus==null || focus=="pose")
             foreach(string issue in new[]{"ok","before","after","gone","position","rotation","scale"})
                 Run(2,"pose-"+issue);

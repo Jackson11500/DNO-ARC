@@ -155,6 +155,7 @@ if($Members){
         'Door407.DOTS.Core.Runtime.Components|Door407.DOTS.Core.Runtime.Components.ObjectId|field|value||System.Int32',
         'Door407.DOTS.Core.Runtime.Components|Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton|field|PrefabsMap||Unity.Collections.NativeParallelHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Unity.Entities.Entity>',
         'DNO.Main|Components.Health|field|underAttackTimerEnd||System.Single',
+        'DNO.Main|Components.RawComponents.HideUnitInFog|field|Value||System.Single',
         'DNO.Main|Components.HealthBarReference|field|Bar||Unity.Entities.Entity',
         'DNO.Main|Components.BarFillPercent|field|Value||System.Single',
         'DNO.Main|Components.RawComponents.Orientation|field|value||Utility.EnumsStorage.OrientationType',

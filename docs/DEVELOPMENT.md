@@ -128,6 +128,10 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 观察首次 bar-applied、会话结束 barUpdates、失败 bar-failed 及 unit-bar、bar-readback。-Scenario bar 在接收初始暂停帧后再注入故障，覆盖错绑、父对象不符、换代、缺失组件和写回不生效。-ProcessPair 同时检查友军与敌军的独立数值。仍需确认真实血条创建时序、父级结构、泛型实例及渲染刷新，尚未安装游戏回调。
 
+## 同一世界中的对局切换
+
+Unity 的默认世界可能跨地图复用。客机通知启动完成前、双方开始处理对局前、每次模拟边界处理排队指令前和房主执行一步后，检查本端原版游戏是否仍有效。EntityManager.Version 变化时重新读取唯一的 GameRunningSingleton，核对完整实体代次和 BeginGameWorldUnloadingSingleton。两端编号各自保存，不互相比较。丢失本局后队列失效，关停时不得向替代世界补写暂停。首次绑定记录 running-world-bound，异常记录 running-world-lost 或 unexpected-unload。仍需实测原版在过场、暂停和载入完成后是否保持同一运行实体。
+
 ## 移动、攻击移动和巡逻
 
 单兵直接点地时若原版未给出编队预览，双方从本机已绑定的存活友军读取当前分组，并再次核对实体代次。单人宽度和人数均为 1，密度暂用 0.5，待实机核对。拖拽朝向、多选和未解析的分组不做推断。双进程回归在冻结时依次从双方原版命令替身点地，恢复后房主按最后接受的目标推进替身坐标，客机仅接收。该检查未覆盖原生寻路、入队作业或游戏界面的实际输入拦截。

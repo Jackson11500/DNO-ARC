@@ -411,6 +411,7 @@ namespace DnoCoop.Il2Cpp
             if(clockWriteFailed && clock!=null && clock.Frozen)return;
             // Disposal after a world transition cannot write into a new world.
             if(disposed && (Thread.CurrentThread.ManagedThreadId!=owner || driver.CurrentBoundary!=RootBoundary.Simulation ||
+                game.Unloaded || native.GameEnded ||
                 !driver.OwnsWorld ||
                 !frame.HasValue || driver.WorldSequence!=frame.Value.World || driver.SimulatedSteps!=simulated ||
                 !driver.Armed(host,selected.Freeze()) || !native.MatchesWorld || (!host && (driver.Replica!=replica ||
@@ -479,6 +480,7 @@ namespace DnoCoop.Il2Cpp
         {
             if(!confirmed) throw new InvalidOperationException("Unconfirmed world");
             CheckFrozen();
+            native.CheckPlaying();
             frozenUnits=null;
             frozenFog=null;
             var initial=loading.TimeState;
@@ -556,6 +558,7 @@ namespace DnoCoop.Il2Cpp
                     }
                     else if(replica.PartyStarted)
                     {
+                        native.CheckPlaying();
                         loading.ConfirmStarted();
                         trace.Mark("replica-started");
                     }
@@ -787,7 +790,8 @@ namespace DnoCoop.Il2Cpp
                     return;
                 }
                 CheckOwnership();
-                if(host) native.CheckWorld();
+                trace.Stage="running-world";
+                native.CheckPlaying();
                 if(Running)
                 {
                     pings.Prepare();
@@ -856,7 +860,7 @@ namespace DnoCoop.Il2Cpp
                     if(driver.TryAdvanceHostStep()) ++simulated;
                     trace.Steps=simulated;
                     CheckOwnership();
-                    native.CheckWorld();
+                    native.CheckPlaying();
                 }
                 if(watch.ElapsedMilliseconds>=nextSummary)
                 {

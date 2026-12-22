@@ -226,6 +226,74 @@ namespace DnoCoop.Il2Cpp
             if(!MatchesWorld)throw new InvalidOperationException("Native world replaced");
         }
 
+        const string ActiveGame="Components.SingletonComponents.GameRunningSingleton";
+        const string Unloading="Components.SingletonComponents.BeginGameWorldUnloadingSingleton";
+        N.SingletonReader gameMarkers;
+        ulong runningToken;
+        int runningRevision;
+        internal bool GameEnded {get;private set;}
+
+        // The menu and the next map can share a Unity World. Follow the
+        // marker's full entity generation across structural changes. Keep
+        // neither a borrowed query nor a boxed component between boundaries.
+        internal void CheckPlaying()
+        {
+            string stage="owner";
+            try
+            {
+                CheckWorld();
+                if(GameEnded || hooks.Game.Unloaded)throw new InvalidOperationException("World already unloaded");
+                P world=Handle;
+                using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class(Manager))))
+                {
+                    P m=manager.Value;
+                    stage="manager";
+                    if(N.ValueCall(m,"get_World")!=world)throw new InvalidOperationException("Foreign game manager");
+                    int revision=N.Int(N.ValueCall(m,"get_Version"));
+                    if(runningToken!=0 && runningRevision==revision)return;
+                    if(gameMarkers==null)
+                    {
+                        N.ExactMethod(N.Class("Unity.Entities.EntityQuery"),"GetSingletonEntity",false,"Unity.Entities.Entity");
+                        gameMarkers=new N.SingletonReader();
+                    }
+                    stage="unloading";
+                    if(gameMarkers.Count(m,Unloading)!=0)throw new InvalidOperationException("Game unload requested");
+                    stage="running";
+                    ulong token;
+                    P query=gameMarkers.Open(m,ActiveGame);
+                    N.Ref holder=null;
+                    try
+                    {
+                        holder=new N.Ref(query);
+                        if(N.Int(N.ValueCall(holder.Value,"CalculateEntityCount"))!=1)
+                            throw new InvalidOperationException("No unique running game");
+                        using(var entity=new N.Ref(N.ExactObject(N.ValueCall(holder.Value,"GetSingletonEntity"),
+                            N.Class("Unity.Entities.Entity"))))
+                            token=N.ReadUInt64(N.Field(entity.Value,"m_RawData"));
+                    }
+                    finally
+                    {
+                        try {N.ValueCall(query,"Dispose");}
+                        finally {if(holder!=null)holder.Dispose();}
+                    }
+                    stage="generation";
+                    if(token==0 || runningToken!=0 && token!=runningToken ||
+                        N.Int(N.ValueCall(m,"get_Version"))!=revision || N.ValueCall(m,"get_World")!=world)
+                        throw new InvalidOperationException("Running game changed");
+                    CheckWorld();
+                    if(runningToken==0)trace.Event("running-world-bound",new {tick=hooks.CompletedTick,revision});
+                    runningToken=token;
+                    runningRevision=revision;
+                }
+            }
+            catch
+            {
+                GameEnded=true;
+                trace.Event("running-world-lost",new {stage,tick=hooks.CompletedTick});
+                throw;
+            }
+        }
+
         void Pin()
         {
             Guard();

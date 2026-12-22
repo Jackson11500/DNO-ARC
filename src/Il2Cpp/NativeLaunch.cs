@@ -177,9 +177,16 @@ namespace DnoCoop.Il2Cpp
         public int? FrozenRevision {get{return host && authority!=null?authority.FrozenRevision:null;}}
         public bool SchedulingFrozen {get{return host?authority!=null && authority.SchedulingFrozen:guest.SchedulingFrozen;}}
 
+        bool reportedWorldLoss;
         bool ContentReady()
         {
-            return Owner && !stopping && !stopped && !detached && game.Armed(host,selected.Freeze()) &&
+            if(!Owner || stopping || stopped || detached)return false;
+            if(session!=null && session.WorldSubmitted && game.Unloaded)
+            {
+                if(!reportedWorldLoss){reportedWorldLoss=true;Report("unexpected-unload");}
+                return false;
+            }
+            return game.Armed(host,selected.Freeze()) &&
                 game.WorldBinding==binding && binding.Matches() && game.DecoderVerified && game.InputIntercepted &&
                 (host ? game.CaptureContractVerified : filters.SessionHooks==this && filters.InstalledFor(guest));
         }

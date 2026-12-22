@@ -17,6 +17,12 @@ namespace DnoCoop.Il2Cpp
         {
             internal int Count(P manager,string marker)
             {
+                if(marker=="Components.SingletonComponents.BeginGameWorldUnloadingSingleton")
+                {
+                    if(manager!=(P)2 || Active.CurrentBoundary!=RootBoundary.Simulation || Active.GameQuery)
+                        throw new Exception("unsafe game marker check");
+                    return Active.GameFault=="unloading"?1:0;
+                }
                 if(manager!=(P)2 || Active.InQuery || Active.InArray || Active.StockSlot!=-1 ||
                     !Active.Frozen || Active.CurrentBoundary!=RootBoundary.Simulation ||
                     !Active.Host && (!Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0))
@@ -26,6 +32,14 @@ namespace DnoCoop.Il2Cpp
 
             internal P Open(P manager,string component)
             {
+                if(component=="Components.SingletonComponents.GameRunningSingleton")
+                {
+                    if(manager!=(P)2 || Active.GameQuery || Active.CurrentBoundary!=RootBoundary.Simulation ||
+                        !Active.Host && (Active.LocalSteps!=0 || !Active.Replica.PartyStarted && Active.World.Starts==0))
+                        throw new Exception("unsafe game identity query");
+                    Active.GameQuery=true;
+                    return (P)964;
+                }
                 if(component==ClockType)
                 {
                     if(Active.ClockOpen || manager!=(P)2 || Active.CurrentBoundary!=RootBoundary.Simulation)

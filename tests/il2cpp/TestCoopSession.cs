@@ -130,7 +130,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)691 && value==(IntPtr)692 || type==(IntPtr)681 && value==(IntPtr)685 ||
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)11 && (int)value>=940 && (int)value<=942)return value;
-            if(type==(IntPtr)11 && value==(IntPtr)932)return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)932 || value==(IntPtr)965))return value;
             if(type==(IntPtr)142 && (int)value>=951 && (int)value<=954)return value;
             if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
@@ -225,6 +225,20 @@ namespace DnoCoop.Il2Cpp
                 if(Active.PopulationFault=="version")++Active.Version;
                 return Number(Active.PopulationFault=="negative"?-1:Active.People);
             }
+            if(value==(IntPtr)964)
+            {
+                if(!Active.GameQuery)throw new Exception("game marker query already released");
+                if(name=="CalculateEntityCount")return Number(Active.GameFault=="missing"?0:1);
+                if(name=="GetSingletonEntity")return (IntPtr)965;
+                if(name=="Dispose")
+                {
+                    Active.GameQuery=false;
+                    ++Active.GameReads;
+                    if(Active.GameFault=="drift")++Active.Version;
+                    return IntPtr.Zero;
+                }
+                throw new Exception("unknown marker query");
+            }
             if(value==(IntPtr)931)return ClockQuery(name);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)940)return Active.CrewFault=="gone" || Active.CrewFault=="killed"?IntPtr.Zero:(IntPtr)1;
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && args[0]==(IntPtr)932)
@@ -299,6 +313,7 @@ namespace DnoCoop.Il2Cpp
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
             }
+            if(v==965 && name=="m_RawData")return (IntPtr)(Active.GameFault=="changed"?965:Active.Host?966:967);
             if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
             if(v>=951 && v<=954 && name=="value__")return value;
             if(v==140 && name=="timeSpeed")return (IntPtr)Active.NextSpeed;
@@ -743,6 +758,9 @@ static partial class TestCoopSession
             ++Aligned;
         }
         public bool DecoderVerified {get;set;}
+        internal string GameFault;
+        internal bool GameQuery;
+        internal int GameReads;
         public bool Unloaded {get;set;}
         public bool CanRelease {get{return Unloaded;}}
         internal bool MenuBusy,FailStop;
@@ -1662,6 +1680,28 @@ static partial class TestCoopSession
                 drivers.All(d=>d.ClockClosed==1 && !d.ClockOpen) && drivers.Skip(1).All(d=>d.ClockReads==2) &&
                 Native.ComponentPins<=7+players*(23+NativeBattle.SkillComponents.Length),
                 "one world, clock singleton, clock setter and one entity array per peer, one job drain, one load, disabled fog system and two matched buffers per guest");
+            if(fault!=null && fault.StartsWith("running-",StringComparison.Ordinal))
+            {
+                int i=fault.StartsWith("running-host-",StringComparison.Ordinal)?0:1;
+                var d=drivers[i];
+                var s=sessions[i];
+                int reads=d.GameReads;
+                var steps=d.LocalSteps;
+                s.Boundary();
+                Check(reads>0 && d.GameReads==reads && !d.GameQuery,"unchanged world reuses marker "+fault);
+                ++d.Version;
+                s.Boundary();
+                Check(d.GameReads==reads+1 && !d.GameQuery,"structural change verifies active world "+fault);
+                Check(s.RequestTime(SessionTimeAction.Resume),"queue input before loss "+fault);
+                d.GameFault=fault.Split('-')[2];
+                if(d.GameFault=="retired")d.Unloaded=true;
+                else ++d.Version;
+                Abort(s.Boundary,d,fault);
+                Check(!s.Running && d.TimeChanges==1 && d.LocalSteps==steps && !d.GameQuery &&
+                    File.ReadAllText(s.TracePath).Contains("running-world-lost"),
+                    "never resume or write to a retired game "+fault);
+                return;
+            }
             // Drain the initial paused sample before attributing a display to a live update.
             if(fault!=null && (fault.StartsWith("bar-",StringComparison.Ordinal) || fault.StartsWith("pose-",StringComparison.Ordinal)))
                 Wait(()=>drivers[1].Displayed>0,poll);
@@ -2533,7 +2573,12 @@ static partial class TestCoopSession
             {
                 Run(2,"schedule-"+role+"-waiting");
                 Run(2,"schedule-"+role+"-drop");
+                Run(2,"running-"+role+"-retired");
+                Run(2,"running-"+role+"-changed");
             }
+            Run(2,"running-host-unloading");
+            Run(2,"running-guest-missing");
+            Run(2,"running-guest-drift");
             Run(2,"frame-step");
             Run(3,"frame-late");
             Run(3,"frame-schema");

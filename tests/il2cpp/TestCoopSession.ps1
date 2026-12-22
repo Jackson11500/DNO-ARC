@@ -47,6 +47,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeFogView.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeFogSource.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeSelection.cs'
 $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
@@ -133,6 +134,7 @@ if($Members){
         'UnityEngine.CoreModule|UnityEngine.ComputeBuffer|method|get_stride|0|System.Int32',
         'UnityEngine.CoreModule|UnityEngine.ComputeBuffer|method|SetData|4|System.Void|System.Array data, System.Int32 managedBufferStartIndex, System.Int32 computeBufferStartIndex, System.Int32 count',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|GetSubArray|2|#23405|System.Int32 start, System.Int32 length',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|CopyTo|1|System.Void|#33769 array',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|CopyFrom|1|System.Void|#33769 array',
         'mscorlib|System.Runtime.InteropServices.Marshal|static method|Copy|4|System.Void|System.IntPtr source, System.Int32[] destination, System.Int32 startIndex, System.Int32 length',
         'UnityEngine.ManagedKernelModule|Unity.Jobs.JobHandle|method|Complete|0|System.Void',

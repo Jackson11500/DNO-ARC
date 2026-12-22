@@ -8,15 +8,10 @@ using N=DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
-    // Complete the native fog dependency before lending the lists. The
-    // replica updates only the two display grids and their renderer binding.
-    internal interface IVisibilitySource
+    // Replica display and independent readback, never native simulation.
+    internal interface IVisibilityWorld
     {
         void ReadVisibility(int offset,int count,out IReadOnlyList<int> explored,out IReadOnlyList<int> visible);
-    }
-
-    internal interface IVisibilityWorld : IVisibilitySource
-    {
         void PresentVisibility(FogRecord region,bool verifyRenderer);
     }
 
@@ -117,7 +112,7 @@ namespace DnoCoop.Il2Cpp
             trace.Mark("frozen-fog-uploaded",new {cells=visible.Length});
         }
 
-        internal void Verify(string phase,bool host,IVisibilitySource world,Action check,SessionTrace trace)
+        internal void Verify(string phase,bool host,IVisibilityWorld world,Action check,SessionTrace trace)
         {
             IReadOnlyList<int> history,live;
             trace.Mark("check-frozen-fog",new {phase,cells=visible.Length});
@@ -158,15 +153,14 @@ namespace DnoCoop.Il2Cpp
     {
         readonly uint epoch;
         readonly int cells;
-        readonly IVisibilitySource world;
-        readonly IVisibilityWorld display;
+        readonly IVisibilityWorld world;
         readonly Action check;
         readonly SessionTrace trace;
         readonly FogSender sender;
         readonly FogVersions versions;
         readonly Queue<FogRecord> pending=new Queue<FogRecord>();
 
-        internal VisibilitySession(bool host,uint epoch,MapReplica baseline,IVisibilitySource world,
+        internal VisibilitySession(bool host,uint epoch,MapReplica baseline,IVisibilityWorld world,
             Action check,SessionTrace trace)
         {
             this.epoch=epoch;
@@ -177,8 +171,7 @@ namespace DnoCoop.Il2Cpp
             if(host)sender=new FogSender(baseline.Explored,baseline.Visible);
             else
             {
-                display=world as IVisibilityWorld;
-                if(display==null)throw new InvalidOperationException("Replica fog system changed");
+                if(world==null)throw new InvalidOperationException("Replica fog system changed");
                 versions=new FogVersions(cells);
             }
         }
@@ -211,15 +204,15 @@ namespace DnoCoop.Il2Cpp
             check();
         }
 
-        internal void Boundary(UdpTransport transport)
+        internal void Boundary(UdpTransport transport,NativeFogSource source=null)
         {
             IReadOnlyList<int> explored,visible;
             if(sender!=null)
             {
                 int credits=128-transport.ReliableQueued(Channel.Bootstrap);
                 if(credits<=0)return;
-                Read(0,cells,out explored,out visible);
-                foreach(var region in sender.Capture(explored,visible,credits))
+                if(source==null)throw new InvalidOperationException("Host fog system changed");
+                foreach(var region in source.Capture(sender,credits))
                 {
                     transport.Send(Channel.Bootstrap,Protocol.Encode(new Packet {
                         Kind=MessageKind.Fog,Epoch=epoch,Fog=region },6));
@@ -235,7 +228,7 @@ namespace DnoCoop.Il2Cpp
                     var region=pending.Dequeue();
                     // Compare the rendered data to the original packet, even
                     // if a binding retains or mutates its own staging arrays.
-                    display.PresentVisibility(new FogRecord { Version=region.Version,TotalCells=cells,
+                    world.PresentVisibility(new FogRecord { Version=region.Version,TotalCells=cells,
                         Offset=region.Offset, Explored=(int[])region.Explored.Clone(),
                         Visible=(int[])region.Visible.Clone() },trace.FogRegions==0);
                     Read(region.Offset,region.Visible.Length,out explored,out visible);

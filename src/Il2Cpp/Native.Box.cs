@@ -45,7 +45,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         // Copy an IL2CPP-owned Int32[] through its runtime's exact Marshal
-        // overload. The source remains pinned by the caller for this call.
+        // overload. The source stays rooted by the caller for this call.
         internal static int[] CopyFog(P array,int cells)
         {
             P method=ExactMethod(Class("System.Runtime.InteropServices.Marshal"),"Copy",true,"System.Void",
@@ -54,6 +54,13 @@ namespace DnoCoop.Il2Cpp
             if(cells<1 || cells>4194304 || Int(Call(array,"get_Length"))!=cells)
                 throw new InvalidOperationException("Invalid native fog grid");
             var result=new int[cells];
+            CopyFogInto(method,array,result);
+            return result;
+        }
+
+        static void CopyFogInto(P method,P array,int[] result)
+        {
+            int cells=result.Length;
             fixed(int* target=result)
             {
                 P error,destination=(P)target;
@@ -66,7 +73,42 @@ namespace DnoCoop.Il2Cpp
                 il2cpp_runtime_invoke(method,P.Zero,args,out error);
                 if(error!=P.Zero)throw new InvalidOperationException("Native fog copy failed");
             }
-            return result;
+        }
+
+        // Reuse one IL2CPP Int32[] for every equal sized page of both
+        // layers. The caller supplies its own per-layer CoreCLR page.
+        internal sealed class FogPage : IDisposable
+        {
+            readonly P mapType,read,copy;
+            readonly Ref array;
+            readonly int length;
+
+            internal FogPage(P slice,int cells)
+            {
+                if(cells<1 || cells>131072)throw new InvalidOperationException("Invalid native fog grid");
+                length=cells;
+                mapType=ObjectClass(slice);
+                read=ExactMethod(mapType,"CopyTo",false,"System.Void","System.Int32[]");
+                copy=ExactMethod(Class("System.Runtime.InteropServices.Marshal"),"Copy",true,"System.Void",
+                    "System.Int32[]","System.Int32","System.IntPtr","System.Int32");
+                if(ParameterClass(read,0)!=ParameterClass(copy,0))
+                    throw new InvalidOperationException("Invalid native fog grid");
+                array=new Ref(Need(il2cpp_array_new(Class("System.Int32"),(UIntPtr)(uint)length),"fog page"));
+            }
+
+            internal void Read(P slice,int[] destination)
+            {
+                P value=ExactObject(array.Value,ParameterClass(read,0)),error;
+                ExactObject(slice,mapType);
+                if(destination.Length!=length || Int(Call(value,"get_Length"))!=length ||
+                    !Bool(ValueCall(slice,"get_IsCreated")) || Int(ValueCall(slice,"get_Length"))!=length)
+                    throw new InvalidOperationException("Invalid native fog grid");
+                il2cpp_runtime_invoke(read,Unbox(slice),&value,out error);
+                if(error!=P.Zero)throw new InvalidOperationException("Native fog copy failed");
+                CopyFogInto(copy,value,destination);
+            }
+
+            public void Dispose(){array.Dispose();}
         }
 
         // The caller owns only the managed transfer array and the boxed

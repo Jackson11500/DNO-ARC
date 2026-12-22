@@ -114,7 +114,7 @@ static partial class TestCoopSession
                 (host ? d.Started==1 && d.Captures==1 && d.Loads==0 && d.Readbacks==0 :
                 d.Started==0 && d.Captures==0 && d.Loads==1 && d.Readbacks==1 && d.Received!=null && d.World.Starts==1),
                 "one frozen world transfer and party start");
-            Check(host?d.FogFences==3 && d.FogUploads==0:d.FogFences==0 && d.FogReads==2 &&
+            Check(host?d.FogFences>=3 && d.FogUploads==0:d.FogFences==0 && d.FogReads==2 &&
                 d.FogRefresh==1 && d.FogUploads==2 && d.RenderVisible[2]==1 && d.RenderExplored[0]==1,
                 "both frozen fog layers confirmed before first shared operation");
             SharedTown(d,tick);

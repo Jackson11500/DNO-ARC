@@ -27,7 +27,7 @@ namespace DnoCoop.Il2Cpp
 
     // The game supplies content and the installed input interceptors. It
     // cannot declare a root boundary, clock tick or successful simulation.
-    internal interface INativeMapWorld : IBattleWorld, ITownWorld, IVisibilitySource
+    internal interface INativeMapWorld : IBattleWorld, ITownWorld
     {
         bool Armed(bool host, LobbySelection selection);
         bool InputIntercepted { get; }
@@ -89,6 +89,7 @@ namespace DnoCoop.Il2Cpp
         MapReplica.Visual[] frozenUnits;
         FrozenVisibility frozenFog;
         NativeFogView fogView;
+        NativeFogSource fogSource;
         ulong simulated;
         readonly WorldFiles files;
         readonly int saveVersion, fogCells;
@@ -289,7 +290,7 @@ namespace DnoCoop.Il2Cpp
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
             if(!host && !confirmed)frozenFog.Apply(files.Baseline,fogView,trace);
-            frozenFog.Verify(phase,host,host?(IVisibilitySource)game:fogView,CheckFrozen,trace);
+            frozenFog.Verify(phase,host,fogView,CheckFrozen,trace);
         }
 
         void CaptureHost()
@@ -481,9 +482,9 @@ namespace DnoCoop.Il2Cpp
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
                 ()=>native.Handle) { Trace=trace };
             town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening);
-            if(!host)fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);
-            visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,
-                host?(IVisibilitySource)game:fogView,CheckOwnership,trace);
+            if(host)fogSource=new NativeFogSource(driver.WorldBinding,fogCells,CheckOwnership);
+            else fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);
+            visibility=new VisibilitySession(host,selected.Epoch,files.Baseline,fogView,CheckOwnership,trace);
             VerifyFrozenUnits("hello");
             files.ReleaseBaseline();
             CheckFrozen();
@@ -656,7 +657,7 @@ namespace DnoCoop.Il2Cpp
                 pings.Boundary(watch.Elapsed.TotalSeconds,CanControl());
                 CheckOwnership();
                 trace.Stage="visibility";
-                visibility.Boundary(play.Transport);
+                visibility.Boundary(play.Transport,fogSource);
                 trace.Stage="clock";
                 clock.Boundary();
                 trace.Stage="unit-lifecycle";
@@ -794,6 +795,7 @@ namespace DnoCoop.Il2Cpp
         {
             try
             {
+                if(fogSource!=null)fogSource.Dispose();
                 if(fogView!=null)fogView.Dispose();
                 if(pings!=null)pings.Dispose();
                 if(inputReader!=null)inputReader.Dispose();

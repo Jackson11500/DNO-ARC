@@ -22,8 +22,39 @@ namespace DnoCoop.Il2Cpp
             if(member=="FogMapDynamic")return (P)682;
             throw new Exception(member);
         }
+        internal sealed class FogPage : IDisposable
+        {
+            readonly TestCoopSession.Driver owner=Active;
+            readonly Ref scratch;
+            readonly int length;
+
+            internal FogPage(P view,int length)
+            {
+                if(!owner.Host || owner.FogFences==0 || length<1 || length>NativeFogSource.PageCells)
+                    throw new Exception("bad page allocation");
+                scratch=new Ref((P)697);
+                this.length=length;
+                ++owner.PageAllocations;
+                ++owner.PagePins;
+            }
+            internal void Read(P view,int[] target)
+            {
+                bool live=view==(P)682 || view==(P)686;
+                int i=live?1:0;
+                if(owner!=Active || !owner.Host || scratch.Value==P.Zero || target.Length!=length ||
+                    ((int)view>=685 && length!=owner.FogLengths[i]))throw new Exception("foreign or stale fog page");
+                int start=(int)view>=685?owner.FogStarts[i]:0;
+                if(owner.FogFault=="page-copy")throw new InvalidOperationException("Native fog copy failed");
+                Array.Copy(live?owner.Visible:owner.Explored,start,target,0,length);
+                owner.PageCells+=length;
+                if(owner.FogFault=="page-world")owner.Pointer=(P)90;
+            }
+            public void Dispose(){scratch.Dispose();--owner.PagePins;}
+        }
         internal static P FogObject(P value,string name)
         {
+            if(Active.Host && value==(P)690 && name=="get_World" && Active.CurrentBoundary==RootBoundary.Simulation)
+                return Active.Pointer;
             if(Active.Host || !Active.Bound || Active.LocalSteps!=0 ||
                 Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Replica.IsolatedAtBoundary)
                 throw new Exception("unsafe replica fog call");
@@ -87,7 +118,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(member=="get_Length" && (int)value>=685)return (P)Active.FogLengths[i];
             if(member=="get_IsCreated")return (P)(live && Active.FogFault=="disposed"?0:1);
-            if(member=="get_Length")return (P)(!live && Active.FogFault=="size"?5:4);
+            if(member=="get_Length")return (P)(!live && Active.FogFault=="size"?5:Active.Explored.Length);
             if(member=="ToArray")return (P)(live?684:683);
             throw new Exception(member);
         }
@@ -247,7 +278,7 @@ static partial class TestCoopSession
     internal sealed partial class Driver
     {
         internal string OpeningFault;
-        internal int MapReads;
+        internal int MapReads,PageAllocations,PageCells,PagePins;
         internal void LoadActors(DnoCoop.Il2Cpp.ReplicaLifecycle c)
         {
             ulong seq=World.SequenceNumber;

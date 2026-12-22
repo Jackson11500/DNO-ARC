@@ -869,7 +869,7 @@ static partial class TestCoopSession
             Wait(()=>sessions.All(s=>s.Running),poll);
             Check(sessions.All(s=>s.TimeState.Paused) && drivers.All(d=>d.TimeChanges==1),"clock initialized once on original sockets");
             Check(drivers.All(d=>d.Jobs==1) && drivers.Skip(1).All(d=>d.Loads==1) &&
-                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players+3*(players-1) &&
+                drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players+3*(players-1)+drivers[0].PagePins && drivers[0].PagePins<=1 &&
                 drivers.Skip(1).All(d=>d.FogUploads==2 && d.FogRefresh==1 && d.FogReads==2 &&
                     d.RenderExplored.SequenceEqual(drivers[0].Explored) && d.RenderVisible.SequenceEqual(drivers[0].Visible)) &&
                 Native.ComponentPins<=players*(18+NativeBattle.SkillComponents.Length),
@@ -1230,7 +1230,7 @@ static partial class TestCoopSession
             Check(actions.Count(a=>a=="frozen-fog-verified")==2 &&
                 actions.IndexOf("frozen-fog-verified")<actions.IndexOf("hello-sent") &&
                 actions.LastIndexOf("frozen-fog-verified")<actions.IndexOf(i==0?"all-ready":"ready-sent") &&
-                drivers[i].FogFences==(i==0?3:0),"both fog layers verified before each confirmation "+i);
+                (i==0?drivers[i].FogFences>=3:drivers[i].FogFences==0),"both fog layers verified before each confirmation "+i);
             Check(actions.Count(a=>a=="frozen-units-verified")==2 &&
                 actions.IndexOf("frozen-units-verified")<actions.IndexOf("hello-sent") &&
                 actions.LastIndexOf("frozen-units-verified")<actions.IndexOf(i==0?"all-ready":"ready-sent"),
@@ -1442,6 +1442,68 @@ static partial class TestCoopSession
         }
     }
 
+    static void FogPages()
+    {
+        int pins=Native.Pins;
+        const int span=NativeFogSource.PageCells;
+        foreach(int cells in new[]{span,1048576+17})
+        {
+            var d=Native.Active=new Driver(true,true){Frozen=true,Explored=new int[cells],Visible=new int[cells]};
+            using(d.WorldBinding)
+            using(var host=new NativeFogSource(d.WorldBinding,cells,()=>{}))
+            {
+                var expected=new FogSender(new int[cells],new int[cells]);
+                var actual=new FogSender(new int[cells],new int[cells]);
+                int packets=0,maximum=0;
+                bool start=false,end=false;
+                for(int round=0;round<30;round++)
+                {
+                    if(round==0 || round==13)
+                    {
+                        for(int j=0;j<cells;j+=span)
+                        {
+                            d.Explored[j]=1;
+                            d.Visible[j]^=1;
+                            if(j>0){d.Explored[j-1]=1;d.Visible[j-1]^=1;}
+                        }
+                        d.Explored[cells-1]=1;
+                        d.Visible[cells-1]^=1;
+                    }
+                    d.PageCells=0;
+                    int credits=round%3==0?1:16;
+                    var direct=expected.Capture(d.Explored,d.Visible,credits);
+                    var paged=host.Capture(actual,credits);
+                    if(paged.Count!=direct.Count || paged.Count>credits)throw new Exception("fog scan cursor");
+                    for(int i=0;i<direct.Count;i++)
+                    {
+                        var a=direct[i];
+                        var b=paged[i];
+                        if(a.Offset!=b.Offset || a.TotalCells!=b.TotalCells || a.Version!=b.Version ||
+                            !a.Visible.SequenceEqual(b.Visible) || !a.Explored.SequenceEqual(b.Explored))
+                            throw new Exception("fog paging differs from full map");
+                        start|=b.Offset==0;
+                        end|=b.Offset+b.Visible.Length==cells;
+                        ++packets;
+                    }
+                    maximum=Math.Max(maximum,d.PageCells);
+                }
+                Check(packets>=2 && start && end && d.PageAllocations==(cells==span?1:2) &&
+                    d.FogFences==30 && (cells==span || maximum<cells),
+                    "paged fog matches ordinary sender including final region and repeated scans "+cells+
+                    " packets="+packets+" maxCopied="+maximum);
+                int before=d.PageCells;
+                d.FogFault="page-copy";
+                try{host.Capture(actual,1);throw new Exception("accepted broken copy");}
+                catch(InvalidOperationException e){Check(e.Message=="Native fog copy failed" && d.PageCells==before,
+                    "failed page copy cannot emit a region");}
+                d.FogFault="page-world";
+                try{host.Capture(actual,1);throw new Exception("accepted replaced world");}
+                catch(InvalidOperationException e){Check(e.Message=="Host fog system changed","world checked after reading page");}
+            }
+            Check(Native.Pins==pins && d.PagePins==0,"host fog scratch released after failure "+cells);
+        }
+    }
+
     static void CommandScenarios(string focus)
     {
         if(focus==null || focus=="selection")
@@ -1476,7 +1538,7 @@ static partial class TestCoopSession
             foreach(string issue in new[]{"job","shape","size","disposed","copy","source","version",
                 "guest-world","guest-enabled","guest-count","guest-stride","guest-invalid","guest-alias","guest-swap","guest-upload",
                 "guest-mutate","guest-size","guest-late","late"})Run(2,"fog-"+issue);
-        if(args.Length==0 || focus=="fog")Run(2,"fogview");
+        if(args.Length==0 || focus=="fog"){FogPages();Run(2,"fogview");}
         if(!handoff)CommandScenarios(focus);
         if(commands || scenario)
         {

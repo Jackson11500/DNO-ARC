@@ -12,6 +12,8 @@
 
 开局先在冻结边界核对本地实体与地图时间，再写 CurrentSessionTimeSingleton，回读成功才能 ConfirmLoaded。暂停、恢复和调速沿用同一单例，只修改 timeSpeed、lastTimeSpeed 和 dirty。按字段名取本机枚举，不能将网络速度直接强转为原版枚举。客机仍禁止运行模拟。写入失败立即中止本局，冻结回调不得再次写入已失效的目标。关闭时先冻结时钟再释放单例和写入器，离开模拟边界后不再写原生组件。
 
+时间指令不依赖当前选中对象。队友拆除建筑或单位阵亡后，旧选择仍可能留在原版界面。-Scenario input 核对双方在这种情况下仍能操作时钟，针对实体的指令继续检查目标。-ProcessPair 覆盖客机选中的建筑在暂停中被房主拆除后再恢复。
+
 用 -Scenario timer 核对双方交叉操作、恢复原速、拒绝错绑及写入失效。双进程日志先查 native-clock-applied，再对照 paused 和 resumed 的 Version、Speed、LastSpeed 和 nativeReadback。客机切换速度时还未对齐的 tick 仅供诊断，最终暂停帧以 pause-aligned 为准。真实 IL2CPP 的泛型方法、dirty 的消费时点和原版速度显示尚待验证。
 
 ## 客机世界载入

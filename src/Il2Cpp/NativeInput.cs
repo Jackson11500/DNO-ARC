@@ -99,7 +99,9 @@ namespace DnoCoop.Il2Cpp
                     if(!components.Has(m,e,name))continue;
                     if(marker!=P.Zero)return false;
                     marker=N.Class(name);
-                    independent=key.StartsWith("SpellCommands.",StringComparison.Ordinal) ||
+                    // A teammate may have removed the selected entity while
+                    // paused. Time controls never operate on that selection.
+                    independent=key=="TimeControlCommand" || key.StartsWith("SpellCommands.",StringComparison.Ordinal) ||
                         key=="GateAllOpenCloseCommand" || key=="AutoRepairGlobalCommand";
                 }
                 if(marker==P.Zero){reason="unknown-command";return false;}

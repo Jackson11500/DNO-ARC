@@ -1747,9 +1747,21 @@ static partial class TestCoopSession
                     Check(drivers[0].LocalSteps==frozen && guest.LocalSteps==0 &&
                         drivers.All(d=>d.Paused && d.TownWrites==0 && d.Applied==0) &&
                         sessions.All(s=>s.Running),"rejected commands do not simulate, spend or disconnect");
-                    guest.NextInput=guest.Input("TimeControlCommand",0,104);
-                    Wait(()=>sessions.All(s=>s.TimeState.Speed==2),poll);
-                    Check(guest.Accepted && guest.LocalSteps==0,"valid native speed after rejected events");
+                    foreach(var peer in drivers)
+                    {
+                        peer.NextInput=peer.Input("TimeControlCommand",99177,104);
+                        poll();
+                        Check(peer.Accepted,"stale delayed selection cannot prevent speed change host="+peer.Host);
+                        Wait(()=>sessions.All(s=>s.TimeState.Speed==2),poll);
+                        int queries=peer.Queries;
+                        peer.Selected=new[]{peer.Friendly^(1UL<<32)};
+                        peer.NextInput=peer.Input("TimeControlCommand",0,101);
+                        poll();
+                        Check(peer.Accepted && queries==peer.Queries,"pause bypasses unrelated unit query host="+peer.Host);
+                        peer.Selected=null;
+                        Wait(()=>sessions.All(s=>s.TimeState.Paused && !s.AligningPause),poll);
+                    }
+                    Check(guest.LocalSteps==0 && drivers[0].Applied==0,"no guest simulation or accidental unit orders");
                 }
                 else
                 {

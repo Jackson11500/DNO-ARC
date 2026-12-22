@@ -132,7 +132,14 @@ static partial class TestCoopSession
                 d.FogRefresh==1 && d.FogUploads==2 && d.RenderVisible[2]==1 && d.RenderExplored[0]==1,
                 "both frozen fog layers confirmed before first shared operation");
             SharedTown(d,tick);
-            if(!host)Check(Dispatch(d,tick,d.Input("TimeControlCommand",0,104)),"guest requests double speed");
+            if(!host)
+            {
+                // The host already removed this building. The stale local
+                // selection must not strand the party at tick zero.
+                int queries=d.Queries;
+                Check(Dispatch(d,tick,d.Input("TimeControlCommand",151,104)) && d.Queries==queries,
+                    "guest can resume after selected building has been removed");
+            }
             Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
             Check(session.TimeState.Speed==2 && d.SavedSpeed==953 && d.SavedLast==953,"authoritative speed reached peer");
             if(host) { d.Born=true;d.Position=83;d.Hp=40;d.Sample=2; }

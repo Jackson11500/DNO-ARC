@@ -1284,6 +1284,7 @@ static partial class TestCoopSession
         public NativeSites ReadSites()
         {
             var sites=NativeSites.Resolve(Host);
+            if(WrongSite && Installs>0)sites.Input=IntPtr.Zero;
             if(!Host)
             {
                 if(!World.ManagedHookReady)sites.Managed=IntPtr.Zero;

@@ -130,6 +130,10 @@ static partial class TestCoopSession
             match.Launch.Session!=null || !match.Poll(0,true,false) || match.Launch.Session==null)
             throw new Exception("missing controlled loop readback");
         var launch=match.Launch;
+        var confirm=d.ReadHook(NativeHookPoint.Confirm);
+        var originalWorld=d.Pointer;
+        if(confirm==null || confirm.ArgumentBytes!=sizeof(long) || confirm.Method!=(IntPtr)972)
+            throw new Exception("missing game command listener");
         var session=launch.Session;
         Action tick=d.Frame;
         Exception original=null;
@@ -279,6 +283,8 @@ static partial class TestCoopSession
             try
             {
                 Check(d.ReleaseSchedule() && match.Closed && d.OpeningActors==null && d.IndexItems==null &&
+                    d.ReadHook(NativeHookPoint.Confirm)==null &&
+                    confirm.Confirm(originalWorld,confirm.Method,(IntPtr)972,1,1,IntPtr.Zero,0)==NativeLaunch.Confirmation.Suppressed &&
                     d.IndexReads>0 && Native.Pins==0 && NativeCapture.Open==0 && !File.Exists(d.Received),
                     "released private transfer and all world handles");
             }

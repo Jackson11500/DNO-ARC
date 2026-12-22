@@ -19,11 +19,10 @@ namespace DnoCoop.Il2Cpp
         // Read the independently installed hooks, not method metadata.
         // A missing producer or an inactive filter must clear its site.
         NativeSites ReadSites();
-        NativeCallbackTable ReadCallbacks();
-        // Register a single listener at an already installed game interception
-        // point. ReadCallbacks must report the actual live listeners, zero for
-        // each pending point. Disconnect drains even a partially bound launch.
-        void Install(NativeLaunch owner,NativeHookPoint point,P method,P entry,int argumentBytes);
+        // Subscribe only to an already installed local producer. ReadHook
+        // reads the listener used by that actual producer, null if detached.
+        NativeGameHooks.Listener ReadHook(NativeHookPoint point);
+        void Subscribe(NativeGameHooks.Listener listener);
         bool Disconnect(NativeLaunch launch);
         bool InputIntercepted {get;}
         bool DecoderVerified {get;}
@@ -102,6 +101,7 @@ namespace DnoCoop.Il2Cpp
         readonly P menu;
         readonly NativeBuild build;
         readonly NativeWorldBinding binding;
+        readonly NativeGameHooks hooks;
         readonly INativeGamePort port;
         readonly NativeSites sites;
         NativeLaunch launch;
@@ -120,10 +120,11 @@ namespace DnoCoop.Il2Cpp
             this.build=build;
             this.binding=binding;
             this.port=port;
+            hooks=new NativeGameHooks(port,binding);
             sites=expected;
             Require(Owner &&
                 port.Menu==menu && port.OpeningActors==null && !port.Unloaded &&
-                port.ReadCallbacks().Same(default(NativeCallbackTable)) && Live && InputIntercepted &&
+                hooks.Snapshot().Same(default(NativeCallbackTable)) && Live && InputIntercepted &&
                 NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence));
         }
 
@@ -161,7 +162,7 @@ namespace DnoCoop.Il2Cpp
         bool INativeReplicaHooks.InstalledFor(ReplicaFrameGate gate)
         {
             return GuestSites && launch!=null && gate!=null && gate==launch.GuestGate &&
-                launch.Callbacks.Table.Same(port.ReadCallbacks());
+                launch.Callbacks.Table.Same(hooks.Snapshot());
         }
 
         bool INativeReplicaHooks.Unloaded(ulong generation)
@@ -205,7 +206,7 @@ namespace DnoCoop.Il2Cpp
             if(!Owner || role!=host || stopping || choice==null || !port.Armed(role,choice.Freeze()) ||
                 !Live || !InputIntercepted || port.Unloaded)return false;
             if(launch!=null)return selected.Same(choice) && launch.Callbacks.Table.Same(ReadCallbacks());
-            return port.Menu==menu && port.ReadCallbacks().Same(default(NativeCallbackTable)) &&
+            return port.Menu==menu && hooks.Snapshot().Same(default(NativeCallbackTable)) &&
                 NativeLoad.IdleMenu(menu,binding.Root.Value,binding.RawSequence);
         }
 
@@ -214,7 +215,7 @@ namespace DnoCoop.Il2Cpp
             Require(next!=null && launch==null && !stopping && next.Game==this && next.WorldBinding==binding &&
                 next.Callbacks.Table.Generation==binding.Generation && sites.Same(next.Callbacks.Table.Sites) &&
                 InputIntercepted && !port.Unloaded && port.Menu==menu &&
-                port.ReadCallbacks().Same(default(NativeCallbackTable)));
+                hooks.Snapshot().Same(default(NativeCallbackTable)));
             selected=next.SelectedMap;
             selected.Validate();
             launch=next;
@@ -260,6 +261,7 @@ namespace DnoCoop.Il2Cpp
                 prefix.Confirm=full.Confirm;
                 Install(point,sites.Input,prefix.Confirm,sites.EntityBytes,prefix);
                 Require(prefix.Same(full));
+                hooks.Activate(next);
             }
             catch(Exception ex)
             {
@@ -272,23 +274,23 @@ namespace DnoCoop.Il2Cpp
         {
             Require(method!=P.Zero && entry!=P.Zero && size>=0 && !stopping && Live && InputIntercepted &&
                 !port.Unloaded && port.Menu==menu);
-            port.Install(launch,point,method,entry,size);
+            hooks.Install(launch,point,method,entry,size);
             Require(!stopping && Live && InputIntercepted && !port.Unloaded && port.Menu==menu &&
-                expected.Same(port.ReadCallbacks()));
+                expected.Same(hooks.Snapshot()));
         }
 
         public NativeCallbackTable ReadCallbacks()
         {
             Require(Owner);
-            return port.ReadCallbacks();
+            return hooks.Snapshot();
         }
 
         public bool Disconnect(NativeLaunch previous)
         {
             Require(Owner && stopped && !disconnected && previous!=null && previous.Game==this);
-            if(launch==null)return port.ReadCallbacks().Same(default(NativeCallbackTable));
+            if(launch==null)return hooks.Snapshot().Same(default(NativeCallbackTable));
             Require(previous==launch);
-            if(!port.Disconnect(previous) || !port.ReadCallbacks().Same(default(NativeCallbackTable)))return false;
+            if(!hooks.Disconnect(previous))return false;
             mapped=null;
             expected=null;
             disconnected=true;

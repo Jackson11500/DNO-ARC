@@ -518,9 +518,11 @@ static partial class TestCoopSession
             d.DropManagedDuringInstall=!d.FailMappingInstall;
             d.HoldDrain=true;
             pending=match.Poll(4,true,false);
+            var pendingMap=d.ReadHook(NativeHookPoint.AfterNavigations);
             var partial=d.ReadCallbacks();
             Check(pending && d.Installs==5 && d.DrainAttempts==1 && d.Stopped==1 &&
                 RootDispatch.Active==null && d.WorldBinding.Root.Value!=IntPtr.Zero &&
+                pendingMap!=null && !pendingMap.Mapped(d.Pointer,pendingMap.Method,(IntPtr)956,IntPtr.Zero,0) &&
                 partial.RunGame!=IntPtr.Zero && partial.Mapped!=IntPtr.Zero &&
                 partial.Prepared==IntPtr.Zero && partial.Confirm==IntPtr.Zero,
                 "partial guest registration holds callbacks and cannot start "+fault);
@@ -830,45 +832,34 @@ static partial class TestCoopSession
         internal bool FailMappingInstall,DropManagedDuringInstall;
         internal int DrainAttempts,NativeConfirms,NativeMaps;
 
-        public void Install(NativeLaunch owner,NativeHookPoint point,IntPtr method,IntPtr entry,int bytes)
+        // The fake engine supplies source slots only. Production code owns
+        // registration, signature checks, dispatch, readback and retirement.
+        readonly NativeGameHooks.Listener[] sources=new NativeGameHooks.Listener[8];
+        bool Connected {get{return Launch!=null && Launch.Game is NativeMapWorld;}}
+        public NativeGameHooks.Listener ReadHook(NativeHookPoint point){return sources[(int)point];}
+        public void Subscribe(NativeGameHooks.Listener listener)
         {
+            var owner=listener.Owner;
+            var point=listener.Point;
             if(RootDispatch.Active!=null || !WorldBinding.Matches() || Started!=0 || Loads!=0 ||
                 owner.Game.WorldBinding!=WorldBinding || owner.WorldSequence!=Generation || Stopped!=0)
                 throw new Exception("registration outside a clean handoff");
-            if(Installs==0)
-            {
-                BindLaunch(owner,true);
-            }
-            if(owner!=Launch || owner.CallbacksInstalled || entry==IntPtr.Zero ||
+            if(Installs==0)BindLaunch(owner,true);
+            if(owner!=Launch || owner.CallbacksInstalled || ReadHook(point)!=null ||
                 (Host?point!=NativeHookPoint.Confirm || Installs!=0:(int)point!=Installs))
                 throw new Exception("invalid installer phase");
-            var s=callbacks.Sites;
-            int width=0;
-            IntPtr site;
-            switch(point)
-            {
-                case NativeHookPoint.BeforeRunGame:site=s.RunGame;callbacks.RunGame=entry;break;
-                case NativeHookPoint.BeforeManaged:site=s.Managed;callbacks.Managed=entry;break;
-                case NativeHookPoint.BeforeUnmanaged:site=s.Unmanaged;width=s.HandleBytes;callbacks.Unmanaged=entry;break;
-                case NativeHookPoint.BeforePickables:site=s.Pickables;callbacks.Pickables=entry;break;
-                case NativeHookPoint.AfterNavigations:site=s.Mapped;width=s.MapBytes;callbacks.Mapped=entry;break;
-                case NativeHookPoint.AfterPrepare:site=s.Prepared;callbacks.Prepared=entry;break;
-                case NativeHookPoint.AfterWorldLoaded:site=s.Finished;callbacks.Finished=entry;break;
-                case NativeHookPoint.Confirm:site=s.Input;width=s.EntityBytes;callbacks.Confirm=entry;break;
-                default:throw new Exception("unknown producer");
-            }
-            if(method!=site || width!=bytes)throw new Exception("incorrect callback signature");
+            sources[(int)point]=listener;
             ++Installs;
             if(SwapOnConnect)MenuChanged=true;
-            if(WrongSite)callbacks.Sites.Input=IntPtr.Zero;
             if(point==NativeHookPoint.AfterNavigations)
             {
                 if(FailMappingInstall)throw new InvalidOperationException("mapping attachment interrupted");
-                if(DropManagedDuringInstall)callbacks.Managed=IntPtr.Zero;
+                if(DropManagedDuringInstall)sources[(int)NativeHookPoint.BeforeManaged]=null;
             }
-            if(WrongTable && point==NativeHookPoint.AfterPrepare)callbacks.Mapped=callbacks.Prepared;
+            if(WrongTable && point==NativeHookPoint.AfterPrepare)
+                sources[(int)NativeHookPoint.AfterNavigations]=listener;
         }
-        public NativeCallbackTable ReadCallbacks(){return callbacks;}
+        public NativeCallbackTable ReadCallbacks(){return Connected?Launch.Game.ReadCallbacks():callbacks;}
         public bool Disconnect(NativeLaunch owner)
         {
             if(owner!=Launch || RootDispatch.Active!=null || Stopped!=1)
@@ -876,31 +867,55 @@ static partial class TestCoopSession
             ++DrainAttempts;
             if(HoldDrain){HoldDrain=false;return false;}
             if(DrainReadback){DrainReadback=false;return true;}
+            Array.Clear(sources,0,sources.Length);
             callbacks=default(NativeCallbackTable);
             return true;
         }
 
+        bool CallSite(NativeHookPoint point,IntPtr world,IntPtr method,IntPtr instance,IntPtr address)
+        {
+            if(Connected)return ReadHook(point).Dispatch(world,method,instance);
+            return Dispatch(address)(Generation,world,method,instance)==1;
+        }
         static NativeCallbacks.Dispatch Dispatch(IntPtr address)
         {
             return (NativeCallbacks.Dispatch)Marshal.GetDelegateForFunctionPointer(address,typeof(NativeCallbacks.Dispatch));
         }
         internal bool Managed(IntPtr world,IntPtr component)
         {
-            return Dispatch(callbacks.Managed)(Generation,world,callbacks.Sites.Managed,component)==1;
+            return CallSite(NativeHookPoint.BeforeManaged,world,callbacks.Sites.Managed,component,callbacks.Managed);
         }
         internal unsafe bool Unmanaged(IntPtr world,IntPtr handle)
         {
-            var call=(NativeCallbacks.Update)Marshal.GetDelegateForFunctionPointer(callbacks.Unmanaged,typeof(NativeCallbacks.Update));
             long value=(long)handle;
+            if(Connected)
+            {
+                var source=ReadHook(NativeHookPoint.BeforeUnmanaged);
+                if(source.Update(world,callbacks.Sites.Managed,IntPtr.Zero,0))throw new Exception("wrong update site");
+                return source.Update(world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long));
+            }
+            var call=(NativeCallbacks.Update)Marshal.GetDelegateForFunctionPointer(callbacks.Unmanaged,typeof(NativeCallbacks.Update));
             if(call(Generation,world,callbacks.Sites.Managed,IntPtr.Zero,0)!=0)throw new Exception("wrong system site");
             return call(Generation,world,callbacks.Sites.Unmanaged,(IntPtr)(&value),sizeof(long))==1;
         }
 
         internal unsafe bool ConfirmOriginal(NativeInput value,IntPtr producer)
         {
-            var call=(NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
             long entity=703;
             var site=callbacks.Sites.Input;
+            if(Connected)
+            {
+                var source=ReadHook(NativeHookPoint.Confirm);
+                if(source.Confirm((IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=NativeLaunch.Confirmation.Suppressed ||
+                    source.Confirm(Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=NativeLaunch.Confirmation.Suppressed ||
+                    source.Confirm(Pointer,site,(IntPtr)(Host?971:11),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=NativeLaunch.Confirmation.Suppressed ||
+                    source.Confirm(Pointer,site,(IntPtr)(Host?973:13),value.Serial,value.TownRevision,(IntPtr)(&entity),0)!=NativeLaunch.Confirmation.Suppressed ||
+                    Launch.Faulted || CommandRetired)throw new Exception("wrong input producer reached command data");
+                ++NativeConfirms;
+                return source.Confirm(Pointer,site,producer,value.Serial,value.TownRevision,(IntPtr)(&entity),sizeof(long))==
+                    NativeLaunch.Confirmation.Queued;
+            }
+            var call=(NativeCallbacks.Command)Marshal.GetDelegateForFunctionPointer(callbacks.Confirm,typeof(NativeCallbacks.Command));
             if(call(Generation+1,Pointer,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
                 call(Generation,(IntPtr)90,site,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,IntPtr.Zero,producer,value.Serial,value.TownRevision,IntPtr.Zero,0)!=0)
@@ -915,9 +930,19 @@ static partial class TestCoopSession
 
         unsafe void MapLoaded(IntPtr loader,IntPtr map)
         {
-            var call=(NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
             long mapping=(long)map;
             var site=callbacks.Sites.Mapped;
+            if(Connected)
+            {
+                var source=ReadHook(NativeHookPoint.AfterNavigations);
+                if(source.Mapped((IntPtr)90,site,loader,IntPtr.Zero,0) ||
+                    source.Mapped(Pointer,callbacks.Sites.Prepared,loader,IntPtr.Zero,0) ||
+                    !source.Mapped(Pointer,site,loader,(IntPtr)(&mapping),LoaderFault=="map-size"?1:sizeof(long)))
+                    throw new Exception("rejected native mapping");
+                ++NativeMaps;
+                return;
+            }
+            var call=(NativeCallbacks.Mapping)Marshal.GetDelegateForFunctionPointer(callbacks.Mapped,typeof(NativeCallbacks.Mapping));
             if(call(Generation+1,Pointer,site,loader,IntPtr.Zero,0)!=0 || call(Generation,(IntPtr)90,site,loader,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,callbacks.Sites.Prepared,loader,IntPtr.Zero,0)!=0 ||
                 call(Generation,Pointer,site,loader,(IntPtr)(&mapping),LoaderFault=="map-size"?1:sizeof(long))!=1)
@@ -994,9 +1019,9 @@ static partial class TestCoopSession
                 }
                 else
                 {
-                    if(Dispatch(callbacks.Pickables)(Generation,Pointer,callbacks.Sites.Pickables,loader)!=1)throw new Exception("no pickables");
+                    if(!CallSite(NativeHookPoint.BeforePickables,Pointer,callbacks.Sites.Pickables,loader,callbacks.Pickables))throw new Exception("no pickables");
                     MapLoaded(loader,(IntPtr)700);
-                    if(Dispatch(callbacks.Prepared)(Generation,Pointer,callbacks.Sites.Prepared,loader)!=1)throw new Exception("not prepared");
+                    if(!CallSite(NativeHookPoint.AfterPrepare,Pointer,callbacks.Sites.Prepared,loader,callbacks.Prepared))throw new Exception("not prepared");
                     Stream=1;
                     if(!World.State[9] || World.State[10] || !World.State[15] || World.State[2] || World.State[8] ||
                         World.Systems.Any(Replica.AllowUpdate))
@@ -1018,7 +1043,7 @@ static partial class TestCoopSession
                 GameScene=LeftLoader=true;
                 HudScene=LoaderFault!="delayed-ui";
             }
-            else if(Dispatch(callbacks.Finished)(Generation,Pointer,callbacks.Sites.Finished,loader)!=1)throw new Exception("not finished");
+            else if(!CallSite(NativeHookPoint.AfterWorldLoaded,Pointer,callbacks.Sites.Finished,loader,callbacks.Finished))throw new Exception("not finished");
             if(Launch!=null && Launch.Game is NativeMapWorld)
             {
                 // The fake ECS now supplies loaded objects as part of map
@@ -1033,7 +1058,7 @@ static partial class TestCoopSession
         internal int StartAttempts,RunMarker,MarkerOrder;
         bool AdmitRunGame(IntPtr world,IntPtr loader)
         {
-            return Launch==null?TestLoader.AdmitStart(world,loader):Dispatch(callbacks.RunGame)(Generation,world,callbacks.Sites.RunGame,loader)==1;
+            return Launch==null?TestLoader.AdmitStart(world,loader):CallSite(NativeHookPoint.BeforeRunGame,world,callbacks.Sites.RunGame,loader,callbacks.RunGame);
         }
         internal void RunGame(IntPtr loader)
         {

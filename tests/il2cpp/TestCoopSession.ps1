@@ -33,7 +33,7 @@ $opts+=Join-Path $PSScriptRoot TestSessionMap.cs
 $opts+=Join-Path $PSScriptRoot TestSessionTarget.cs
 $opts+=Join-Path $PSScriptRoot TestScheduledLaunch.cs
 $opts+=Join-Path $PSScriptRoot TestOpening.cs
-foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeMapWorld','NativeBuild','NativeLoader','NativeCallbacks','ReplicaAccessContracts','NativeReplicaWorld'){
+foreach($name in 'HostFrameGate','ReplicaFrameGate','NativeLaunch','NativeMatch','NativeMapWorld','NativeBuild','NativeLoader','NativeCallbacks','NativeGameHooks','ReplicaAccessContracts','NativeReplicaWorld'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 foreach($name in 'WorldEnvelope','WorldPackLimits','WorldContract','WorldSchemaCheck','WorldDirectory','WorldTransfer','WorldRecordReader'){
@@ -550,18 +550,20 @@ if($ProcessPair) {
         if($role -eq 'host'){$hostSelection=$selection}
         elseif($hostSelection -cne $selection){throw 'Peer handoff selections diverged'}
         $middle=if($role -eq 'host'){'generated-frozen'}else{'replica-clock-bound'}
-        $expected=@('registered','attached')
+        $expected=@('producers-bound','registered','attached')
         if($role -eq 'host'){$expected+=@('host-hold-simulation','scene-wait-ui','scenes-bound')}
         $expected+=$middle
         if($role -eq 'host'){$expected+=@('host-hud-refresh','host-hud-disabled','host-hud-refresh')}
-        if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped',
-            'scene-world','scene-transition-ready','run-game-held','scene-ui','scene-leave-loader',
-            'scene-transition-ready','scene-transition-ready','scenes-bound','loader-held','guest-map-bound','loader-started',
+        if($role -eq 'guest'){$expected+=@('scene-enter','producer-enter-BeforeManaged','scene-ready','loader-enter',
+            'producer-enter-BeforePickables','producer-enter-AfterNavigations','loader-mapped','producer-enter-AfterPrepare',
+            'scene-world','scene-transition-ready','producer-enter-AfterWorldLoaded','producer-enter-BeforeRunGame',
+            'run-game-held','scene-ui','scene-leave-loader','scene-transition-ready','scene-transition-ready',
+            'scenes-bound','loader-held','guest-map-bound','loader-started','producer-enter-BeforeUnmanaged',
             'guest-hud-refresh','managed-display','managed-blocked','unmanaged-blocked',
             'guest-hud-disabled','guest-hud-refresh')}
-        $expected+=@('original-input-queued','stopping')
+        $expected+=@('producer-enter-Confirm','original-input-queued','stopping')
         if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}
-        $expected+='detached'
+        $expected+=@('producers-released','detached')
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
         $elapsed=0L
         for($i=0;$i -lt $expected.Count;$i++){

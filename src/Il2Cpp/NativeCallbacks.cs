@@ -119,6 +119,26 @@ namespace DnoCoop.Il2Cpp
             table.RunGame=Marshal.GetFunctionPointerForDelegate(run);
         }
 
+        // Bind only the already rooted delegate for this launch. A producer
+        // cannot supply a function pointer or select a different signature.
+        internal Delegate Handler(NativeHookPoint point)
+        {
+            if(retired || owner!=Thread.CurrentThread.ManagedThreadId)
+                throw new InvalidOperationException("Expired callback binding");
+            switch(point)
+            {
+                case NativeHookPoint.BeforeRunGame:return run;
+                case NativeHookPoint.BeforeManaged:return managed;
+                case NativeHookPoint.BeforeUnmanaged:return unmanaged;
+                case NativeHookPoint.BeforePickables:return pickables;
+                case NativeHookPoint.AfterNavigations:return mapped;
+                case NativeHookPoint.AfterPrepare:return prepared;
+                case NativeHookPoint.AfterWorldLoaded:return finished;
+                case NativeHookPoint.Confirm:return confirm;
+                default:throw new InvalidOperationException("Unknown native callback");
+            }
+        }
+
         internal void Retire(){retired=true;}
 
         bool Current(ulong id,P world)

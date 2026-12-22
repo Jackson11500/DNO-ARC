@@ -73,6 +73,8 @@ namespace DnoCoop.Il2Cpp
         public void Dispose()
         {
             disposed=true;
+            foreach(var held in crewEntities.Values)held.Entity.Dispose();
+            crewEntities.Clear();
             if(timeEntity!=null){timeEntity.Dispose();timeEntity=null;}
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
             if(barSetter!=null){barSetter.Dispose();barSetter=null;}

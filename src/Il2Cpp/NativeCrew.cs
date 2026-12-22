@@ -16,6 +16,75 @@ namespace DnoCoop.Il2Cpp
             if(!valid)throw new InvalidOperationException(CrewError);
         }
 
+        // Keep the original boxed Entity values only while this crew is
+        // aboard. A later loss may arrive after the adapter removed its map.
+        sealed class Held
+        {
+            internal N.Ref Entity;
+            internal ulong Token;
+        }
+        readonly Dictionary<ulong,Held> crewEntities=new Dictionary<ulong,Held>();
+
+        void Keep(ulong id,ulong token,P value)
+        {
+            CheckCrew(token!=0 && !crewEntities.ContainsKey(id) && crewEntities.Count<200000);
+            crewEntities.Add(id,new Held{Token=token,Entity=new N.Ref(value)});
+        }
+
+        void Forget(ulong id)
+        {
+            Held held;
+            if(!crewEntities.TryGetValue(id,out held))return;
+            held.Entity.Dispose();
+            crewEntities.Remove(id);
+        }
+
+        internal void ForgetCrew(ulong id,List<SpawnRecord> members)
+        {
+            Forget(id);
+            foreach(var member in members)Forget(member.State.Id);
+        }
+
+        N.Ref CrewVehicle(ulong id,ulong token)
+        {
+            Held held;
+            if(!crewEntities.TryGetValue(id,out held))return opening.Find(id,token,"units");
+            CheckCrew(held.Token==token);
+            return new N.Ref(held.Entity.Value);
+        }
+
+        N.Ref CrewCitizen(ulong id,out ulong token)
+        {
+            Held held;
+            if(!crewEntities.TryGetValue(id,out held))return opening.Citizen(id,out token);
+            token=held.Token;
+            return new N.Ref(held.Entity.Value);
+        }
+
+        internal void RegisterCrew(ulong id,ulong token,List<SpawnRecord> members,Action<ulong,ulong> register)
+        {
+            CheckCrew(host && !disposed && members.Count>0 && members.Count<=7);
+            using(var vehicle=new Actor(this,id,token))
+            {
+                CheckCrew(vehicle.Exists && !vehicle.Has(Enemy) && !vehicle.Has(Dead) && !vehicle.Has(Dying) &&
+                    !vehicle.Has(Summoned) && vehicle.Has(Crew));
+                Keep(id,token,vehicle.Value);
+                foreach(var person in members)
+                {
+                    ulong member=person.State.Id;
+                    using(var original=world.ReadCrewCitizen(member))
+                    {
+                        CheckCrew(original!=null && vehicle.Current());
+                        P value=N.ExactObject(original.Value,N.Class(Entity));
+                        ulong raw=N.ReadUInt64(N.Field(value,"m_RawData"));
+                        register(member,raw);
+                        Keep(member,raw,value);
+                    }
+                }
+                VerifyCrew(members,vehicle,token);
+            }
+        }
+
         // Read existing citizens through the local index, not a second
         // lookup by prefab. Never invent a GhostCitizen to repair a mismatch.
         void VerifyCrew(List<SpawnRecord> passengers,Actor vehicle,ulong holder,HashSet<ulong> losses=null)
@@ -40,7 +109,7 @@ namespace DnoCoop.Il2Cpp
                 if(losses!=null)
                 {
                     // A missing network binding alone is not proof of death.
-                    using(var original=opening.Find(passengers[0].CrewOwner,holder,"units"))
+                    using(var original=CrewVehicle(passengers[0].CrewOwner,holder))
                     {
                         CheckCrew(original!=null && N.ReadUInt64(N.Field(original.Value,"m_RawData"))==holder &&
                             (!N.Bool(N.ValueCall(m,"Exists",N.Unbox(original.Value))) || types.Has(m,original.Value,Dead)));
@@ -51,7 +120,7 @@ namespace DnoCoop.Il2Cpp
                 foreach(var passenger in passengers)
                 {
                     ulong token;
-                    using(var citizen=opening.Citizen(passenger.State.Id,out token))
+                    using(var citizen=CrewCitizen(passenger.State.Id,out token))
                     {
                         guard();
                         P e=citizen.Value;

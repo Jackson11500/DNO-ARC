@@ -45,7 +45,16 @@ namespace DnoCoop.Il2Cpp
         NativeTown.Population lastPopulation;
         bool granted;
         internal bool Ready {get{return granted;}}
-        internal bool Pending {get{return !granted || (host && acknowledged!=revision);}}
+        internal bool Pending {get{return !granted || AwaitingCrew || (host && acknowledged!=revision);}}
+        internal bool AwaitingCrew {get{return pendingCrew!=null;}}
+        sealed class CrewBatch
+        {
+            internal Packet[] Updates;
+            internal List<byte[]> Frames;
+            internal HashSet<ulong> Holders;
+            internal double Deadline;
+        }
+        CrewBatch pendingCrew;
         internal ulong Revision {get{return revision;}}
         internal ulong Acknowledged {get{return acknowledged;}}
 
@@ -576,10 +585,13 @@ namespace DnoCoop.Il2Cpp
         {
             check();
             ulong next=checked(revision+1);
+            Require(!AwaitingCrew);
             var changes=new List<Packet>();
+            var frames=new List<byte[]>();
+            HashSet<ulong> holders=null;
             foreach(var p in world.CaptureTown(baseline,next))
             {
-                Require(p!=null && IsTown(p) && p.Kind!=MessageKind.Resources && outbound.Count<Limit-1);
+                Require(p!=null && IsTown(p) && p.Kind!=MessageKind.Resources && outbound.Count+frames.Count<Limit-1);
                 if(p.Kind==MessageKind.BuildingManagement && p.Management!=null && p.Management.Building==0 &&
                     NativeTown.GlobalRepair()!=((p.Management.Flags&GlobalRepairOn)!=0))
                     throw new InvalidOperationException("Building control mismatch");
@@ -590,13 +602,35 @@ namespace DnoCoop.Il2Cpp
                 }
                 p.Epoch=epoch;
                 var bytes=Protocol.Encode(p,6);
-                changes.Add(Protocol.Decode(bytes,6));
-                outbound.Enqueue(bytes);
+                var copy=Protocol.Decode(bytes,6);
+                if(!baseline && copy.Kind==MessageKind.Resident && copy.Spawn.CrewOwner!=0 &&
+                    units.AwaitBirth(copy.Spawn.CrewOwner,true))
+                {
+                    // Only an asynchronous training completion can precede
+                    // its birth callback. Never park an executed order.
+                    if(settlement!=null || controlChanges!=null)throw new InvalidDataException("Missing crew holder birth");
+                    if(holders==null)holders=new HashSet<ulong>();
+                    holders.Add(copy.Spawn.CrewOwner);
+                }
+                changes.Add(copy);
+                frames.Add(bytes);
             }
+            var updates=changes.ToArray();
+            if(holders!=null)
+            {
+                pendingCrew=new CrewBatch{Updates=updates,Frames=frames,Holders=holders};
+                if(trace.Sample(3))trace.Event("crew-birth-wait",new {next,holders=holders.Count,records=updates.Length});
+                return;
+            }
+            FinishBatch(next,updates,frames,settlement,slot,controlChanges,farmId);
+        }
+
+        void FinishBatch(ulong next,Packet[] updates,List<byte[]> frames,CommandEnvelope settlement=null,
+            byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)
+        {
             var stock=native.Stock(next,null);
             var population=native.ReadPopulation();
             var end=StockFrame(epoch,stock,population);
-            var updates=changes.ToArray();
             if(controlChanges!=null)MaintenanceSettlement(settlement,updates,controlChanges);
             else if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
             else if(settlement!=null && settlement.Operation==Operation.ManageBuilding &&
@@ -604,6 +638,7 @@ namespace DnoCoop.Il2Cpp
             else if(settlement!=null && settlement.Operation!=Operation.Build)CheckSettlement(settlement,updates);
             Accept(updates,stock,population,settlement!=null && settlement.Operation==Operation.Build?settlement:null,farmId);
             lastPopulation=population;
+            foreach(var frame in frames)outbound.Enqueue(frame);
             outbound.Enqueue(end);
         }
 
@@ -634,7 +669,19 @@ namespace DnoCoop.Il2Cpp
                         trace.Mark("town-ready",new {mask});
                     }
                 }
-                if(granted && revision-acknowledged<Window && outbound.Count<Limit/2)
+                if(AwaitingCrew)
+                {
+                    var waiting=pendingCrew;
+                    if(now>waiting.Deadline)throw new TimeoutException("Crew birth timeout");
+                    waiting.Holders.RemoveWhere(id=>!units.AwaitBirth(id,false));
+                    if(waiting.Holders.Count==0)
+                    {
+                        pendingCrew=null;
+                        FinishBatch(checked(revision+1),waiting.Updates,waiting.Frames);
+                        if(trace.Sample(3))trace.Event("crew-birth-ready",new {revision,records=waiting.Updates.Length});
+                    }
+                }
+                else if(granted && revision-acknowledged<Window && outbound.Count<Limit/2)
                 {
                     // A home can finish or a worker can become available
                     // without a separate town record. Avoid per-frame polling.
@@ -649,6 +696,7 @@ namespace DnoCoop.Il2Cpp
                         if(!native.ReadPopulation().Same(lastPopulation))Publish(false);
                     }
                 }
+                if(AwaitingCrew && pendingCrew.Deadline==0)pendingCrew.Deadline=now+30;
                 int budget=Math.Min(64,128-transport.ReliableQueued(Channel.World));
                 while(budget-- > 0 && outbound.Count!=0)
                 {

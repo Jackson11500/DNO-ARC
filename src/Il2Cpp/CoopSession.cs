@@ -756,6 +756,15 @@ namespace DnoCoop.Il2Cpp
                     replica.ReleaseParty();
                     partyReleased=true;
                 }
+                // An asynchronous crew revision may reference a unit that the
+                // lifecycle callback will register on this same boundary.
+                // Keep pumping UDP and acknowledgements without another step.
+                if(host && town.AwaitingCrew)
+                {
+                    trace.Stage="crew-birth";
+                    units.Boundary(play.Transport,now,town.Acknowledged);
+                    return;
+                }
                 trace.Stage="ping";
                 pings.Boundary(watch.Elapsed.TotalSeconds,CanControl());
                 CheckOwnership();

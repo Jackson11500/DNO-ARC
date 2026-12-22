@@ -12,6 +12,9 @@ namespace DnoCoop.Il2Cpp
         // Transfer an owned box of the locally registered Entity. The session
         // verifies the token and reads components with this world's manager.
         Native.Ref ReadUnitEntity(ulong id,ulong generation);
+        // Host only. Return the registered local citizen box, never the
+        // holder itself or a box reconstructed from a remote id.
+        Native.Ref ReadCrewCitizen(ulong id);
         IEnumerable<StateRecord> CapturePresentation(ActorCaptureSlice slice);
         // Called after the isolated transform setter and readback.
         void DisplayUnit(StateRecord state,ulong generation);
@@ -141,6 +144,8 @@ namespace DnoCoop.Il2Cpp
                 ulong id=(ulong)item.ReferenceId;
                 Reserved.Add(id);
                 high=Math.Max(high,id);
+                if(opening!=null && item.Kind=="citizens" && item.IsGhostCitizen==true)
+                    RegisterCrewToken(id,opening.CitizenToken(id));
                 if (item.Kind!="units") continue;
                 if (!item.ObjectId.HasValue || !item.IsEnemy.HasValue)
                     throw new InvalidDataException("Missing saved unit metadata");
@@ -326,9 +331,37 @@ namespace DnoCoop.Il2Cpp
 
         Dictionary<ulong,List<SpawnRecord>> crewOwners=new Dictionary<ulong,List<SpawnRecord>>();
 
+        internal bool AwaitBirth(ulong id,bool collectingThisBoundary)
+        {
+            Binding item;
+            if(units.TryGetValue(id,out item))
+            {
+                if(!host || item.Retired || item.Enemy || item.Summoned || item.Token!=world.UnitGeneration(id))
+                    throw new InvalidDataException("Missing crew holder birth");
+                return !item.Published;
+            }
+            if(!host || !collectingThisBoundary || id<=high || id==ulong.MaxValue || Reserved.Contains(id))
+                throw new InvalidDataException("Missing crew holder birth");
+            return true;
+        }
+
         internal bool CrewHolder(ulong id)
         {
             return Live(id,false) && !units[id].Summoned;
+        }
+
+        readonly Dictionary<ulong,ulong> knownCrewTokens=new Dictionary<ulong,ulong>();
+
+        void RegisterCrewToken(ulong id,ulong token)
+        {
+            ulong old;
+            if(knownCrewTokens.TryGetValue(id,out old))
+            {
+                if(token!=old || LocalId(token)!=id)throw new InvalidOperationException("Native crew changed");
+                return;
+            }
+            BindTownToken(token,id);
+            knownCrewTokens.Add(id,token);
         }
 
         // Crew loss is a result of the host simulation, never a second
@@ -345,6 +378,9 @@ namespace DnoCoop.Il2Cpp
                 if(owners.TryGetValue(id,out active))
                 {
                     if(active.Count!=previous.Value.Count)throw new InvalidDataException("Incomplete crew outcome");
+                    foreach(var member in previous.Value)
+                        if(!active.Exists(p=>p.State.Id==member.State.Id))
+                            throw new InvalidDataException("Incomplete crew outcome");
                     continue;
                 }
                 var dead=new HashSet<ulong>();
@@ -384,6 +420,26 @@ namespace DnoCoop.Il2Cpp
                 if(Trace!=null && Trace.Sample(3))
                     Trace.Event(host?"crew-loss":"crew-detached",new {id,revision,dead=dead.Count,
                         survivors=previous.Value.Count-dead.Count});
+            }
+            if(host)
+            {
+                foreach(var old in crewOwners)
+                    if(!owners.ContainsKey(old.Key))battle.ForgetCrew(old.Key,old.Value);
+                if(revision>1)foreach(var entry in owners)
+                {
+                    if(crewOwners.ContainsKey(entry.Key))continue;
+                    try
+                    {
+                        battle.RegisterCrew(entry.Key,UnitGeneration(entry.Key),entry.Value,RegisterCrewToken);
+                    }
+                    catch
+                    {
+                        if(Trace!=null)Trace.Event("crew-bind-failed",new {revision,id=entry.Key,people=entry.Value.Count});
+                        throw;
+                    }
+                    if(Trace!=null && Trace.Sample(3))
+                        Trace.Event("crew-bound",new {revision,id=entry.Key,people=entry.Value.Count});
+                }
             }
             crewOwners=owners;
             if(removed!=null)foreach(var binding in removed)

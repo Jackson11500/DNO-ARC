@@ -257,13 +257,13 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
-            if(v==940 && name=="m_RawData")return (IntPtr)(Active.Host?1031:2031);
+            if(v==940 && name=="m_RawData")return (IntPtr)(Active.CrewFault=="alias"?1700:Active.Host?1031:2031);
             if(v==941 && name=="m_RawData")return (IntPtr)(Active.CrewFault=="foreign"?1031:Active.Host?1031:2031);
             if(v==942 && name=="m_RawData")return (IntPtr)(long)(Active.CrewFault=="reverse" ||
-                Active.CrewFault=="late" && Active.CrewReads==2?1UL:Active.Friendly);
+                Active.CrewFault=="late" && Active.CrewReads==2?1UL:Active.TrainedCrew?1700UL:Active.Friendly);
             if(v==108 && name=="ghost")return (IntPtr)941;
             if(v==141 && name=="rootUnit")return (IntPtr)942;
-            if(v==87 && name=="value" && (Active.CrewAccess || Active.CrewInspection))
+            if(v==87 && name=="value" && (Active.CrewAccess || Active.CrewInspection || Active.TrainedCrew && Active.CrewBoxes>0))
             {
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
@@ -770,6 +770,14 @@ static partial class TestCoopSession
             Subject=id;
             return new Native.Ref((IntPtr)(BadBox?33:11));
         }
+        public Native.Ref ReadCrewCitizen(ulong id)
+        {
+            if(!Host || !TrainedCrew || !Recruit || id!=31 || CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("unverified crew box request");
+            ++CrewBoxes;
+            if(CrewFault=="null")return null;
+            return new Native.Ref((IntPtr)940);
+        }
         public bool Targetable(ulong id,ulong generation)
         {
             return Host && Enemy && id==71 && generation==EnemyToken && !Hidden;
@@ -902,7 +910,11 @@ static partial class TestCoopSession
                 Friendly=0;++Removals;
                 return;
             }
-            if(!Host && id==420 && Recruit && generation==1900){Recruit=false;++Removals;return;}
+            if(!Host && id==420 && Recruit && generation==1900)
+            {
+                if(TrainedCrew && CrewShown!=0)throw new Exception("early trained vehicle retirement");
+                Recruit=false;++Removals;return;
+            }
             if(Host || !Enemy || id!=71 || generation!=EnemyToken)throw new Exception("wrong removal");
             Enemy=false;Removals++;
         }
@@ -1061,6 +1073,11 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("embark-",StringComparison.Ordinal))
+            {
+                TrainedPassengers(sessions,drivers,poll,fault.Substring(7));
+                return;
+            }
             if(fault!=null && fault.StartsWith("loss-",StringComparison.Ordinal))
             {
                 CrewLoss(sessions,drivers,poll,fault.Substring(5));
@@ -2224,6 +2241,9 @@ static partial class TestCoopSession
         {Run(3,"pickup");Run(2,"pickup-queue");Run(2,"pickup-credit");}
         if(focus==null || focus=="market")
         {Run(3,"market");Run(2,"market-quote");Run(2,"market-settle");}
+        if(focus==null || focus=="crew")
+            foreach(string issue in new[]{"wait","late-crew","missing","alias","null","reverse","double","kind"})
+                Run(issue=="wait"?3:2,"embark-"+issue);
         if(focus==null || focus=="crew")
             foreach(string issue in new[]{"survived","killed","marked","alive","fake","sticky","bound","orphan"})
                 Run(issue=="killed"?3:2,"loss-"+issue);

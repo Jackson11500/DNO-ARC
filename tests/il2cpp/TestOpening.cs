@@ -263,10 +263,10 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
-            if(entity==(P)940 && method==receiver && (Active.CrewAccess || Active.CrewInspection))
+            if(entity==(P)940 && method==receiver && (Active.CrewAccess || Active.CrewInspection || Active.TrainedCrew))
             {
                 int key=(int)component-1000;
-                bool exists=key==104 && Active.CrewFault!="citizen" || key==141 && Active.CrewFault!="ghost" && (Active.Friendly!=0 || Active.CrewFault=="sticky") ||
+                bool exists=key==104 && Active.CrewFault!="citizen" || key==141 && Active.CrewFault!="ghost" && ((Active.TrainedCrew?Active.Recruit:Active.Friendly!=0) || Active.CrewFault=="sticky") ||
                     key==87 || key==91 && Active.CrewFault=="prefab" || key==98 && Active.CrewFault=="marked";
                 if(receiver==(P)2)return (P)(exists?6401:6400);
                 if(receiver==(P)81 && exists)return (P)key;
@@ -316,7 +316,7 @@ namespace DnoCoop.Il2Cpp
             {
                 int type=(int)component-1000;
                 string issue=Active.CombatFault;
-                if(type==108 && Active.OpeningCrew && Active.Subject==42)
+                if(type==108 && (Active.OpeningCrew && Active.Subject==42 || Active.TrainedCrew && Active.Subject==420))
                 {
                     if(!Active.Host || receiver!=(P)2 || Active.CrewAccess)throw new Exception("invalid disband lookup");
                     Active.CrewAccess=true;
@@ -554,7 +554,8 @@ static partial class TestCoopSession
         internal bool OpeningCrew,CrewAccess,CrewStarted,CrewInspection,ReportDriver;
         internal int CrewReads;
         internal string CrewFault;
-        internal bool CombatLoss,PassengerGone;
+        internal bool CombatLoss,PassengerGone,TrainedCrew;
+        internal int CrewBoxes;
         internal bool OrderAccess,OrderStarted;
         internal int OrderReads,OrderIndex;
         internal string OrderFault;

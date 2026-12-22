@@ -575,7 +575,7 @@ static partial class TestCoopSession
                 else
                 {
                     if(!Recruit || c.Targets.Single()!=420)throw new Exception("wrong disband quote");
-                    PeopleCost=DisbandFault=="crew-price"?2:1;
+                    PeopleCost=TrainedCrew || DisbandFault=="crew-price"?2:1;
                 }
                 Quote[4]=1;
             }
@@ -665,7 +665,8 @@ static partial class TestCoopSession
                 else
                 {
                     if(c.Targets.Single()!=420 || !Recruit)throw new Exception("wrong disband target");
-                    People+=DisbandFault=="population"?2:1;
+                    People+=TrainedCrew || DisbandFault=="population"?2:1;
+                    if(TrainedCrew){Census[2]+=2;Passenger(0);}
                     if(DisbandFault!="bound"){Recruit=false;ReportDismissal=true;}
                 }
                 ChangeStock(true);
@@ -1020,6 +1021,67 @@ static partial class TestCoopSession
         poll();
         Check(!player.Accepted && player.Results.Count==index,label);
     }
+    static void TrainedPassengers(CoopSession[] sessions,Driver[] d,Action poll,string issue)
+    {
+        var h=d[0];
+        foreach(var p in d)p.TrainedCrew=p.Released=p.TownTest=true;
+        Wait(()=>sessions.All(s=>s.Running),poll);
+        d[1].NextInput=d[1].Input("TimeControlCommand",0,102);
+        Wait(()=>d.All(v=>!v.Paused),poll);
+        int before=h.People;
+        if(issue=="late-crew")
+        {
+            h.Passenger(0);
+            Wait(()=>d[1].Residents==1,poll);
+            h.Trained=true;
+            Wait(()=>d[1].Recruit && d[1].Preferences==2,poll);
+        }
+        else h.Trained=issue!="missing";
+        h.CrewFault=issue;
+        h.Passenger(420);
+        ulong frozen=h.LocalSteps;
+        if(issue=="wait")
+        {
+            Action delayed=delegate {
+                for(int i=0;i<2;i++)
+                {
+                    d[i].CurrentBoundary=RootBoundary.Initialization;
+                    sessions[i].BeforeInitialization();
+                    d[i].CurrentBoundary=RootBoundary.Simulation;
+                }
+                sessions[0].Boundary();
+                sessions[1].Boundary();
+            };
+            Wait(()=>d[1].Recruit,delayed);
+            for(int i=0;i<5;i++)delayed();
+            Check(!d[2].Recruit && h.LocalSteps==frozen && d[1].Residents==0 && h.CrewBoxes==0,
+                "birth cannot publish its passengers before the last peer acknowledges");
+        }
+        if(issue=="wait" || issue=="late-crew")
+        {
+            Wait(()=>d.Skip(1).All(v=>v.CrewShown==420),poll);
+            Check(h.CrewBoxes==1 && h.CrewReads==1 && h.LocalSteps>frozen && d.Skip(1).All(v=>v.CrewBoxes==0 &&
+                v.Recruit && v.CrewReads==0 && v.LocalSteps==0),"verified new crew on the original trained vehicle "+issue);
+            var peer=d[d.Length-1];
+            Click(peer,peer.Input("UnitCommands.UnitDisbandCommand",420),poll);
+            Wait(()=>d.Skip(1).All(v=>!v.Recruit && v.CrewShown==0 && v.Dismissals==1),poll);
+            Check(h.People==before+2 && h.CrewBoxes==1 && h.CrewReads==2 && h.TownWrites==1,
+                "new driver and original passenger release once through the same order");
+            foreach(var s in sessions)s.Dispose();
+            var log=File.ReadAllText(sessions[0].TracePath);
+            Check(log.Contains("crew-bound") && log.Contains("crew-release-acked") &&
+                (issue!="wait" || log.IndexOf("crew-birth-wait")>=0 && log.IndexOf("crew-birth-ready")>log.IndexOf("crew-birth-wait")),
+                "trained crew identity and receipt diagnostics");
+            return;
+        }
+        Action attempt=()=>Wait(()=>d[1].CrewShown!=0,poll);
+        if(issue=="missing")Invalid(attempt,"no birth in the registration callback");
+        else Abort(attempt,h,"invalid new crew "+issue);
+        Check(h.LocalSteps==frozen && d[1].CrewShown==0 && d[1].Residents==0 && h.TownWrites==0 &&
+            File.ReadAllText(sessions[0].TracePath).Contains(issue=="missing"?"crew-birth":"crew-bind-failed"),
+            "new crew failure leaves no partial resident revision "+issue);
+    }
+
     static void CrewLoss(CoopSession[] sessions,Driver[] d,Action poll,string issue)
     {
         var h=d[0];

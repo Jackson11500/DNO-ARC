@@ -168,13 +168,12 @@ namespace DnoCoop.Il2Cpp
                         {
                             Require(old.ObjectId==citizen.ObjectId && old.Male==citizen.Male &&
                                 old.State.HostTime<=citizen.State.HostTime);
-                            CrewCheck(citizen.CrewOwner==old.CrewOwner || citizen.CrewOwner==0 && citizen.Citizen,
+                            CrewCheck(citizen.CrewOwner==old.CrewOwner || citizen.Citizen && (old.CrewOwner==0 || citizen.CrewOwner==0),
                                 "changed",id,citizen.CrewOwner,next);
                         }
                         else
                         {
                             Require(residents.Count<100000);
-                            CrewCheck(next==1 || citizen.CrewOwner==0,"new",id,citizen.CrewOwner,next);
                             Register(id,"citizens",next);
                         }
                         residents[id]=citizen;

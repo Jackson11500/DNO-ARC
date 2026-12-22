@@ -234,11 +234,16 @@ namespace DnoCoop.Il2Cpp
                 return new N.Ref(value);
             }
 
-            internal N.Ref Citizen(ulong id,out ulong token)
+            internal ulong CitizenToken(ulong id)
             {
                 Entry entry;
                 Validate(slots.TryGetValue(id,out entry) && entry.Kind=="citizens");
-                token=entry.Token;
+                return entry.Token;
+            }
+
+            internal N.Ref Citizen(ulong id,out ulong token)
+            {
+                token=CitizenToken(id);
                 return Find(id,token,"citizens");
             }
 

@@ -187,7 +187,7 @@ namespace DnoCoop.Il2Cpp
             if(timeSetter!=null){timeSetter.Dispose();timeSetter=null;}
             if(timeEntity!=null){timeEntity.Dispose();timeEntity=null;}
             if(timeTypes!=null){timeTypes.Dispose();timeTypes=null;}
-            if(moveBuffer!=null){moveBuffer.Dispose();moveBuffer=null;}
+            if(orderBuffer!=null){orderBuffer.Dispose();orderBuffer=null;}
             if(queueTime!=null){queueTime.Dispose();queueTime=null;}
             if(unitFogSetter!=null){unitFogSetter.Dispose();unitFogSetter=null;}
             if(facingSetter!=null){facingSetter.Dispose();facingSetter=null;}
@@ -843,13 +843,14 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
-        CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,int group)
+        CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue,int group,
+            AttackGoal attack=null)
         {
             var owner=currentWorld();
             QueueGuard(host && !disposed && !insideQueue);
             if(jobSelection==null)jobSelection=new NativeSelection();
             var elapsed=System.Diagnostics.Stopwatch.StartNew();
-            bool direct=DirectMove(order);
+            bool direct=DirectMove(order),native=direct || attack!=null;
             insideQueue=true;
             try
             {
@@ -857,17 +858,18 @@ namespace DnoCoop.Il2Cpp
                     check();
                     QueueGuard(currentWorld()==owner && roster.ValidTargets(order));
                 },()=>{
-                    if(!direct)return RunQueue(order,slot,roster,unit,enqueue,owner,group);
-                    // WithDestination fences the original job and proves every
-                    // replacement from its local buffer. Never submit it again
-                    // via the gameplay adapter, even on a partial write.
-                    ScheduleQueue(order,roster,owner,enqueue,group);
-                    return new CommandResult{Code=ResultCode.Committed,Applied=order.Targets.Length};
+                    if(!native)return RunQueue(order,slot,roster,unit,enqueue,owner,group);
+                    // A fenced native submission proves every selected buffer.
+                    // Never replay via the adapter, even on a partial write.
+                    var code=ScheduleQueue(order,roster,owner,enqueue,group,attack);
+                    return code==ResultCode.Committed?
+                        new CommandResult{Code=code,Applied=order.Targets.Length}:Reject(code);
                 });
                 // A failed selection restore invalidates the transaction too.
                 if(roster.Trace!=null && roster.Trace.Sample(31))
                     roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
-                        group,direct,destinationVerified=direct,adapter=!direct,
+                        group,direct,destinationVerified=direct,adapter=!native,
+                        attackVerified=attack!=null && result.Code==ResultCode.Committed,
                         mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied,
                         ms=elapsed.ElapsedMilliseconds});
                 return result;
@@ -1059,8 +1061,10 @@ namespace DnoCoop.Il2Cpp
         // The context and command buffers come from the original live
         // system after the authoritative selection has been established.
         // Never retain them across requests, even within a paused frame.
-        unsafe void ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P enqueue,int group)
+        unsafe ResultCode ScheduleQueue(CommandEnvelope order,BattleUnits roster,P owner,P enqueue,int group,
+            AttackGoal attack=null)
         {
+            var status=ResultCode.Committed;
             string phase="system";
             try
             {
@@ -1120,8 +1124,7 @@ namespace DnoCoop.Il2Cpp
                         NativeFormation.Confirm(currentWorld,group);
                         phase="command-ray";
                         WithNeutralRay(owner,manager.Value,revision,()=>{
-                            phase="destination";
-                            WithDestination(order,roster,owner,instance,ctx.Value,manager.Value,revision,dep.Value,group,()=>{
+                            Action submit=()=>{
                                 float elapsed=delta;
                                 phase="schedule";
                                 using(var fence=new N.Ref(N.ExactObject(N.Call(instance,"ScheduleParallelQueueCommandJob",
@@ -1130,14 +1133,25 @@ namespace DnoCoop.Il2Cpp
                                     phase="complete";
                                     CompleteQueue(fence.Value);
                                 }
-                                phase="restore-destination";
-                            });
+                                phase=attack==null?"restore-destination":"verify-attack";
+                            };
+                            if(attack!=null)
+                            {
+                                phase="attack";
+                                status=WithAttack(order,roster,owner,instance,manager.Value,revision,group,attack,submit);
+                            }
+                            else
+                            {
+                                phase="destination";
+                                WithDestination(order,roster,owner,instance,ctx.Value,manager.Value,revision,dep.Value,group,submit);
+                            }
                             phase="restore-ray";
                         });
                     }
                     check();
                     QueueGuard(currentWorld()==owner && N.Call(instance,"get_World")==owner);
                 }
+                return status;
             }
             catch(Exception ex)
             {
@@ -1188,7 +1202,9 @@ namespace DnoCoop.Il2Cpp
                         if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
                             !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))
                             return Reject(ResultCode.InvalidTarget);
-                        return SubmitQueue(order,slot,roster,attack.Value,enqueue.Value,group);
+                        var goal=order.Mode==CommandMode.Replace || order.Mode==CommandMode.Append?
+                            new AttackGoal{Enemy=actor,Token=token,X=x,Z=z}:null;
+                        return SubmitQueue(order,slot,roster,attack.Value,enqueue.Value,group,goal);
                     }
                 }
             }

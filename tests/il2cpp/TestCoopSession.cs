@@ -511,7 +511,9 @@ namespace DnoCoop.Il2Cpp
                 throw new Exception("unexpected native ray operation");
             }
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
-                (Active.JobFault=="unfinished" || Active.JobFault=="ray-throw"))
+                (Active.JobFault=="unfinished" || Active.JobFault=="ray-throw" ||
+                 Active.DirectJob && Active.EnqueueTarget && Active.BeforeJob && !Active.InQuery &&
+                 !Active.InArray && !Active.OrderAccess && Active.CursorRay==193))
             {
                 ++Active.RayDrains;
                 return IntPtr.Zero;
@@ -542,6 +544,12 @@ namespace DnoCoop.Il2Cpp
                     {
                         if(Active.CursorRay!=193)throw new Exception("ray restored before completion");
                         Active.AfterJob=true;
+                        if(Active.DirectJob && Active.EnqueueTarget && Active.JobFault!="unfinished")
+                        {
+                            Active.Strike=true;
+                            ++Active.Applied;
+                            if(Active.JobFault=="attack-hidden")Active.Hidden=true;
+                        }
                         if(Active.JobFault=="ray-drift")Active.CursorRay=194;
                     }
                     return IntPtr.Zero;
@@ -895,7 +903,8 @@ namespace DnoCoop.Il2Cpp
             if(v==15 && name=="value")return (IntPtr)16;
             if(v==701 || v==702 || v==893 || v==87 || v==83 || v==84 ||
                 ((Active.Subject==57 || Active.Subject==58) && (v==12 || v==14)))return ActorField(v,name);
-            if(v==12 && name=="currentHealth")scalar=Active.UnitHp;
+            if(v==12 && name=="currentHealth")scalar=Active.DirectJob && Active.EnqueueTarget &&
+                Active.JobFault=="attack-dead"?0:Active.UnitHp;
             else if(v==14 && name=="x")scalar=Active.Subject==42?Active.Position:83;
             else if(v==14 && name=="y")scalar=Active.Subject==42?1:2;
             else if(v==14 && name=="z")scalar=Active.Subject==42?4:2;
@@ -1654,6 +1663,7 @@ static partial class TestCoopSession
 
         public ResultCode PrepareAttack(CommandEnvelope order,byte slot)
         {
+            PreparedAttack=order;
             if(HideAfterPrepare)Hidden=true;
             return Full ? ResultCode.QueueFull : ResultCode.Committed;
         }
@@ -1671,12 +1681,13 @@ static partial class TestCoopSession
             if(CursorRay!=193)throw new Exception("host hover reached a cooperative order");
             ++QueueJobs;
             if(JobFault=="ray-throw")throw new InvalidOperationException("scheduler threw");
-            if(DirectJob)RunDirectJob();
+            if(DirectJob && !EnqueueTarget)RunDirectJob();
             return (IntPtr)994;
         }
         public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,Action schedule)
         {
-            if(PlainMove(command))throw new Exception("ground move reached gameplay adapter");
+            if(PlainMove(command) || command.Operation==Operation.AttackTarget && command.Mode!=CommandMode.Limited)
+                throw new Exception("direct order reached gameplay adapter");
             if(!Host || JobOpen || InQuery || InArray || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
                 EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
                 throw new Exception("mismatched unit order and enqueue metadata");
@@ -3495,8 +3506,11 @@ static partial class TestCoopSession
         {
             var d=Native.Active=new Driver(true){Enemy=true,JobFault=fault,Selected=new ulong[]{71}};
             var original=d.Selected;
+            var requested=attack.Freeze();
+            // Only orders still routed through the adapter can omit or duplicate its callback.
+            if(fault=="missing" || fault=="duplicate")requested.Mode=CommandMode.Limited;
             using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
-                DeniedSchedule(()=>roster.Commit(attack,1),"reject unsafe job "+fault);
+                DeniedSchedule(()=>roster.Commit(requested,1),"reject unsafe job "+fault);
             Check(Native.Pins==0 && !d.JobOpen && !d.InArray && !d.InQuery && d.Selected==original &&
                 d.SelectedForJob==null && d.RestoredSelections==(fault=="tag"?0:1) &&
                 (fault!="partial" || d.ProjectionWrites==4) &&
@@ -3518,7 +3532,8 @@ static partial class TestCoopSession
             }
             int expected=issue=="ray-drift"?194:issue=="empty-ray" || issue=="ray-stuck"?193:192;
             Check(d.CursorRay==expected && d.RayDrains==(issue=="ray-throw"?1:0) && d.SelectedForJob==null &&
-                (issue=="empty-ray" || !d.Strike) && d.QueueJobs==(issue=="ray-uncreated" || issue=="ray-ignore"?0:1) &&
+                d.Strike==(issue=="empty-ray" || issue=="ray-stuck" || issue=="ray-drift") && d.EnemyHp==100 &&
+                d.QueueJobs==(issue=="ray-uncreated" || issue=="ray-ignore"?0:1) &&
                 Native.Pins==0,"restore host ray only if still owned "+issue);
         }
         foreach(string issue in new[]{"no-increment","double-increment","order-drift"})
@@ -3533,6 +3548,7 @@ static partial class TestCoopSession
             Check(d.OrderDrains==1 && d.OrderJobs==1 && d.QueueJobs==0 && d.SelectedForJob==null &&
                 !d.Strike && Native.Pins==0,"one group allocation and no native order "+issue);
         }
+        DirectedAttacks();
         DirectMoves(facts);
         foreach(string issue in new[]{"full","blocked","prepare","changed","target","skill","kind","group",
             "vector0","vector1","vector2","vector3","queue-empty","queue-mode","queue-target"})

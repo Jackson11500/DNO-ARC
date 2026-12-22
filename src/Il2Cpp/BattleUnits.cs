@@ -29,7 +29,8 @@ namespace DnoCoop.Il2Cpp
         // Check target, skill rules, cooldown, garrison range and queue space
         // without casting. Only Commit may enqueue the validated copy.
         ResultCode PrepareHeal(CommandEnvelope order,byte slot,out int group);
-        // Plain ground replacements run fully inside NativeBattle.
+        // Plain ground replacements and replace/append enemy attacks
+        // run fully inside NativeBattle.
         // For other orders Selected is already scoped. Establish the original
         // navigation and ray scope, preserve the reserved group, call schedule()
         // once inside it and verify the result.

@@ -45,6 +45,62 @@ namespace DnoCoop.Il2Cpp
             throw new Exception("unknown utility field "+field);
         }
 
+        static unsafe P AttackBuffer(string name,P[] args)
+        {
+            var d=Active;
+            if(!d.Host || !d.DirectJob || !d.OrderAccess || d.Allocated || !d.BeforeJob ||
+                d.CurrentBoundary!=RootBoundary.Simulation)throw new Exception("unfenced attack buffer");
+            if(name=="get_IsCreated")return (P)1;
+            int prior=d.JobFault=="attack-full" && d.QueueToken==1700?CommandCheckpoint.MaxOrdersPerUnit:
+                d.JobFault=="attack-empty"?0:d.QueueToken==1700?2:1;
+            int keep=d.AfterJob && (!d.EnqueueAppend || d.JobFault=="attack-drop")?0:prior;
+            int length=keep+(!d.AfterJob || d.JobFault=="attack-missing" && d.QueueToken==1700?0:
+                d.JobFault=="attack-double"?2:1);
+            if(name=="get_Length")
+            {
+                if(d.OrderStarted)d.OrderAccess=false;else d.OrderStarted=true;
+                return (P)length;
+            }
+            if(name!="get_Item")throw new Exception("unexpected attack buffer write");
+            int index=*(int*)args[0];
+            if(index<0 || index>=length)throw new Exception("attack row out of bounds");
+            d.OrderIndex=index>=keep?-1:index;
+            return (P)139;
+        }
+
+        static P AttackValue(int v,string name)
+        {
+            var d=Active;
+            string issue=d.JobFault;
+            bool tail=d.OrderIndex<0;
+            bool changed=!tail && d.AfterJob && d.QueueToken==1700 && d.OrderIndex==1;
+            if(v==139)
+            {
+                if(name=="groupId")return Number(tail?(issue=="attack-group"?d.OrderGroup-1:d.OrderGroup):
+                    issue=="attack-reuse"?d.OrderGroup:1000+d.OrderIndex);
+                if(name=="entity")return (P)920;
+                if(name=="commandType")return (P)921;
+                if(name=="sourceSkill")return (P)922;
+                if(name=="point")return (P)923;
+                if(name=="direction")return (P)924;
+            }
+            if(v==920 && name=="m_RawData")
+            {
+                ulong token=tail?d.EnemyToken:0;
+                if(tail && issue=="attack-target" || changed && issue=="prefix-target")token^=1UL<<32;
+                return (P)(long)token;
+            }
+            if(v==921 && name=="value__")return Number(tail && issue!="attack-kind"?478:479);
+            if(v==922 && name=="value__")return Number(tail && issue=="attack-skill"?76:75);
+            if((v==923 || v==924) && (name=="x" || name=="y"))
+            {
+                scalar=v==924?0:tail?(name=="x"?83:2):(name=="x"?d.JobX:d.JobZ)+d.OrderIndex;
+                if(tail && issue=="attack-position" || changed && issue=="prefix-direction" && v==924)++scalar;
+                return (P)17;
+            }
+            throw new Exception("unexpected attack field "+name);
+        }
+
         static unsafe P MoveBuffer(string name,P[] args)
         {
             var d=Active;
@@ -164,7 +220,7 @@ static partial class TestCoopSession
     internal sealed partial class Driver
     {
         internal bool DirectJob;
-        CommandEnvelope PreparedMove;
+        CommandEnvelope PreparedMove,PreparedAttack;
         byte PreparedSlot;
         static bool PlainMove(CommandEnvelope cmd)
         {
@@ -173,9 +229,12 @@ static partial class TestCoopSession
         }
         internal void BeginDirectJob()
         {
-            if(!Host || !PlainMove(PreparedMove) || InQuery || InArray || EnqueueTarget || EnqueueAppend ||
-                SelectedForJob==null || !SelectedForJob.SetEquals(System.Linq.Enumerable.Select(PreparedMove.Targets,LocalToken)) ||
+            var request=EnqueueTarget?PreparedAttack:PreparedMove;
+            if(!Host || request==null || InQuery || InArray || request.Append!=EnqueueAppend ||
+                (EnqueueTarget?request.Operation!=Operation.AttackTarget || request.Target!=71 || !Enemy:!PlainMove(request)) ||
+                SelectedForJob==null || !SelectedForJob.SetEquals(System.Linq.Enumerable.Select(request.Targets,LocalToken)) ||
                 ProjectionDrains!=1)throw new Exception("wrong selection for direct queue");
+            if(JobFault=="order-drift")++OrderGroup;
             JobOpen=DirectJob=true;
             BeforeJob=AfterJob=false;
         }
@@ -205,7 +264,6 @@ static partial class TestCoopSession
             int offset=(int)box-2100;
             if(!Host || !JobOpen || SelectedForJob==null)return false;
             if(offset>=0 && offset<SelectionBoxes.Count)QueueToken=SelectionBoxes[offset];
-            else if(IndexItems!=null && box==(P)11 && Subject==42)QueueToken=Friendly;
             else return false;
             return QueueToken!=0 && SelectedForJob.Contains(QueueToken);
         }
@@ -220,6 +278,35 @@ static partial class TestCoopSession
                 throw new Exception("host preview leaked into move");
             JobX=EndX+(JobFault=="adjusted"?.25f:0);
             JobZ=EndZ+(JobFault=="adjusted"?.25f:0);
+        }
+    }
+
+    static void DirectedAttacks()
+    {
+        var facts=new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],new[]{
+            new NativeSaveFacts.Entity(42,"units",17,false,1),new NativeSaveFacts.Entity(420,"units",17,false,1),
+            new NativeSaveFacts.Entity(71,"units",19,true,1)});
+        foreach(string issue in new[]{"host","guest","replace","attack-empty","attack-full","attack-reuse","attack-drop",
+            "prefix-direction","prefix-target","attack-missing","attack-group","attack-target","attack-skill",
+            "attack-kind","attack-position","attack-double","attack-hidden","attack-dead"})
+        {
+            var d=Native.Active=new Driver(true){Enemy=true,Recruit=true,JobFault=issue,Selected=new ulong[]{57}};
+            var order=new CommandEnvelope{Operation=Operation.AttackTarget,Targets=new ulong[]{42,420},Target=71,
+                Mode=issue=="replace"?CommandMode.Replace:CommandMode.Append};
+            bool full=issue=="attack-full",early=full || issue=="attack-reuse" || issue=="attack-dead";
+            using(var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer))
+            {
+                if(issue=="host" || issue=="guest" || issue=="replace" || issue=="attack-empty" || full)
+                {
+                    var r=roster.Commit(order,issue=="host"?(byte)0:(byte)1);
+                    Check(r.Code==(full?ResultCode.QueueFull:ResultCode.Committed) && r.Applied==(full?0:2) &&
+                        d.OrderReads==(full?2:4),"all attack buffers verified "+issue);
+                }
+                else DeniedSchedule(()=>roster.Commit(order,1),"reject unconfirmed attack "+issue);
+            }
+            Check(Native.Pins==0 && !d.OrderAccess && !d.JobOpen && d.SelectedForJob==null && d.CursorRay==192 &&
+                d.QueueJobs==(early?0:1) && d.Applied==d.QueueJobs && d.Strike==!early && d.EnemyHp==100,
+                "no replay or immediate damage on attack "+issue);
         }
     }
 

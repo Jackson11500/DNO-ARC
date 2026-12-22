@@ -396,6 +396,9 @@ namespace DnoCoop.Il2Cpp
                 d.CrewInspection=true;
                 return item;
             }
+            // The enemy may already be pinned in the scalar box while the
+            // selection and queue readers visit an opening friendly.
+            if(item==(P)701 && d.SelectedForJob!=null)return d.PinSelection(d.Friendly);
             if(item==(P)701){d.Subject=42;return d.Friendly==0 && d.OpeningCrew?item:(P)11;}
             if(d.ReadingBuilding!=0)throw new Exception("nested building read");
             d.ReadingBuilding=item==(P)702?57UL:item==(P)893?58UL:(ulong)((int)item+91);
@@ -583,7 +586,7 @@ namespace DnoCoop.Il2Cpp
             }
             if(Active.JobOpen && component==(P)1139 && method==receiver && receiver==(P)2)
             {
-                if(!Active.Host || !Active.Allocated || !Active.CheckedPoint || Active.OrderAccess ||
+                if(!Active.Host || (!Active.EnqueueTarget && (!Active.Allocated || !Active.CheckedPoint)) || Active.OrderAccess ||
                     !Active.IsMoveActor(entity))
                     throw new Exception("unowned move read");
                 if(Active.JobFault=="move-no-buffer")return (P)6400;
@@ -729,7 +732,7 @@ namespace DnoCoop.Il2Cpp
         static unsafe P OrderBuffer(string name,P[] args)
         {
             var d=Active;
-            if(d.JobOpen)return MoveBuffer(name,args);
+            if(d.JobOpen)return d.EnqueueTarget?AttackBuffer(name,args):MoveBuffer(name,args);
             if(!d.OrderAccess || !d.Paused || !d.Frozen || d.CurrentBoundary!=RootBoundary.Simulation ||
                 !d.Host && (!d.Replica.IsolatedAtBoundary || d.LocalSteps!=0))throw new Exception("unguarded queue");
             if(name=="get_IsCreated")return (P)1;
@@ -749,7 +752,7 @@ namespace DnoCoop.Il2Cpp
         internal static P OrderValue(int v,string name)
         {
             var d=Active;
-            if(d.JobOpen)return MoveValue(v,name);
+            if(d.JobOpen)return d.EnqueueTarget?AttackValue(v,name):MoveValue(v,name);
             bool first=d.OrderIndex==0;
             string issue=d.OrderFault;
             if(v==139)

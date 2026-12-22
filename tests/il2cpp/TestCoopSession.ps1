@@ -828,7 +828,8 @@ if($ProcessPair) {
         $queues=@($rows|Where-Object action -eq 'host-unit-queue')
         if($role -eq 'host'){
             if(($queues.data.slot -join ',') -ne '0,1,1' -or ($queues.data.mode -join ',') -ne '0,0,1' -or
-                ($queues.data.adapter -join ',') -ne 'False,False,True' -or
+                ($queues.data.adapter -join ',') -ne 'False,False,False' -or
+                ($queues.data.attackVerified -join ',') -ne 'False,False,True' -or
                 ($queues.data.destinationVerified -join ',') -ne 'True,True,False' -or
                 @($queues|Where-Object {$null -eq $_.data.ms -or $_.data.ms -lt 0}).Count -or
                 ($queues.data.append -join ',') -ne 'False,False,True' -or

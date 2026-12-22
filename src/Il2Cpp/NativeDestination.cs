@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using DnoCoop.Core;
 using P=System.IntPtr;
 using N=DnoCoop.Il2Cpp.Native;
@@ -95,7 +96,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         const string QueueElement="Components.RawComponents.FightComponents.UnitQueueCommand";
-        NativeReadBuffer moveBuffer;
+        NativeReadBuffer orderBuffer;
 
         // Each unit can have a different resolved point. Only retain local
         // generations and values across the job, never native buffer views.
@@ -105,24 +106,30 @@ namespace DnoCoop.Il2Cpp
             internal float X,Z;
         }
 
+        int ReadUnitOrders(BattleUnits roster,ulong id,P manager,P entity,ulong token,Action current,Action<P> visit)
+        {
+            Action guard=()=>{
+                current();
+                QueueGuard(token!=0 && roster.UnitGeneration(id)==token &&
+                    N.ReadUInt64(N.Field(entity,"m_RawData"))==token &&
+                    N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity))));
+            };
+            guard();
+            QueueGuard(queueTime.Has(manager,entity,QueueElement));
+            if(orderBuffer==null)orderBuffer=new NativeReadBuffer(QueueElement);
+            int total=orderBuffer.Read(manager,entity,CommandCheckpoint.MaxOrdersPerUnit,guard,visit);
+            guard();
+            return total;
+        }
+
         void ReadMoveQueue(CommandEnvelope order,BattleUnits roster,ulong id,P manager,P entity,ulong token,
             int group,float x,float z,Action current,bool submitted)
         {
             int count=0;
-            string phase="identity";
+            string phase="buffer";
             try
             {
-                Action guard=()=>{
-                    current();
-                    QueueGuard(token!=0 && roster.UnitGeneration(id)==token &&
-                        N.ReadUInt64(N.Field(entity,"m_RawData"))==token &&
-                        N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity))));
-                };
-                guard();
-                phase="buffer";
-                QueueGuard(queueTime.Has(manager,entity,QueueElement));
-                if(moveBuffer==null)moveBuffer=new NativeReadBuffer(QueueElement);
-                int total=moveBuffer.Read(manager,entity,CommandCheckpoint.MaxOrdersPerUnit,guard,row=>{
+                int total=ReadUnitOrders(roster,id,manager,entity,token,current,row=>{
                     ++count;
                     if(submitted)
                     {
@@ -138,12 +145,145 @@ namespace DnoCoop.Il2Cpp
                 });
                 phase="count";
                 QueueGuard(total==count && (!submitted || total==1));
-                guard();
             }
             catch(Exception error)
             {
                 if(roster.Trace!=null)roster.Trace.Event("host-move-readback-failed",
                     new {order.Sequence,id,group,phase,submitted,count,error=error.GetType().Name});
+                throw;
+            }
+        }
+
+        // Local values only. For an append the entire old prefix, including
+        // each target generation and facing, must survive in the same order.
+        struct PriorOrder
+        {
+            internal int Group,Kind,Skill;
+            internal ulong Target;
+            internal float X,Z,DX,DZ;
+
+            internal bool Same(PriorOrder other)
+            {
+                return Group==other.Group && Kind==other.Kind && Skill==other.Skill && Target==other.Target &&
+                    X==other.X && Z==other.Z && DX==other.DX && DZ==other.DZ;
+            }
+        }
+
+        static PriorOrder CopyPrior(P row,int group)
+        {
+            using(var target=Field(row,"entity",Entity))
+            using(var kind=Field(row,"commandType","Utility.EnumsStorage.UnitQueueCommandType"))
+            using(var skill=Field(row,"sourceSkill",SkillType))
+            using(var point=Field(row,"point",Pair))
+            using(var direction=Field(row,"direction",Pair))
+            {
+                P integer=N.Class("System.Int32");
+                return new PriorOrder{Group=group,Target=N.ReadUInt64(N.Field(target.Value,"m_RawData")),
+                    Kind=N.Int(N.ExactObject(N.Field(kind.Value,"value__"),integer)),
+                    Skill=N.Int(N.ExactObject(N.Field(skill.Value,"value__"),integer)),
+                    X=Read(point.Value,"x"),Z=Read(point.Value,"y"),
+                    DX=Read(direction.Value,"x"),DZ=Read(direction.Value,"y")};
+            }
+        }
+
+        sealed class AttackGoal
+        {
+            internal Actor Enemy;
+            internal ulong Token;
+            internal float X,Z;
+        }
+
+        // Only the original queue job may write orders. Neither accepting
+        // an attack nor verifying its tail is evidence that damage occurred.
+        ResultCode WithAttack(CommandEnvelope order,BattleUnits roster,P owner,P system,P manager,int revision,
+            int group,AttackGoal goal,Action submit)
+        {
+            int index=0,count=0;
+            bool submitted=false;
+            string phase="preflight";
+            ulong id=0;
+            try
+            {
+                Action current=()=>QueueGuard(insideQueue && host && currentWorld()==owner &&
+                    N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
+                    N.ValueCall(manager,"get_World")==owner && N.Call(system,"get_World")==owner &&
+                    CommandSystem(owner)==system && N.Int(N.ValueCall(manager,"get_Version"))==revision);
+                Action verify=()=>{
+                    current();
+                    phase="target";
+                    QueueGuard(roster.UnitGeneration(order.Target)==goal.Token && goal.Enemy.Current() && goal.Enemy.Has(Enemy));
+                    using(var health=goal.Enemy.Copy(Health))
+                    using(var pose=goal.Enemy.Copy(Transform))
+                    using(var position=Field(pose.Value,"Position",Vector))
+                        QueueGuard(Read(health.Value,"currentHealth")>0 && Read(position.Value,"x")==goal.X &&
+                            Read(position.Value,"z")==goal.Z && goal.Enemy.Current());
+                    phase="selection";
+                    QueueGuard(VerifyQueueSelection(system,owner,order,roster)==revision);
+                    NativeFormation.Confirm(currentWorld,group);
+                };
+                int size=order.Targets.Length;
+                QueueGuard(size>0 && size<=Protocol.MaxTargets);
+                var tokens=new ulong[size];
+                var prior=new List<PriorOrder>[size];
+                for(int pass=0;pass<2;++pass)
+                {
+                    for(index=0;index<size;++index)
+                    {
+                        id=order.Targets[index];
+                        count=0;
+                        phase="actor";
+                        if(!submitted)
+                        {
+                            tokens[index]=roster.UnitGeneration(id);
+                            if(order.Append)prior[index]=new List<PriorOrder>();
+                        }
+                        ulong token=tokens[index];
+                        var prefix=prior[index];
+                        int keep=prefix==null?0:prefix.Count;
+                        using(var unit=UnitBox(id,token))
+                        {
+                            phase="buffer";
+                            int total=ReadUnitOrders(roster,id,manager,unit.Value,token,current,row=>{
+                                int actual=N.Int(N.ExactObject(N.Field(row,"groupId"),N.Class("System.Int32")));
+                                if(!submitted)
+                                {
+                                    phase="prior";
+                                    QueueGuard(actual!=group);
+                                    if(prefix!=null)prefix.Add(CopyPrior(row,actual));
+                                }
+                                else if(count<keep)
+                                {
+                                    phase="prefix";
+                                    QueueGuard(actual==prefix[count].Group && prefix[count].Same(CopyPrior(row,actual)));
+                                }
+                                else
+                                {
+                                    phase="attack";
+                                    QueueGuard(count==keep);
+                                    VerifyQueue(row,group,goal.Token,"Attack",goal.X,goal.Z);
+                                }
+                                ++count;
+                            });
+                            phase="length";
+                            QueueGuard(count==total && (!submitted || total==keep+1));
+                            if(!submitted && order.Append && total==CommandCheckpoint.MaxOrdersPerUnit)
+                                return ResultCode.QueueFull;
+                        }
+                    }
+                    verify();
+                    if(!submitted)
+                    {
+                        phase="submit";
+                        submit();
+                        submitted=true;
+                    }
+                }
+                return ResultCode.Committed;
+            }
+            catch(Exception error)
+            {
+                if(roster.Trace!=null)roster.Trace.Event("host-attack-readback-failed",new {order.Sequence,
+                    id,target=order.Target,group,phase,submitted,count,append=order.Append,error=error.GetType().Name});
                 throw;
             }
         }

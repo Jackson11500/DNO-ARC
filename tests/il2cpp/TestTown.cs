@@ -17,6 +17,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ObjectClass(P marker)
         {
             int v=(int)marker;
+            if(v>=2100 && v<2200 && Active.SelectedForJob!=null && v<2100+Active.SelectionBoxes.Count)return (P)11;
             if(v==2963 || v==2964)return (P)137;
             if(v==2969)return (P)138;
             if(v==984 || v==2961 || v==3111)return (P)87;

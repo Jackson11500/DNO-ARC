@@ -440,6 +440,7 @@ namespace DnoCoop.Il2Cpp
                         tokens.Add(id,token);
                     }
                 }
+            VerifyControls(changes,stock.Version);
             if(spells!=null && spells.Ray!=0 && (spells.Version==stock.Version || effects[spells.Ray].Version==stock.Version))
             {
                 try {units.VerifyRay(world,effects[spells.Ray],spells,tokens[spells.Ray]);}

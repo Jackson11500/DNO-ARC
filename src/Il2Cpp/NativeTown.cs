@@ -28,7 +28,7 @@ namespace DnoCoop.Il2Cpp
         bool PickupPending(ulong id,ulong token);
         bool KnownBuilding(int prefab);
         bool IsSection(int prefab);
-        bool SharedGate(ulong id,int prefab);
+        Native.Ref ReadBuildingEntity(ulong id,ulong token);
         ResultCode QuoteTown(CommandEnvelope order,byte player,out Native.Ref price);
         CommandResult ExecuteTown(CommandEnvelope order,byte player);
         IEnumerable<Packet> CaptureTown(bool initial,ulong version);

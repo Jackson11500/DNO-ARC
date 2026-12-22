@@ -124,6 +124,8 @@ GateToggleCommand、GateAllOpenCloseCommand、BuildingRepairCommand、BuildingAu
 
 暂按 GateVisualState.Flags 的 1、2、4、8 位值表示存在、已开、移动中和正打开。BuildingManagementRecord.Flags 的 32、64 是单栋维修和自动维修，128 用于全局自动维修。房主从 CommonState.globalAutoRepairOn 核对原版开关。维修核对原版此次立即收取或实际可退的报价，后续消耗继续由房主模拟。更新缺项、方向错误或账目不符会终止交接。两端比对 building-control、gate-publish、gate-apply、management-publish 和 management-apply，失败查 building-control-mismatch。
 
+ReadBuildingEntity 按本地登记表提供完整实体。已接双方 EntityManager 与原版 GateState.opened、OpenCloseGateProcess.toOpen 和 time 的回读。暂按 time 等于同批 ProcessTime 处理。房主还读 Enemy、InRepair 和 AutoRepair 标记，先核对可操作阵营，回执再核对实际维修状态。客机不需要维修模拟标记。对照 building-readback-failed 和 building-entity 定位版本及建筑编号。真实游戏仍缺实体登记和 UI 绑定，原版标记生效时点及门动画时间单位待核实。
+
 -Scenario maintenance 覆盖同时开门、旧选择、跨玩家撤销、余额不足、暂停、多选及异常回执。合成报价与动画标志只验证联机契约，游戏的操作参数、原版执行器、价格、动画时序和显示仍待实测。
 
 ## 仍缺的原生适配

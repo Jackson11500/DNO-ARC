@@ -6,6 +6,48 @@ using DnoCoop.Core;
 using DnoCoop.Il2Cpp;
 using P=System.IntPtr;
 
+namespace DnoCoop.Il2Cpp
+{
+    internal static partial class Native
+    {
+        static P BuildingField(int v,string field)
+        {
+            ulong id=Active.ReadingBuilding;
+            var b=Active.Buildings[id];
+            var fault=Active.ControlFault;
+            if(v==708 && field=="m_RawData")
+                return (P)(long)(Active.BuildingToken(id,b.ObjectId)^(fault=="maintenance-generation"?1UL<<32:0));
+            if(v==87 && field=="value")return Number(b.ObjectId);
+            if(v==123 && field=="opened")return (P)((b.Gate.Flags&2)!=0?6401:6400);
+            if(v==124 && field=="toOpen")
+                return (P)(((b.Gate.Flags&8)!=0 ^ fault=="maintenance-direction")?6401:6400);
+            if(v==124 && field=="time")
+            {
+                scalar=b.Gate.ProcessTime+(fault=="maintenance-clock"?1:0);
+                return (P)17;
+            }
+            throw new Exception("invalid building field");
+        }
+
+        static P BuildingComponent(P receiver,int kind)
+        {
+            ulong id=Active.ReadingBuilding;
+            byte flags;
+            Active.ControlFlags.TryGetValue(id,out flags);
+            if(id==0 || !Active.Host && (kind==86 || kind==125 || kind==126))
+                throw new Exception("guest reading building simulation");
+            bool present=kind==90 || kind==87 || (kind==86 && id==153) ||
+                (kind==123 && (Active.Buildings[id].Gate.Flags&1)!=0) ||
+                (kind==124 && (Active.Buildings[id].Gate.Flags&4)!=0) ||
+                (kind==125 && (flags&32)!=0 && Active.ControlFault!="maintenance-marker") ||
+                (kind==126 && (flags&64)!=0);
+            if(receiver==(P)2)return (P)(present?6401:6400);
+            if(receiver!=(P)81 || !present)throw new Exception("invalid building component");
+            return (P)kind;
+        }
+    }
+}
+
 static partial class TestCoopSession
 {
     internal sealed partial class Driver
@@ -13,6 +55,19 @@ static partial class TestCoopSession
         public readonly Dictionary<ulong,byte> ControlFlags=new Dictionary<ulong,byte>();
         public int ControlWrites,RepairCost=2;
         public string ControlFault;
+
+        public ulong ReadingBuilding;
+        public int BuildingReads;
+
+        public Native.Ref ReadBuildingEntity(ulong id,ulong token)
+        {
+            if(ReadingBuilding!=0 || token!=BuildingToken(id,Buildings[id].ObjectId) ||
+                CurrentBoundary!=RootBoundary.Simulation || !Host && (!Replica.IsolatedAtBoundary || LocalSteps!=0))
+                throw new Exception("unsafe building read");
+            ReadingBuilding=id;
+            ++BuildingReads;
+            return new Native.Ref((P)708);
+        }
 
         public bool SharedGate(ulong id,int prefab)
         {
@@ -98,6 +153,20 @@ static partial class TestCoopSession
             auto="BuildingAutoRepairCommand",global="AutoRepairGlobalCommand";
         if(fault!="maintenance")
         {
+            bool display=fault=="maintenance-clock" || fault=="maintenance-generation";
+            if(display || fault=="maintenance-direction" || fault=="maintenance-marker" || fault=="maintenance-gone")
+            {
+                int side=display?1:0;
+                var observer=d[side];
+                observer.ControlFault=fault;
+                guest.NextInput=guest.Input(fault=="maintenance-marker"?repair:gate,151);
+                Abort(()=>Wait(()=>observer.Stopped>0,poll),observer,fault);
+                var log=File.ReadAllText(s[side].TracePath);
+                Check(log.Contains("building-readback-failed") && log.Contains("building-entity") &&
+                    h.ControlWrites==(fault=="maintenance-gone"?0:1) &&
+                    guest.LocalSteps==0 && observer.ReadingBuilding==0,"control entity readback "+fault);
+                return;
+            }
             h.ControlFault=fault;
             guest.NextInput=guest.Input(fault=="maintenance-gate"?gate:fault=="maintenance-global"?global:repair,151);
             Abort(()=>Wait(()=>h.Stopped>0,poll),h,fault);
@@ -109,6 +178,7 @@ static partial class TestCoopSession
         var ally=d[2];
         NoClick(guest,guest.Input(all,0,5),poll,"unknown gate parameter rejected");
         Click(guest,guest.Input(gate,153),poll,ResultCode.InvalidTarget);
+        Click(h,h.Input(repair,153),poll,ResultCode.InvalidTarget);
         var old=ally.Input(gate,152);
         guest.NextInput=guest.Input(gate,151);
         ally.NextInput=ally.Input(gate,151);
@@ -145,6 +215,7 @@ static partial class TestCoopSession
         Wait(()=>d.All(p=>p.ControlFlags[0]==128),poll);
         Click(h,h.Input(global),poll);
         Wait(()=>d.All(p=>p.ControlFlags[0]==0),poll);
+        Check(d.All(p=>p.BuildingReads>3 && p.ReadingBuilding==0),"both sides checked gate components");
         Check(h.ControlWrites==11 && d.All(p=>p.Paused && p.Stock[1]==49) &&
             d.Skip(1).All(p=>p.TownWrites==0 && p.LocalSteps==0),
             "paused repair, capped refund, multi-select and global auto-repair shared");

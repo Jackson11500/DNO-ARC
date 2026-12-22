@@ -177,6 +177,7 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid paused actor": reason="pause-actor";break;
                     case "Pause acknowledgement timeout": reason="pause-timeout";break;
                     case "Town balance mismatch": reason="stock-mismatch";break;
+                    case "Building entity mismatch": reason="building-entity";break;
                     case "Building control mismatch": reason="building-control-mismatch";break;
                     case "Invalid town revision": reason="town-revision";break;
                     case "Ambiguous town settlement": reason="town-settlement";break;

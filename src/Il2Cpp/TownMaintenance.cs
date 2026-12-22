@@ -2,9 +2,103 @@ using System;
 using System.Collections.Generic;
 using DnoCoop.Core;
 using N=DnoCoop.Il2Cpp.Native;
+using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
+    internal sealed partial class BattleUnits
+    {
+        internal bool VerifyBuilding(ITownWorld map,ulong id,int prefab,ulong token,
+            GateVisualState? gate,BuildingManagementRecord flags)
+        {
+            return battle.VerifyBuilding(map,id,prefab,token,gate,flags);
+        }
+    }
+
+    internal sealed partial class NativeBattle
+    {
+        const string BuildingBase="Components.BuildingBase", BuildingId="Door407.DOTS.Core.Runtime.Components.ObjectId",
+            GateState="Components.GateState", Motion="Components.RawComponents.OpenCloseGateProcess",
+            Repair="Components.RawComponents.InRepair", Automatic="Components.RawComponents.AutoRepair";
+        NativeComponents buildingComponents;
+
+        static void CheckBuilding(bool valid)
+        {
+            if(!valid)throw new InvalidOperationException("Building entity mismatch");
+        }
+
+        static bool ReadSwitch(P data,string field)
+        {
+            return N.Bool(N.ExactObject(N.Field(data,field),N.Class("System.Boolean")));
+        }
+
+        void VerifyGate(P m,P debug,P e,GateVisualState gate)
+        {
+            const string failure="Building entity mismatch";
+            CheckBuilding(buildingComponents.Has(m,e,GateState));
+            using(var state=buildingComponents.Read(debug,e,GateState,failure))
+                CheckBuilding(ReadSwitch(state.Value,"opened")==((gate.Flags&TownSession.GateOpened)!=0));
+            bool moving=buildingComponents.Has(m,e,Motion);
+            CheckBuilding(moving==((gate.Flags&TownSession.GateMoving)!=0));
+            if(moving)
+            using(var process=buildingComponents.Read(debug,e,Motion,failure))
+                CheckBuilding(ReadSwitch(process.Value,"toOpen")==((gate.Flags&TownSession.GateOpening)!=0) &&
+                    Read(process.Value,"time")==gate.ProcessTime);
+        }
+
+        // A peer can display an animation process while the gate system
+        // remains disabled. Repair work tags are only read on the authority.
+        internal bool VerifyBuilding(ITownWorld map,ulong id,int prefab,ulong token,
+            GateVisualState? gate,BuildingManagementRecord flags)
+        {
+            check();
+            CheckBuilding(!disposed && token!=0 && id!=0);
+            if(buildingComponents==null)
+            {
+                CheckBuilding(N.FieldShape(GateState,"opened")=="System.Boolean" &&
+                    N.FieldShape(Motion,"toOpen")=="System.Boolean" && N.FieldShape(Motion,"time")=="System.Single");
+                var names=new List<string>{BuildingBase,BuildingId,Prefab,Parent,GateState,Motion};
+                if(host)names.AddRange(new[]{Enemy,Repair,Automatic});
+                buildingComponents=new NativeComponents(names);
+            }
+            P owner=currentWorld();
+            using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
+            {
+                P m=manager.Value;
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                using(var copy=map.ReadBuildingEntity(id,token))
+                {
+                    CheckBuilding(copy!=null);
+                    P e=N.ExactObject(copy.Value,N.Class(Entity));
+                    Action current=delegate {
+                        check();
+                        CheckBuilding(!disposed && currentWorld()==owner && map.BuildingToken(id,prefab)==token &&
+                            N.Static("Unity.Entities.World","get_DefaultGameObjectInjectionWorld")==owner &&
+                            N.ValueCall(m,"get_World")==owner && N.Int(N.ValueCall(m,"get_Version"))==version &&
+                            N.ReadUInt64(N.Field(e,"m_RawData"))==token &&
+                            N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))));
+                    };
+                    current();
+                    CheckBuilding(buildingComponents.Has(m,e,BuildingBase) && buildingComponents.Has(m,e,BuildingId) &&
+                        !buildingComponents.Has(m,e,Prefab) && !buildingComponents.Has(m,e,Parent));
+                    using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
+                    using(var identity=buildingComponents.Read(debug.Value,e,BuildingId,"Building entity mismatch"))
+                    {
+                        CheckBuilding(N.Int(N.ExactObject(N.Field(identity.Value,"value"),N.Class("System.Int32")))==prefab);
+                        if(gate.HasValue)VerifyGate(m,debug.Value,e,gate.Value);
+                    }
+                    if(host && flags!=null)
+                        CheckBuilding(flags.Building==id &&
+                            buildingComponents.Has(m,e,Repair)==((flags.Flags&TownSession.RepairOn)!=0) &&
+                            buildingComponents.Has(m,e,Automatic)==((flags.Flags&TownSession.AutoRepairOn)!=0));
+                    bool team=host && !buildingComponents.Has(m,e,Enemy);
+                    current();
+                    return team;
+                }
+            }
+        }
+    }
+
     internal sealed partial class NativeTown
     {
         internal static bool GlobalRepair()
@@ -39,6 +133,31 @@ namespace DnoCoop.Il2Cpp
         static byte RepairFlag(BuildingAction action)
         {
             return action==BuildingAction.Repair?RepairOn:action==BuildingAction.AutoRepair?AutoRepairOn:GlobalRepairOn;
+        }
+
+        bool CheckControl(ulong id,bool gate,ulong version)
+        {
+            try
+            {
+                return units.VerifyBuilding(world,id,buildings[id],tokens[id],
+                    gate?(GateVisualState?)gates[id]:null,gate?null:management[id]);
+            }
+            catch
+            {
+                trace.Event("building-readback-failed",new {revision=version,id,gate});
+                throw;
+            }
+        }
+
+        void VerifyControls(Packet[] changes,ulong version)
+        {
+            foreach(var p in changes)
+            {
+                if((p.Kind==MessageKind.Building || p.Kind==MessageKind.BuildingSpawn) &&
+                    (p.Building.Gate.Flags&GatePresent)!=0)CheckControl(p.Building.State.Id,true,version);
+                else if(host && p.Kind==MessageKind.BuildingManagement && p.Management.Building!=0)
+                    CheckControl(p.Management.Building,false,version);
+            }
         }
 
         bool CurrentSetting(BuildingAction action,ulong id,out bool value)
@@ -102,7 +221,7 @@ namespace DnoCoop.Il2Cpp
             {
                 foreach(ulong id in gates.Keys)
                 {
-                    if((buildingFlags[id]&1)!=0 || !world.SharedGate(id,buildings[id]))continue;
+                    if((buildingFlags[id]&1)!=0 || !CheckControl(id,true,revision))continue;
                     bool current;
                     if(!CurrentSetting(action,id,out current))return Reject(ResultCode.InvalidTarget);
                     if(current!=wanted)changed.Add(id);
@@ -113,7 +232,7 @@ namespace DnoCoop.Il2Cpp
                 foreach(ulong id in request.Global?new ulong[]{0}:order.Targets)
                 {
                     bool current;
-                    if(!CurrentSetting(action,id,out current) || gate && !world.SharedGate(id,buildings[id]))
+                    if(!CurrentSetting(action,id,out current) || id!=0 && !CheckControl(id,gate,revision))
                         return Reject(ResultCode.InvalidTarget);
                     if(current!=wanted)changed.Add(id);
                 }

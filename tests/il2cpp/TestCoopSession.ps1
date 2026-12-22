@@ -248,6 +248,9 @@ if($Members){
         'DNO.Main|Utility.EnumsStorage.UnitSearchFilter|field|value__||System.Byte',
         'DNO.Main|Utility.EnumsStorage.UnitStateCommandType|field|value__||System.Int32',
         'DNO.Main|Components.Commands.CommandTargetData|field|value||Unity.Entities.Entity',
+        'DNO.Main|Components.GateState|field|opened||System.Boolean',
+        'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|toOpen||System.Boolean',
+        'DNO.Main|Components.RawComponents.OpenCloseGateProcess|field|time||System.Single',
         'DNO.Main|Components.Commands.CommandGroundPositionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandGroundDirectionData|field|value||Unity.Mathematics.float2',
         'DNO.Main|Components.Commands.CommandParameterData|field|parameter||System.Int32',
@@ -278,6 +281,7 @@ if($Members){
         'DNO.Main:Components.RawComponents.UnitOnTower','DNO.Main:Components.RawComponents.GhostCitizenReference',
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
         'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
+        'DNO.Main:Components.RawComponents.InRepair','DNO.Main:Components.RawComponents.AutoRepair',
         'DNO.Main:Components.RawComponents.BuildingDestroyRequest',
         'DNO.Main:Components.Unit','DNO.Main:Components.BuildingBase'){
         if(($parents -ceq ($type+"`tSystem.ValueType")).Count -ne 1){throw "Unexpected native component $type"}

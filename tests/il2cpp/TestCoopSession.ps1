@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -123,6 +123,10 @@ if($Members){
         'Unity.Entities|Unity.Entities.EntityQuery|method|CalculateEntityCount|0|System.Int32',
         'Unity.Entities|Unity.Entities.EntityQuery|method|Dispose|0|System.Void',
         'UnityEngine.ManagedKernelModule|Unity.Collections.AllocatorManager|field|Temp||Unity.Collections.AllocatorManager/AllocatorHandle',
+        'UnityEngine.ManagedKernelModule|Unity.Jobs.JobHandle|method|Complete|0|System.Void',
+        'UnityEngine.ManagedKernelModule|Unity.Jobs.JobHandle|method|get_IsCompleted|0|System.Boolean',
+        'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|ToArray|0|#33769',
+        'mscorlib|System.Runtime.InteropServices.Marshal|static method|Copy|4|System.Void|System.Int32[] source, System.Int32 startIndex, System.IntPtr destination, System.Int32 length',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|get_Item|1|#4050|System.Int32 index',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|get_Length|0|System.Int32',
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeArray`1|method|get_IsCreated|0|System.Boolean',

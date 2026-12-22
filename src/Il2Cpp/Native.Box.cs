@@ -44,6 +44,31 @@ namespace DnoCoop.Il2Cpp
             return ShapeOf(il2cpp_field_get_type(f));
         }
 
+        // Copy an IL2CPP-owned Int32[] through its runtime's exact Marshal
+        // overload. The source remains pinned by the caller for this call.
+        internal static int[] CopyFog(P array,int cells)
+        {
+            P method=ExactMethod(Class("System.Runtime.InteropServices.Marshal"),"Copy",true,"System.Void",
+                "System.Int32[]","System.Int32","System.IntPtr","System.Int32");
+            ExactObject(array,ParameterClass(method,0));
+            if(cells<1 || cells>4194304 || Int(Call(array,"get_Length"))!=cells)
+                throw new InvalidOperationException("Invalid native fog grid");
+            var result=new int[cells];
+            fixed(int* target=result)
+            {
+                P error,destination=(P)target;
+                int start=0;
+                P* args=stackalloc P[4];
+                args[0]=array;
+                args[1]=(P)(&start);
+                args[2]=(P)(&destination);
+                args[3]=(P)(&cells);
+                il2cpp_runtime_invoke(method,P.Zero,args,out error);
+                if(error!=P.Zero)throw new InvalidOperationException("Native fog copy failed");
+            }
+            return result;
+        }
+
         // An exact overload lookup is also needed for ReadOnly(System.Type)
         // and CreateEntityQuery(ComponentType[]) on the current ECS runtime.
         internal static P ExactMethod(P klass, string name, bool isStatic, string result, params string[] args)

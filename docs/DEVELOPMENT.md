@@ -8,8 +8,8 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场、地面拾取和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
@@ -23,6 +23,12 @@
 3. `replica-mapping-copied` 只出现在客机载入期间。两端的 `opening-entities-bound` 总数应一致。每端只按本地 Unity 实体和完整版本读取，禁止比较或传输本地实体编号。部队在 hello、ready 两次核对，建筑在 baseline 再核对一次。核对预制体、所属阵营、坐标、朝向或生命值失败时查 `frozen-unit-failed`、`frozen-building-failed` 和 `failure`。首批城镇同步完成时应有 `opening-entities-released`。
 4. 对照 `ui-command`、房主的 `commit` 和发起方的 `result`。输入带有显示时的城镇版本、序号和接受结果。按角色、槽位、指令序号和房主执行顺序匹配。replay 表示重复，stale-selection 和 stale-target 表示本地对象已失效。ui-command 仅表示请求进入队列，资源不足等拒绝以回执为准。诊断按类别限频，不记录原始地址、昵称和指令正文。
 5. 查看 `artifacts/il2cpp-session-pair/verified-pair.json`。第 0 帧两人轮流建造和拆除对方的建筑，五次城镇状态中木材应为 50、20、50、20、50，石材应为 8、6、8、6、8。两次暂停帧号可随网络时序变化，同一轮两端必须相等。目标 71 的生命值只从 100 降到 75 一次。可靠删除后再次攻击应在客机拒绝。
+
+## 冻结时的两层战争迷雾
+
+房主的 CaptureBaseline 只提供对象、技能和指令。FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成，核对两个闭合 NativeArray 的类型、创建状态和格数，再通过 ToArray 和 Int32 数组的 Marshal.Copy 重载复制。已探索层仍须匹配随地图编码的 fogMapStatic。房主不接受适配器提供的第二套迷雾。
+
+双方在 hello 和 ready 前分别回读已探索层和当前可见层。客机在 PrepareReplica 前保留独立副本。查看 capture-frozen-fog、frozen-fog-verified、frozen-fog-failed 和 failure，按 phase 与 layer 区分首轮不一致及等待期间漂移。只记录层名和格数。双端都不能靠补零或忽略长度差继续。-Scenario fog 用合成数据核对依赖任务、闭合类型、长度、释放、复制、重复来源、世界漂移、载入改写和后续变化。静态字段、泛型实例、原生复制重载及计算任务完成时机仍待实机验证。
 
 ## 部队和驻军目标偏好
 

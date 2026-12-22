@@ -8,10 +8,49 @@ namespace DnoCoop.Il2Cpp
     // overloads and checks actual entity and world identity on both peers.
     internal static partial class Native
     {
+        internal const string FogType="Systems.FogOfWarCalculationSystem";
+        internal const string GridType="Unity.Collections.NativeArray`1<System.Int32>";
+        internal static P FogField(string member)
+        {
+            if(!Active.Host || !Active.Frozen || Active.CurrentBoundary!=RootBoundary.Simulation)
+                throw new Exception("fog map outside host fence");
+            if(member=="FogMapDynamicDependency")return (P)680;
+            if(member=="FogMapStatic")return (P)681;
+            if(member=="FogMapDynamic")return (P)682;
+            throw new Exception(member);
+        }
+        internal static P FogCall(P value,string member)
+        {
+            if(value==(P)680)
+            {
+                if(member=="Complete"){++Active.FogFences;return P.Zero;}
+                if(member=="get_IsCompleted")return (P)(Active.FogFault=="job"?0:1);
+            }
+            if(Active.FogFences==0)throw new Exception("fog dependency not drained");
+            bool live=value==(P)682;
+            if(member=="get_IsCreated")return (P)(live && Active.FogFault=="disposed"?0:1);
+            if(member=="get_Length")return (P)(!live && Active.FogFault=="size"?5:4);
+            if(member=="ToArray")return (P)(live?684:683);
+            throw new Exception(member);
+        }
+        internal static int[] CopyFog(P p,int cells)
+        {
+            if(cells!=4 || (p!=(P)683 && p!=(P)684))throw new Exception("fog array");
+            var grid=(int[])(p==(P)683?Active.Explored:Active.Visible).Clone();
+            if(p==(P)684)
+            {
+                if(Active.FogFault=="copy")throw new InvalidOperationException("Native fog copy failed");
+                if(Active.FogFault=="late" && Active.FogFences==3)grid[3]^=1;
+                if(Active.FogFault=="version")++Active.Version;
+            }
+            return grid;
+        }
+
         internal static void ValueClass(P k){if(k==P.Zero)throw new Exception("missing type");}
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type==FogType)return name=="FogMapDynamicDependency"?"Unity.Jobs.JobHandle":GridType;
             switch(name)
             {
                 case "value":return Class(type)==(P)93?"Unity.Entities.Entity":Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
@@ -25,6 +64,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static string BoxShape(P p)
         {
+            if(p==(P)681 || p==(P)682)return Active.FogFault=="shape"?"System.Int32[]":GridType;
             if(p!=(P)700 || Active.Host || Active.CurrentBoundary!=RootBoundary.Initialization)
                 throw new Exception("mapping outside loader");
             return Active.OpeningFault=="map-type"?"System.Int32":

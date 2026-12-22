@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using DnoCoop.Core;
 using DnoCoop.Transport;
+using P=System.IntPtr;
+using N=DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
@@ -12,6 +14,108 @@ namespace DnoCoop.Il2Cpp
     {
         void ReadVisibility(out IReadOnlyList<int> explored,out IReadOnlyList<int> visible);
         void PresentVisibility(FogRecord region,bool verifyRenderer);
+    }
+
+    // Only read the game's published maps on a frozen host. Neither the
+    // compute buffers nor the jobs' working double buffers are transferable.
+    internal sealed class FrozenVisibility
+    {
+        const string Fog="Systems.FogOfWarCalculationSystem", Job="Unity.Jobs.JobHandle",
+            ArrayShape="Unity.Collections.NativeArray`1<System.Int32>";
+        readonly int[] explored,visible;
+
+        internal FrozenVisibility(MapReplica baseline,bool host)
+        {
+            // PrepareReplica borrows mutable arrays. Never accept its own
+            // changes as evidence of agreement with the received world.
+            explored=host?baseline.Explored:(int[])baseline.Explored.Clone();
+            visible=host?baseline.Visible:(int[])baseline.Visible.Clone();
+        }
+
+        static int[] Layer(string field,int cells)
+        {
+            if(N.FieldShape(Fog,field)!=ArrayShape)throw new InvalidOperationException("Invalid native fog grid");
+            using(var map=new N.Ref(N.StaticField(Fog,field)))
+            {
+                P value=map.Value,type=N.ObjectClass(value);
+                if(N.BoxShape(value)!=ArrayShape)throw new InvalidOperationException("Invalid native fog grid");
+                N.ValueClass(type);
+                N.ExactMethod(type,"get_IsCreated",false,"System.Boolean");
+                N.ExactMethod(type,"get_Length",false,"System.Int32");
+                N.ExactMethod(type,"ToArray",false,"System.Int32[]");
+                if(!N.Bool(N.ValueCall(value,"get_IsCreated")) || N.Int(N.ValueCall(value,"get_Length"))!=cells)
+                    throw new InvalidOperationException("Invalid native fog grid");
+                using(var copy=new N.Ref(N.ValueCall(value,"ToArray")))
+                    return N.CopyFog(copy.Value,cells);
+            }
+        }
+
+        static void ReadHost(int cells,Action check,out int[] history,out int[] live)
+        {
+            check();
+            if(cells<1 || cells>4194304 || N.FieldShape(Fog,"FogMapDynamicDependency")!=Job)
+                throw new InvalidOperationException("Invalid native fog dependency");
+            P job=N.Class(Job);
+            N.ValueClass(job);
+            N.ExactMethod(job,"Complete",false,"System.Void");
+            N.ExactMethod(job,"get_IsCompleted",false,"System.Boolean");
+            using(var fence=new N.Ref(N.ExactObject(N.StaticField(Fog,"FogMapDynamicDependency"),job)))
+            {
+                N.ValueCall(fence.Value,"Complete");
+                if(!N.Bool(N.ValueCall(fence.Value,"get_IsCompleted")))
+                    throw new InvalidOperationException("Invalid native fog dependency");
+            }
+            check();
+            history=Layer("FogMapStatic",cells);
+            live=Layer("FogMapDynamic",cells);
+            check();
+        }
+
+        internal static void Capture(MapReplica baseline,int cells,Action check)
+        {
+            if(baseline==null || baseline.Explored!=null || baseline.Visible!=null)
+                throw new InvalidOperationException("Duplicate opening fog source");
+            int[] history,live;
+            ReadHost(cells,check,out history,out live);
+            baseline.Explored=history;
+            baseline.Visible=live;
+        }
+
+        internal void Verify(string phase,bool host,IVisibilityWorld world,Action check,SessionTrace trace)
+        {
+            IReadOnlyList<int> history,live;
+            trace.Mark("check-frozen-fog",new {phase,cells=visible.Length});
+            if(host)
+            {
+                int[] a,b;
+                ReadHost(visible.Length,check,out a,out b);
+                history=a;
+                live=b;
+            }
+            else
+            {
+                check();
+                world.ReadVisibility(out history,out live);
+                check();
+            }
+            Compare(phase,"explored",explored,history,trace);
+            Compare(phase,"visible",visible,live,trace);
+            check();
+            trace.Mark("frozen-fog-verified",new {phase,cells=visible.Length});
+        }
+
+        static void Compare(string phase,string layer,int[] expected,IReadOnlyList<int> actual,SessionTrace trace)
+        {
+            bool match=actual!=null && actual.Count==expected.Length;
+            if(match)
+            {
+                for(int i=0;i<expected.Length;i++)
+                    if(expected[i]!=actual[i]){match=false;break;}
+            }
+            if(match)return;
+            trace.Event("frozen-fog-failed",new {phase,layer,cells=expected.Length,received=actual==null?-1:actual.Count});
+            throw new InvalidOperationException("Frozen visibility changed");
+        }
     }
 
     internal sealed class VisibilitySession

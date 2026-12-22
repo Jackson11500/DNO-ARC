@@ -166,7 +166,9 @@ static partial class TestCoopSession
         public bool FailFog;
         public void ReadVisibility(out IReadOnlyList<int> explored,out IReadOnlyList<int> visible)
         {
-            explored=Explored; visible=Visible;
+            ++FogReads;
+            if(FogFault=="guest-late" && FogReads==2)Visible[3]^=1;
+            explored=Explored; visible=FogFault=="guest-size"?new int[3]:Visible;
         }
         public void PresentVisibility(FogRecord p,bool verifyRenderer)
         {

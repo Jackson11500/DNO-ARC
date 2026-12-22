@@ -180,6 +180,11 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid town revision": reason="town-revision";break;
                     case "Ambiguous town settlement": reason="town-settlement";break;
                     case "Town delivery timeout": reason="town-timeout";break;
+                    case "Invalid native fog grid": reason="fog-grid";break;
+                    case "Invalid native fog dependency": reason="fog-dependency";break;
+                    case "Native fog copy failed": reason="fog-copy";break;
+                    case "Duplicate opening fog source": reason="fog-source";break;
+                    case "Frozen visibility changed": reason="fog-drift";break;
                     case "Visibility display mismatch": reason="fog-display";break;
                     case "Invalid visibility update": reason="fog-update";break;
                     case "Unbound construction": reason="construction-unbound";break;

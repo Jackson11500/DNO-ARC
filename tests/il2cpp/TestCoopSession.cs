@@ -46,6 +46,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Class(string type)
         {
+            if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
             if(type=="Unity.Entities.World")return (IntPtr)1;
             if(type=="Unity.Entities.EntityManager")return (IntPtr)2;
             if(type=="Utility.SaveContainer")return (IntPtr)3;
@@ -115,6 +116,7 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=680 && (int)value<=682)return FogCall(value,name);
             if(value==(IntPtr)102 && name=="GetData")return (IntPtr)103;
             if(value==(IntPtr)700)return Loaded(value,name,args);
             if(value==(IntPtr)650 || value==(IntPtr)652)return SelectionArray(value,name,args);
@@ -339,7 +341,8 @@ static partial class TestCoopSession
         public bool Unloaded {get;set;}
         public int Jobs,Loads;
         public bool ForeignManager,ChangeAtDrain,WrongSchema,Partial,DropIsolation;
-        public int Readbacks;
+        public int Readbacks,FogFences,FogReads;
+        public string FogFault;
         public bool WrongExplored,WrongBaseline,WrongTerrain,CorruptDuringPrepare;
         string pathToLoad;
         public int Version=21, Captures;
@@ -401,7 +404,8 @@ static partial class TestCoopSession
                 baseline.Objects=new[]{baseline.Objects[0],new MapReplica.Visual{
                     Id=57,ObjectId=330,X=17,Y=7,Z=22,Health=BuildingFault=="pair"?249:250}};
             }
-            if(WrongExplored)baseline.Explored[3]=1;
+            if(FogFault!="source")baseline.Explored=baseline.Visible=null;
+            if(WrongExplored)Explored[3]=1;
             if(WrongBaseline)baseline.Objects[0].Health=99;
             return baseline;
         }
@@ -422,6 +426,9 @@ static partial class TestCoopSession
                 !Replica.IsolatedAtBoundary || tick!=(Launch==null?730UL:0UL) || World.Systems.Any(Replica.AllowUpdate))
                 throw new InvalidDataException("unverified receipt or duplicate");
             Received=path;
+            if(FogFault=="guest-mutate")baseline.Explored[0]^=1;
+            Explored=(int[])baseline.Explored.Clone();
+            Visible=(int[])baseline.Visible.Clone();
             if(CorruptDuringPrepare)baseline.Objects[0].X=Position=14;
         }
         public bool OwnsWorld {get{return Bound;}}
@@ -649,6 +656,31 @@ static partial class TestCoopSession
                 !rooms[0].HandedOff,"only host starts, no capture before job fence");
             Check(!sessions[1].RequestTime(SessionTimeAction.Double),"no speed changes before loading");
             drivers[0].Released=true;
+            if(fault!=null && fault.StartsWith("fog-",StringComparison.Ordinal))
+            {
+                string issue=fault.Substring(4);
+                int slot=issue.StartsWith("guest",StringComparison.Ordinal)?1:0;
+                var peer=drivers[slot];
+                peer.FogFault=issue;
+                drivers[1].Released=true;
+                Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
+                string log=File.ReadAllText(sessions[slot].TracePath);
+                string reason=issue=="job"?"fog-dependency":issue=="source"?"fog-source":
+                    issue=="copy"?"fog-copy":issue=="version"?"frozen-drift":
+                    issue=="disposed" || issue=="size" || issue=="shape"?"fog-grid":"fog-drift";
+                bool late=issue=="late" || issue=="guest-late";
+                Check(log.Contains("\"reason\":\""+reason+"\"") && !log.Contains("synchronized-paused") &&
+                    !log.Contains("ready-sent") && !log.Contains("all-ready") &&
+                    drivers[1].LocalSteps==0 && drivers[1].FogFences==0 && NativeCapture.Open==0 &&
+                    drivers.All(d=>d.TownWrites==0),"frozen visibility fail closed "+fault);
+                if(reason=="fog-drift")
+                    Check(log.Contains("frozen-fog-failed") && log.Contains(late?"\"phase\":\"ready\"":"\"phase\":\"hello\"") &&
+                        log.Contains(issue=="guest-mutate"?"\"layer\":\"explored\"":"\"layer\":\"visible\"") &&
+                        (late || !log.Contains("hello-sent")),"attribute layer and phase "+fault);
+                else Check(drivers.All(d=>d.Validated==0 && d.Loads==0) && !log.Contains("host-ready"),
+                    "no publication with invalid fog "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("entity-",StringComparison.Ordinal))
             {
                 foreach(var d in drivers)d.OpeningBuilding=true;
@@ -1137,6 +1169,10 @@ static partial class TestCoopSession
                 actions.Contains(i==0?"all-ready":"replica-started"),"correlated, ordered phase and combat trace for slot "+i);
             Check(actions.Count(a=>a=="world-directory")==1 && actions.Count(a=>a=="map-rebuilt")==(i==0?0:1) &&
                 (i==0 || actions.IndexOf("map-rebuilt")<actions.IndexOf("native-load")),"verified map before load "+i);
+            Check(actions.Count(a=>a=="frozen-fog-verified")==2 &&
+                actions.IndexOf("frozen-fog-verified")<actions.IndexOf("hello-sent") &&
+                actions.LastIndexOf("frozen-fog-verified")<actions.IndexOf(i==0?"all-ready":"ready-sent") &&
+                drivers[i].FogFences==(i==0?3:0),"both fog layers verified before each confirmation "+i);
             Check(actions.Count(a=>a=="frozen-units-verified")==2 &&
                 actions.IndexOf("frozen-units-verified")<actions.IndexOf("hello-sent") &&
                 actions.LastIndexOf("frozen-units-verified")<actions.IndexOf(i==0?"all-ready":"ready-sent"),
@@ -1378,6 +1414,9 @@ static partial class TestCoopSession
         bool scenario=args.Length==2 && args[0]=="--scenario";
         if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
         string focus=scenario?args[1]:null;
+        if(handoff || args.Length==0 || focus=="fog")
+            foreach(string issue in new[]{"job","shape","size","disposed","copy","source","version",
+                "guest-mutate","guest-size","guest-late","late"})Run(2,"fog-"+issue);
         if(!handoff)CommandScenarios(focus);
         if(commands || scenario)
         {

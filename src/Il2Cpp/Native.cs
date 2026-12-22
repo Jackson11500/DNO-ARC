@@ -79,7 +79,7 @@ namespace DnoCoop.Il2Cpp
                 "Door407.DOTS.Core.Runtime.Components" :
                 fullName.StartsWith("TMPro.",StringComparison.Ordinal) ? "Unity.TextMeshPro" :
                 fullName.StartsWith("System.",StringComparison.Ordinal) ? "mscorlib" :
-                fullName.StartsWith("Unity.Collections.",StringComparison.Ordinal) ? "UnityEngine.ManagedKernelModule" :
+                fullName=="Unity.Jobs.JobHandle" || fullName.StartsWith("Unity.Collections.",StringComparison.Ordinal) ? "UnityEngine.ManagedKernelModule" :
                 fullName.StartsWith("Unity.Entities.",StringComparison.Ordinal) ? "Unity.Entities" :
                 fullName.StartsWith("Unity.Transforms.",StringComparison.Ordinal) ? "Unity.Transforms" :
                 fullName.StartsWith("Unity.Mathematics.",StringComparison.Ordinal) ? "UnityEngine.MathematicsModule" :

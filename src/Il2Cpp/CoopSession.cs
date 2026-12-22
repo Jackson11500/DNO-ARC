@@ -35,6 +35,7 @@ namespace DnoCoop.Il2Cpp
         bool DecoderVerified { get; }
         bool Unloaded { get; }
         bool CaptureContractVerified { get; }
+        // Supply objects, spells and orders only. The frozen host reads fog directly.
         MapReplica CaptureBaseline(NativeCapture mapping, NativeSaveFacts facts);
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
@@ -86,6 +87,7 @@ namespace DnoCoop.Il2Cpp
         readonly int owner = Thread.CurrentThread.ManagedThreadId;
         FrozenFrame? frame;
         MapReplica.Visual[] frozenUnits;
+        FrozenVisibility frozenFog;
         ulong simulated;
         readonly WorldFiles files;
         readonly int saveVersion, fogCells;
@@ -274,6 +276,7 @@ namespace DnoCoop.Il2Cpp
             foreach(var v in files.Baseline.Objects)
                 if(files.DirectoryFacts.References[v.Id].Kind=="units")actors.Add(v);
             frozenUnits=actors.ToArray();
+            frozenFog=new FrozenVisibility(files.Baseline,host);
         }
 
         void VerifyFrozenUnits(string phase)
@@ -284,6 +287,7 @@ namespace DnoCoop.Il2Cpp
             town.CheckFrozenBuildings(phase);
             CheckFrozen();
             trace.Mark("frozen-units-verified",new {phase,count=frozenUnits.Length});
+            frozenFog.Verify(phase,host,game,CheckFrozen,trace);
         }
 
         void CaptureHost()
@@ -307,6 +311,9 @@ namespace DnoCoop.Il2Cpp
                 if(!guarded()) throw new InvalidOperationException("Lost world during encoding");
                 trace.Mark("copy-baseline",new { bytes=bytes.Length, references=facts.References.Count });
                 baseline=game.CaptureBaseline(mapping,facts);
+                trace.Mark("capture-frozen-fog",new {cells=facts.FogCells});
+                if(facts.FogCells!=fogCells)throw new InvalidOperationException("Invalid native fog grid");
+                FrozenVisibility.Capture(baseline,fogCells,CheckFrozen);
             }
             if(!guarded()) throw new InvalidOperationException("Lost world during baseline capture");
             trace.Mark("stage-pair");
@@ -385,6 +392,7 @@ namespace DnoCoop.Il2Cpp
             if(!confirmed) throw new InvalidOperationException("Unconfirmed world");
             CheckFrozen();
             frozenUnits=null;
+            frozenFog=null;
             var initial=loading.TimeState;
             play=loading.Detach();
             loading=null;
@@ -769,6 +777,7 @@ namespace DnoCoop.Il2Cpp
             if(disposed)return;
             disposed=true;
             frozenUnits=null;
+            frozenFog=null;
             controls.Clear();
             waitingCommands=waitingTargets=0;
             trace.Stage="shutdown";

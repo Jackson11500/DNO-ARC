@@ -82,6 +82,7 @@ namespace DnoCoop.Il2Cpp
                 case "Unity.Entities.EntityManager":return (P)720;
                 case "Unity.Entities.Entity":return (P)721;
                 case "System.Boolean":return (P)723;
+                case "Unity.Entities.LinkedEntityGroup":return (P)744;
                 case "Components.RawComponents.GhostCitizenReference":return (P)743;
                 case "Components.RawComponents.FightComponents.UnitQueueCommand":return (P)742;
                 case "Components.WallMergeGroup":return (P)724;

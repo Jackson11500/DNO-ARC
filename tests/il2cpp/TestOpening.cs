@@ -348,14 +348,33 @@ namespace DnoCoop.Il2Cpp
                 if(receiver==(P)81 && present && (kind==87 || kind==83))return (P)kind;
                 throw new Exception("invalid preview read");
             }
+            if((entity==(P)2962 || entity==(P)2966) && method==receiver)
+            {
+                int key=(int)component-1000;
+                bool present=entity==(P)2966?key==138:key==89 || key==87 || key==13 ||
+                    key==86 && Active.CatalogKey==19 || (key==137 || key==198) && Active.LiveBars;
+                if(receiver==(P)2)
+                {
+                    if(key==198 && present)Active.LinkedRead=true;
+                    return (P)(present?6401:6400);
+                }
+                if(receiver!=(P)81 || !present)throw new Exception("unknown instance component");
+                if(key==87)return (P)984;
+                if(key==137)return (P)2964;
+                if(key==138)return (P)2969;
+                throw new Exception("unexpected instance field");
+            }
             if((entity==(P)981 || entity==(P)982) && method==receiver)
             {
                 int key=(int)component-1000;
                 bool present=entity==(P)981?key==143:key==91 && Active.CatalogFault!="live" || key==87 ||
-                    key==(Active.CatalogKey==17?89:90) && Active.CatalogFault!="kind" ||
+                    key==13 || key==137 && Active.LiveBars ||
+                    key==86 && Active.CatalogKey==19 && Active.BirthFault!="template" ||
+                    key==(Active.CatalogKey==17 || Active.CatalogKey==19?89:90) && Active.CatalogFault!="kind" ||
                     key==90 && Active.CatalogFault=="ambiguous";
                 if(receiver==(P)2)return (P)(present?6401:6400);
                 if(receiver!=(P)81 || !present)throw new Exception("unknown prefab component");
+                if(key==137)return (P)2963;
                 if(key==143)return (P)143;
                 if(key==87)return (P)984;
                 throw new Exception("unexpected prefab payload");

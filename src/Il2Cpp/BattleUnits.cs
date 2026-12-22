@@ -41,7 +41,9 @@ namespace DnoCoop.Il2Cpp
         bool MatchesUnit(ulong id, ulong generation, int objectId, bool enemy);
         bool InfantryPrefab(int objectId, out bool enemy);
         void CollectChanges(Action<SpawnRecord> birth, Action<ulong,ulong> retire);
-        void ShowInfantry(SpawnRecord spawn);
+        // Borrow an already instantiated local entity. Only register its
+        // identity here. The caller owns all initial presentation writes.
+        void RegisterInfantry(SpawnRecord spawn,IntPtr local);
         void RemoveVisual(ulong id, ulong generation);
     }
 
@@ -92,6 +94,7 @@ namespace DnoCoop.Il2Cpp
         bool collecting;
         internal long Births, Retirements, Acks, Captured, Displayed, BarUpdates, HealthDrops, HealthGains;
         internal SessionTrace Trace;
+        internal Func<bool> CanInstantiate;
         bool loggedFog;
         void AppliedFog(StateRecord state,bool birth)
         {
@@ -309,7 +312,24 @@ namespace DnoCoop.Il2Cpp
             float bornAt=value.State.HostTime;
             // Preserve the authenticated state across prefab creation.
             var initial=value.State;
-            if (!host) world.ShowInfantry(value);
+            if(!host)
+            {
+                var map=world as ITownWorld;
+                if(map==null || world.UnitGeneration(high)!=0)throw new InvalidOperationException("Invalid new unit binding");
+                var owner=map.WorldBinding;
+                Action guard=()=>{
+                    check();
+                    if(CanInstantiate==null || !CanInstantiate() || owner==null || owner!=map.WorldBinding || !owner.Matches() || currentWorld()!=owner.Root.Value)
+                        throw new InvalidOperationException("Lost replica spawn boundary");
+                };
+                ulong local=NativePrefabs.CreateUnit(owner,prefab,enemy,guard,entity=>{
+                    ulong candidate=Native.ReadUInt64(Native.Field(entity,"m_RawData"));
+                    if(localIds.ContainsKey(candidate) || world.UnitGeneration(high)!=0)
+                        throw new InvalidOperationException("Duplicate spawn binding");
+                    world.RegisterInfantry(value,entity);
+                },Trace);
+                if(world.UnitGeneration(high)!=local)throw new InvalidOperationException("Unregistered replica unit");
+            }
             check();
             var binding=Bind(high,prefab,enemy,!host);
             try {battle.VerifySpawn(high,binding.Token,prefab,enemy);}

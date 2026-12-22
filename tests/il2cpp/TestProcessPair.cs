@@ -217,7 +217,7 @@ static partial class TestCoopSession
             else
             {
                 Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40 && d.Primary==1,tick);
-                Check(d.Births==1 && d.BirthPoses==1 && d.WaitingForPose==0 && d.UnitFog==.25f && d.UnitFogWrites==1 && d.LocalSteps==0 && Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),
+                Check(d.Instances==1 && d.LinkedReads==1 && d.Births==1 && d.BirthPoses==1 && d.WaitingForPose==0 && d.UnitFog==.25f && d.UnitFogWrites==1 && d.LocalSteps==0 && Dispatch(d,tick,d.Input("TimeControlCommand",0,101)),
                     "spawn and movement received before guest pause");
             }
             Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);

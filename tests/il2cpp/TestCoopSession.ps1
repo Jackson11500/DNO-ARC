@@ -97,6 +97,8 @@ if($Members){
     $wanted=[System.Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
     foreach($line in @(
         'Unity.Entities|Unity.Entities.Entity|field|m_RawData||System.UInt64',
+        'Unity.Entities|Unity.Entities.EntityManager|method|Instantiate|1|Unity.Entities.Entity|Unity.Entities.Entity srcEntity',
+        'Unity.Entities|Unity.Entities.LinkedEntityGroup|field|Value||Unity.Entities.Entity',
         'Unity.Entities|Unity.Entities.EntityManager|method|Exists|1|System.Boolean|Unity.Entities.Entity entity',
         'DNO.Main|Components.Health|field|currentHealth||System.Single',
         'DNO.Main|Components.RawComponents.GhostCitizenReference|field|ghost||Unity.Entities.Entity',
@@ -640,10 +642,12 @@ if($ProcessPair) {
         $ticks=@($rows|Where-Object action -eq 'pause-aligned'|ForEach-Object {$_.pauseTick})
         $pose=@($rows|Where-Object action -eq 'transform-applied')
         if($role -eq 'guest'){
+            $created=@($rows|Where-Object action -eq 'spawn-instantiated')
             $shown=@($rows|Where-Object action -eq 'spawn-position-applied')
             $visible=@($rows|Where-Object action -eq 'unit-fog-applied')
             $queued=@($rows|Where-Object action -eq 'spawn-ack-queued')
-            if($shown.Count -ne 1 -or $visible.Count -ne 1 -or $queued.Count -ne 1 -or
+            if($created.Count -ne 1 -or $created[0].data.prefab -ne 19 -or !$created[0].data.linkedBar -or
+                $created[0].line -ge $visible[0].line -or $shown.Count -ne 1 -or $visible.Count -ne 1 -or $queued.Count -ne 1 -or
                 $shown[0].data.Id -ne 71 -or $shown[0].data.Version -ne 1 -or
                 $visible[0].data.Id -ne 71 -or !$visible[0].data.birth -or $queued[0].data.id -ne 71 -or
                 $visible[0].line -ge $shown[0].line -or $shown[0].line -ge $queued[0].line){

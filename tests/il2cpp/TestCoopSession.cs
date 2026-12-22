@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return id>=380 && id<=387 || id==197 || id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id>=380 && id<=387 || id==198 || id==197 || id==176 || id==175 || id==143 || id==144 || id==166 || id==167 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -131,6 +131,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="System.Byte")return (IntPtr)88;
             if(type=="Components.Unit")return (IntPtr)89;
             if(type=="Components.BuildingBase")return (IntPtr)90;
+            if(type=="Unity.Entities.LinkedEntityGroup")return (IntPtr)198;
             if(type=="Unity.Entities.Prefab")return (IntPtr)91;
             if(type=="Systems.GameStateSystems.CommonState")return (IntPtr)601;
             if(type=="Systems.InputSystems.PlayerInputState")return (IntPtr)602;
@@ -229,6 +230,8 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)880 && (int)value>=881 && (int)value<=883)return value;
             if(type==(IntPtr)11 && (int)value>=861 && (int)value<=867)return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)2962 || value==(IntPtr)2965 || value==(IntPtr)2966))return value;
+            if(type==(IntPtr)198 && (value==(IntPtr)2967 || value==(IntPtr)2968))return value;
             if(type==(IntPtr)11 && (value==(IntPtr)851 || value==(IntPtr)891 || value==(IntPtr)892 || value==(IntPtr)893))return value;
             if(type==(IntPtr)11 && value==(IntPtr)811 || type==(IntPtr)63 && (value==(IntPtr)812 || value==(IntPtr)813) ||
                 type==(IntPtr)800 && value==(IntPtr)814 || type==(IntPtr)120 && value==(IntPtr)815)return value;
@@ -380,6 +383,20 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
                 Active.MoveAction=="ForceMove")
             {Active.PendingDestination=false;return IntPtr.Zero;}
+            if(value==(IntPtr)2 && !Active.Host && (name=="CompleteAllTrackedJobs" || name=="Instantiate"))
+            {
+                if(Active.CurrentBoundary!=RootBoundary.Simulation || !Active.Replica.FrozenAndBound ||
+                    !Active.Replica.IsolatedAtBoundary || Active.LocalSteps!=0 || Active.RegistryOpen)
+                    throw new Exception("unsafe replica instantiation");
+                if(name=="CompleteAllTrackedJobs"){++Active.SpawnFences;return IntPtr.Zero;}
+                if(args.Length!=1 || args[0]!=(IntPtr)982 || Active.SpawnFences!=Active.Instances+1 ||
+                    Active.CatalogKey!=17 && Active.CatalogKey!=19)throw new Exception("invalid prefab");
+                ++Active.Instances;
+                ++Active.Version;
+                return (IntPtr)(Active.BirthFault=="instantiate"?982:2962);
+            }
+            if(value==(IntPtr)2 && name=="Exists" && args.Length==1 &&
+                (args[0]==(IntPtr)2962 || args[0]==(IntPtr)2966))return (IntPtr)1;
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.SelectedForJob==null)
             {
                 if(!Active.Host || Active.JobOpen)throw new Exception("invalid group allocation boundary");
@@ -571,6 +588,13 @@ namespace DnoCoop.Il2Cpp
             if((v==2953 || v==2954) && name=="m_Value")return (IntPtr)(v+2);
             if(v==2955 && name=="m_rawData")return (IntPtr)Active.GameSceneId;
             if(v==2956 && name=="m_rawData")return (IntPtr)Active.HudSceneId;
+            if(v==2962 && name=="m_RawData")return (IntPtr)(Active.CatalogKey==19?805:1900);
+            if(v==2965 && name=="m_RawData")return (IntPtr)7100;
+            if(v==2966 && name=="m_RawData")return (IntPtr)(Active.BirthFault=="alias"?7100:Active.CatalogKey==19?10071:10420);
+            if((v==2963 || v==2964) && name=="Bar")return (IntPtr)(v+2);
+            if(v==2967 && name=="Value")return (IntPtr)2962;
+            if(v==2968 && name=="Value")return (IntPtr)(Active.BirthFault=="outside"?2965:2966);
+            if(v==2969 && name=="Value"){scalar=1;return (IntPtr)17;}
             if(v==2961 && name=="value")return Number(Active.BirthFault=="wrong"?888:Active.Subject==71?19:17);
             if(v==392 && name=="_buildingObjectId")return (IntPtr)395;
             if(v==392 && name=="_constructionEntity")return (IntPtr)394;
@@ -1486,6 +1510,8 @@ static partial class TestCoopSession
             else if(result.Code==ResultCode.Committed)++Seen;
             else throw new Exception("unexpected reply "+result.Code);
         }
+        internal bool LinkedRead;
+        internal int SpawnFences,Instances,LinkedReads,LinkedLengths;
         internal string BirthFault;
         internal ulong WaitingForPose;
         internal int BirthPoses;
@@ -1543,8 +1569,10 @@ static partial class TestCoopSession
                 retire(71,EnemyToken);
             }
         }
-        public void ShowInfantry(SpawnRecord spawn)
+        public void RegisterInfantry(SpawnRecord spawn,IntPtr local)
         {
+            if(Host || Native.Active!=this || local!=(IntPtr)2962 || LinkedRead ||
+                Instances==0 || CatalogKey!=spawn.ObjectId)throw new Exception("unregistered instance");
             if(WaitingForPose!=0)throw new Exception("missing pose between two births");
             WaitingForPose=spawn.State.Id;
             if(!Host && spawn.State.Id==420 && spawn.ObjectId==17 && !Recruit){Recruit=true;return;}
@@ -2244,13 +2272,16 @@ static partial class TestCoopSession
                 int slot=fault.Contains("host")?0:1;
                 var problem=drivers[slot];
                 string issue=fault.Split('-')[2];
+                bool creation=issue=="template" || issue=="instantiate" || issue=="alias" || issue=="outside";
+                if(creation)g.LiveBars=true;
                 problem.BirthFault=issue;
                 h.Born=true;
                 Abort(()=>Wait(()=>g.EnemySamples>0,poll),problem,fault);
                 var log=File.ReadAllText(sessions[slot].TracePath);
-                Check(log.Contains(issue=="pose"?"transform-failed":"spawn-native-mismatch") &&
+                Check(log.Contains(creation?"spawn-create-failed":issue=="pose"?"transform-failed":"spawn-native-mismatch") &&
                     !log.Contains("spawn-ack-queued") && g.BirthPoses==0 && g.LocalSteps==0 &&
-                    (slot==0?!g.Enemy:g.Enemy),"no acknowledgement before native identity and initial pose "+fault);
+                    (slot==0 || creation?!g.Enemy:g.Enemy) &&
+                    (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
                 return;
             }
             if(fault!=null && fault.StartsWith("unitfog-",StringComparison.Ordinal))
@@ -3143,7 +3174,8 @@ static partial class TestCoopSession
             Run(3,null);
         }
         if(focus==null || focus=="pose" || focus=="birth")
-            foreach(string issue in new[]{"host-wrong","host-side","guest-missing","guest-wrong","guest-side","guest-pose"})
+            foreach(string issue in new[]{"host-wrong","host-side","guest-missing","guest-wrong","guest-side","guest-pose",
+                "guest-template","guest-instantiate","guest-alias","guest-outside"})
                 Run(2,"birth-"+issue);
         if(focus==null || focus=="pose")
             foreach(string issue in new[]{"ok","missing","range","absent","ignored","drift"})

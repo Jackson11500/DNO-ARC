@@ -638,7 +638,12 @@ namespace DnoCoop.Il2Cpp
             CheckFrozen();
             trace.Mark("bind-units");
             units=new BattleUnits(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,
-                ()=>native.Handle,native.Index) { Trace=trace };
+                ()=>native.Handle,native.Index) {
+                    Trace=trace,
+                    CanInstantiate=()=>!host && busy && Linked && driver.CurrentBoundary==RootBoundary.Simulation &&
+                        driver.WorldBinding==game.WorldBinding && replica.IsolatedAtBoundary && replica.FrozenAndBound &&
+                        replica.PartyStarted && driver.SimulatedSteps==0
+                };
             town=new TownSession(host,selected.Epoch,files.DirectoryFacts,game,CheckOwnership,trace,units,native.TakeBuildings(),native.Opening,native.TakeWalls(),native.FrozenCrew);
             if(host)fogSource=new NativeFogSource(driver.WorldBinding,fogCells,CheckOwnership);
             else fogView=new NativeFogView(driver.WorldBinding,fogCells,CheckOwnership);

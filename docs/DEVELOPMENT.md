@@ -194,6 +194,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 出生通知只提供候选对象。房主和客机核验本机实际单位的 ObjectId、Enemy、Dead、DelayedDestroy 和 LocalTransform，先复核实体与世界代次，再在客机应用可靠出生包内的首个显示状态，最后才允许确认。这样最后一台客机还未报到时，已经收到的单位也能在正确位置显示，无需自行开始移动。-Scenario birth 单独检查同帧退场、三人延迟确认、双方模板或阵营不符、位置写回失败。对照 spawn-native-mismatch、unit-fog-applied、spawn-position-applied 与 spawn-ack-queued。单位发现、实例化和删除仍需要原版适配。
 
+客机仅在本局已启动、模拟组边界隔离有效且本地步数为零时，从本地 PrefabsMapSingleton 查出生单位。完成作业后核对模板，释放查询后调用 EntityManager.Instantiate。登记前再次检查世界、类型、阵营、代次与模板标记。血条非空时需确认根和新血条在副本 LinkedEntityGroup 各出现一次，不能沿用模板血条。RegisterInfantry 只借用新实体完成登记。失败记录 spawn-create-failed 和阶段，交给原版卸载，避免销毁身份不明的实体。双进程核对 spawn-instantiated 早于可见性、位置和确认。模拟模板包含独立血条，真实模板层级、复制后的初始状态及安全退场仍待验证。
+
 房主按开图登记和全员确认过的出生名单采样，跳过未确认和已退场单位。出生、运动、暂停共用房主原版对局时钟，乘员等待也在登记出生前采样。普通状态与出生只保留本地编号和版本，位置、旋转、生命、血条、动画、显示隐藏、驻留和移动限制等从本次 ECS 读取。标记和可选值在每次采样重新建立，缺血条不将默认零写入客机。pose 验证组件出现及移除，暂停用例让本地登记丢失并要求中止。尚未接通所有原版单位的创建和退场通知、动画和渲染应用。新版未按旧版 NonUniformScale 假设写入缩放。
 
 房主从本地单位的 Components.RawComponents.HideUnitInFog.Value 取得可见性，覆盖适配层原始标记。敌人缺组件、值越界时停止同步。客机创建后先按本地完整代次在同一单位上确认组件，再经 SetComponentData 写入并读回，成功后才确认出生。后续位姿和暂停沿用此路径，值未变化跳过写入。不放开客机视野计算、目标搜索、伤害或死亡系统。日志 unit-fog-applied 首次记录，unit-fog、unit-fog-readback、missing-fog 区分异常。pose 专项含缺失、越界、写入未生效和代次变化，-ProcessPair 核对首次出生与后续暂停的写入次数。实际原版组件范围、渲染器和选择系统仍需实测。

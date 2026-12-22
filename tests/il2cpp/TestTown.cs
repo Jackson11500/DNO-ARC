@@ -17,6 +17,8 @@ namespace DnoCoop.Il2Cpp
         internal static P ObjectClass(P marker)
         {
             int v=(int)marker;
+            if(v==2963 || v==2964)return (P)137;
+            if(v==2969)return (P)138;
             if(v==984 || v==2961)return (P)87;
             return v==940 || v==701 || v==702 || v==893 || v==708 || v>=710 && v<=714?(P)11:marker;
         }

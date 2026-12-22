@@ -45,7 +45,131 @@ namespace DnoCoop.Il2Cpp
             Inspect(world,facts,guard,trace);
         }
 
-        static void Inspect(NativeWorldBinding world,NativeSaveFacts facts,Action guard,SessionTrace trace)
+        const string Enemy="Components.Enemy",Transform="Unity.Transforms.LocalTransform",
+            Parent="Unity.Transforms.Parent",Group="Unity.Entities.LinkedEntityGroup";
+
+        static ulong Token(P box)
+        {
+            return N.ReadUInt64(N.Field(N.ExactObject(box,N.Class(Entity)),"m_RawData"));
+        }
+
+        static ulong Bar(NativeComponents types,P manager,P debug,P entity)
+        {
+            if(!types.Has(manager,entity,NativeHealthBar.Reference))return 0;
+            using(var link=types.Read(debug,entity,NativeHealthBar.Reference))
+            using(var bar=new N.Ref(N.ExactObject(N.Field(link.Value,"Bar"),N.Class(Entity))))
+                return Token(bar.Value);
+        }
+
+        // Copy the template box while the registry is stable. Do not retain
+        // a live native map across the structural change or into another tick.
+        static N.Ref Template(NativeWorldBinding world,int kind,Action guard)
+        {
+            N.Ref copy=null;
+            try
+            {
+                Inspect(world,null,guard,null,kind,entity=>copy=new N.Ref(entity));
+                Require(copy!=null);
+                return copy;
+            }
+            catch {if(copy!=null)copy.Dispose();throw;}
+        }
+
+        // No remote entity or resource can be supplied to Instantiate.
+        // Instantiation can create linked children. If a readback fails,
+        // abort this replica and let the original world unloader clean up.
+        internal static ulong CreateUnit(NativeWorldBinding world,int kind,bool enemy,Action guard,
+            Action<P> register,SessionTrace trace)
+        {
+            string phase="boundary";
+            try
+            {
+                guard();
+                Require(world!=null && world.Matches() && kind>0 && register!=null);
+                N.ExactMethod(N.Class(Manager),"CompleteAllTrackedJobs",false,"System.Void");
+                N.ExactMethod(N.Class(Manager),"Instantiate",false,Entity,Entity);
+                using(var owner=new N.Ref(N.ExactObject(N.Call(world.Root.Value,"get_EntityManager"),N.Class(Manager))))
+                using(var types=new NativeComponents(new[]{Prefab,Id,Unit,Enemy,Transform,Parent,Building,
+                    Group,NativeHealthBar.Reference,NativeHealthBar.Fill,"Components.Health"}))
+                {
+                    P m=owner.Value;
+                    Require(N.ValueCall(m,"get_World")==world.Root.Value);
+                    N.ValueCall(m,"CompleteAllTrackedJobs");
+                    guard();
+                    int before=N.Int(N.ValueCall(m,"get_Version"));
+                    phase="template";
+                    NativeHealthBar.Contract();
+                    using(var template=Template(world,kind,guard))
+                    {
+                        P source=template.Value;
+                        ulong original=Token(source),bar;
+                        CheckWorld(world,m,before);
+                        Require(original!=0 && Exists(m,source) && types.Has(m,source,Prefab) &&
+                            types.Has(m,source,Unit) && types.Has(m,source,Enemy)==enemy &&
+                            types.Has(m,source,Transform) && !types.Has(m,source,Parent));
+                        using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
+                            bar=Bar(types,m,debug.Value,source);
+                        guard();
+                        CheckWorld(world,m,before);
+                        phase="instantiate";
+                        using(var instance=new N.Ref(N.ExactObject(N.ValueCall(m,"Instantiate",N.Unbox(source)),N.Class(Entity))))
+                        {
+                            guard();
+                            int after=N.Int(N.ValueCall(m,"get_Version"));
+                            CheckWorld(world,m,after);
+                            P e=instance.Value;
+                            ulong local=Token(e);
+                            phase="instance";
+                            Require(local!=0 && local!=original && local!=bar && Exists(m,source) && Exists(m,e) &&
+                                types.Has(m,e,Unit) && types.Has(m,e,Transform) && types.Has(m,e,Id) &&
+                                types.Has(m,e,Enemy)==enemy && !types.Has(m,e,Prefab) &&
+                                !types.Has(m,e,Building) && !types.Has(m,e,Parent));
+                            using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Manager+"/EntityManagerDebug"))))
+                            using(var id=types.Read(debug.Value,e,Id))
+                            {
+                                Require(N.Int(N.ExactObject(N.Field(id.Value,"value"),N.Class("System.Int32")))==kind);
+                                phase="bar";
+                                ulong child=Bar(types,m,debug.Value,e);
+                                Require((child==0)==(bar==0));
+                                if(child!=0)
+                                {
+                                    Require(child!=bar && child!=local && child!=original && types.Has(m,e,Group) &&
+                                        N.FieldShape(Group,"Value")==Entity);
+                                    int matches=0,roots=0;
+                                    using(var linked=new NativeReadBuffer(Group))
+                                        linked.Read(m,e,4096,()=>CheckWorld(world,m,after),item=>{
+                                            ulong member=Token(N.Field(item,"Value"));
+                                            if(member==child)++matches;
+                                            if(member==local)++roots;
+                                        });
+                                    Require(roots==1 && matches==1 &&
+                                        NativeHealthBar.Capture(types,m,debug.Value,e,local).HasValue);
+                                }
+                            }
+                            guard();
+                            CheckWorld(world,m,after);
+                            Require(Exists(m,e) && Token(e)==local);
+                            phase="register";
+                            register(e);
+                            guard();
+                            CheckWorld(world,m,after);
+                            Require(Exists(m,e) && Token(e)==local);
+                            if(trace!=null && trace.Sample(37))
+                                trace.Event("spawn-instantiated",new {prefab=kind,enemy,linkedBar=bar!=0});
+                            return local;
+                        }
+                    }
+                }
+            }
+            catch(Exception error)
+            {
+                if(trace!=null)trace.Event("spawn-create-failed",new {phase,prefab=kind,enemy,error=error.GetType().Name});
+                throw new InvalidOperationException("Cannot instantiate replica infantry at "+phase,error);
+            }
+        }
+
+        static void Inspect(NativeWorldBinding world,NativeSaveFacts facts,Action guard,SessionTrace trace,
+            int unit=0,Action<P> template=null)
         {
             bool menu=facts==null;
             string stage="types";
@@ -56,6 +180,7 @@ namespace DnoCoop.Il2Cpp
                 Require(world!=null && world.Matches() &&
                     N.FieldShape(Registry,"PrefabsMap")==Map && N.FieldShape(Id,"value")=="System.Int32");
                 var kinds=new Dictionary<int,string>();
+                if(template!=null)kinds.Add(unit,Unit);
                 if(!menu)foreach(var item in facts.References.Values)
                 {
                     if(item.Kind!="units" && item.Kind!="buildings")continue;
@@ -115,6 +240,7 @@ namespace DnoCoop.Il2Cpp
                                         stage="identity";
                                         using(var id=types.Read(debug.Value,e,Id))
                                             Require(N.Int(N.ExactObject(N.Field(id.Value,"value"),N.Class("System.Int32")))==prefab);
+                                        if(template!=null)template(e);
                                     }
                                 }
                             }
@@ -127,11 +253,11 @@ namespace DnoCoop.Il2Cpp
                     CheckWorld(world,m,version);
                 }
                 guard();
-                trace.Event(menu?"menu-prefabs":"opening-prefabs",new {types=kinds.Count,available=capacity});
+                if(trace!=null)trace.Event(menu?"menu-prefabs":"opening-prefabs",new {types=kinds.Count,available=capacity});
             }
             catch
             {
-                trace.Event(menu?"menu-prefabs-failed":"opening-prefabs-failed",new {stage,prefab});
+                if(trace!=null)trace.Event(menu?"menu-prefabs-failed":"opening-prefabs-failed",new {stage,prefab});
                 throw;
             }
         }

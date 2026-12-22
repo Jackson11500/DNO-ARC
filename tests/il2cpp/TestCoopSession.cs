@@ -390,7 +390,14 @@ namespace DnoCoop.Il2Cpp
                 Active.OrderReadsUnits>0 && Active.UnitRevision!=Active.LastUnitScan)
             {++Active.QueryDrains;return IntPtr.Zero;}
             if(value==(IntPtr)2 && name=="Exists" && args.Length==1 && (int)args[0]>=3101 && (int)args[0]<=3103)
+            {
+                if(args[0]==(IntPtr)3102 && Active.NoEnemyRoot)
+                {
+                    ++Active.GoneChecks;
+                    return IntPtr.Zero;
+                }
                 return (IntPtr)1;
+            }
             if((int)value>=2800 && (int)value<=2810 || value==(IntPtr)995 && name=="AsParallelWriter")
                 return DestinationCall(value,name,args);
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.JobOpen &&
@@ -1645,7 +1652,8 @@ static partial class TestCoopSession
                 X=83,Y=2,Z=2,BarFill=EnemyHp/100,RotationW=1};
         }
         internal int LastUnitScan=-1,UnitRevision,UnitScans,OrderReadsUnits,QueryDrains,QueryPrefab,Discovered;
-        internal bool UnitScan;
+        internal bool UnitScan,NoEnemyRoot,FilteredEnemy,DelayedEnemyNotice;
+        internal int GoneChecks;
         internal string DiscoveryIssue;
         public ulong RegisterHostUnit(IntPtr local,int prefab,bool enemy,ulong after)
         {
@@ -1680,9 +1688,15 @@ static partial class TestCoopSession
                 Trained=false; Recruit=true;
                 ++UnitRevision;
             }
+            if(DelayedEnemyNotice)
+            {
+                DelayedEnemyNotice=false;
+                retire(71,EnemyToken);
+            }
+            bool instant=Born && Dead;
             if(Born)
             {
-                Born=false; Enemy=true;
+                Born=false; Enemy=true;NoEnemyRoot=false;
                 // Persistent entities are visible only to the real query.
                 // Keep direct notifications for a birth and death in one step.
                 ++UnitRevision;
@@ -1690,9 +1704,9 @@ static partial class TestCoopSession
             }
             if(Dead)
             {
-                Dead=false; Enemy=false;
+                Dead=false;NoEnemyRoot=true;Enemy=DiscoveryIssue=="bound";
                 ++UnitRevision;
-                retire(71,EnemyToken);
+                if(instant)retire(71,EnemyToken);
             }
         }
         public void RegisterInfantry(SpawnRecord spawn,IntPtr local)
@@ -2420,6 +2434,36 @@ static partial class TestCoopSession
                     !log.Contains("spawn-ack-queued") && g.BirthPoses==0 && g.LocalSteps==0 &&
                     (slot==0 || creation?!g.Enemy:g.Enemy) &&
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
+                return;
+            }
+            if(fault=="scan-hidden" || fault=="scan-bound")
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.Born=true;
+                Check(sessions[1].RequestTime(SessionTimeAction.Resume),"resume before host removal scan");
+                Wait(()=>g.EnemySamples>0,poll);
+                h.FilteredEnemy=true;
+                ++h.UnitRevision;
+                Wait(()=>h.LastUnitScan==h.UnitRevision,poll);
+                Check(h.Enemy && g.Enemy && g.Removals==0 && h.GoneChecks==0,
+                    "a live entity excluded from the query is not a death");
+                h.DiscoveryIssue=fault=="scan-bound"?"bound":null;
+                h.Dead=true;
+                if(fault=="scan-bound")
+                {
+                    Abort(()=>Wait(()=>g.Removals!=0,poll),h,fault);
+                    string log=File.ReadAllText(sessions[0].TracePath);
+                    Check(log.Contains("unit-retirement-stale") && log.Contains("host-discovery-failed") &&
+                        h.GoneChecks==1 && g.Removals==0 && g.Enemy,"lost root with stale registration does not delete the replica");
+                }
+                else
+                {
+                    Wait(()=>g.Removals==1,poll);
+                    h.DelayedEnemyNotice=true;
+                    Wait(()=>!h.DelayedEnemyNotice,poll);
+                    Check(!h.Enemy && !g.Enemy && h.GoneChecks==1 && g.RemovalRequests==1 && g.LocalSteps==0 &&
+                        sessions.All(s=>s.Running),"one terminal removal despite a late original event");
+                }
                 return;
             }
             if(fault!=null && fault.StartsWith("discover-",StringComparison.Ordinal))
@@ -3360,6 +3404,8 @@ static partial class TestCoopSession
                 Run(2,"bar-"+issue);
         if(focus=="birth" || focus==null)
         {
+            Run(2,"scan-hidden");
+            Run(2,"scan-bound");
             foreach(string issue in new[]{"drift","incomplete","reused"})Run(2,"discover-"+issue);
             Run(2,"retire-bound");
             Run(2,"retire-wrong");

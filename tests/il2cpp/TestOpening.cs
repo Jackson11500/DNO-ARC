@@ -285,6 +285,7 @@ namespace DnoCoop.Il2Cpp
             ulong token=d.SpawnItems[*(int*)args[0]];
             // The selection job holds several Entity copies concurrently.
             // Preserve each token instead of sharing the scalar test box.
+            if(d.Host && token==d.EnemyToken && d.NoEnemyRoot)return (P)3102;
             if(d.SelectedForJob!=null)return d.PinSelection(token);
             if(token==d.EnemyToken && d.Enemy)d.Subject=71;
             else if(token==(d.Host?1700UL:1900UL) && d.Recruit)d.Subject=420;

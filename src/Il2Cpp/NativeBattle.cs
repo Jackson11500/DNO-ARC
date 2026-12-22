@@ -50,6 +50,24 @@ namespace DnoCoop.Il2Cpp
             check();
         }
 
+        // A query excludes disabled entities. Only an exact local Entity
+        // which has ceased to exist AND lost its binding can be retired here.
+        // Transient event-only units are owned by their original notifications.
+        internal bool HostRootGone(P manager,ulong id,ulong token)
+        {
+            if(!host || disposed || token==0)throw new InvalidOperationException("Invalid host retirement");
+            if(!spawnSlots.ContainsKey(id) && (opening==null || opening.UnitToken(id)!=token))return false;
+            using(var entity=UnitBox(id,token))
+            {
+                if(N.ReadUInt64(N.Field(entity.Value,"m_RawData"))!=token)
+                    throw new InvalidOperationException("Invalid host retirement");
+                bool live=N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity.Value)));
+                if(world.UnitGeneration(id)!=(live?token:0UL))
+                    throw new InvalidOperationException("Invalid host retirement");
+                return !live;
+            }
+        }
+
         internal void RemoveReplica(ulong id,ulong token,int prefab,bool enemy,Func<bool> isolated)
         {
             check();

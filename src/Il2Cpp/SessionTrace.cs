@@ -188,6 +188,7 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid replica retirement root": reason="unit-retire-root";break;
                     case "Retired unit still bound": reason="unit-retire-bound";break;
                     case "Unstable unit discovery": reason="unit-query-changed";break;
+                    case "Invalid host retirement": reason="unit-retirement-stale";break;
                     case "Invalid host unit registration": reason="unit-registration";break;
                     case "Incomplete host unit": reason="unit-incomplete";break;
                     case "Retired unit reappeared": reason="unit-reused";break;

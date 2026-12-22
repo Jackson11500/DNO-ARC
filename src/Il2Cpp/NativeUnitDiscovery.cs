@@ -54,10 +54,13 @@ namespace DnoCoop.Il2Cpp
                     stable();
                     phase="query";
                     if(unitQuery==null)unitQuery=new NativeSelection();
+                    var absent=new HashSet<ulong>();
+                    foreach(var unit in units.Values)if(!unit.Retired)absent.Add(unit.Id);
                     int count=unitQuery.ReadUnits(m,(entity,token)=>{
                         ulong id;
                         if(localIds.TryGetValue(token,out id))
                         {
+                            absent.Remove(id);
                             Binding existing;
                             if(units.TryGetValue(id,out existing) && existing.Retired && world.UnitGeneration(id)!=0)
                                 throw new InvalidDataException("Retired unit reappeared");
@@ -68,6 +71,20 @@ namespace DnoCoop.Il2Cpp
                     });
                     // Dispose the temporary entity array and query before the
                     // first registration. A changed snapshot publishes nothing.
+                    stable();
+                    phase="retire";
+                    int retired=0;
+                    foreach(ulong id in absent)
+                    {
+                        Binding unit=units[id];
+                        if(!battle.HostRootGone(m,id,unit.Token))continue;
+                        stable();
+                        // Use the existing ordered terminal packet, including
+                        // crew protection and late notification deduplication.
+                        Retired(id,unit.Token);
+                        unit.RemovalRecorded=true;
+                        ++retired;
+                    }
                     stable();
                     int registered=0;
                     if(pending.Count!=0)
@@ -119,8 +136,8 @@ namespace DnoCoop.Il2Cpp
                             }
                     }
                     stable();
-                    if(Trace!=null && (!lastUnitOrder.HasValue || registered>0) && Trace.Sample(39))
-                        Trace.Event("host-units-discovered",new {count,candidates=pending.Count,registered,
+                    if(Trace!=null && (!lastUnitOrder.HasValue || registered>0 || retired>0) && Trace.Sample(39))
+                        Trace.Event("host-units-discovered",new {count,candidates=pending.Count,registered,retired,
                             seconds=sampleSeconds,ms=elapsed.ElapsedMilliseconds});
                     lastUnitOrder=stamp;
                 }

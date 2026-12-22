@@ -230,7 +230,7 @@ namespace DnoCoop.Il2Cpp
                 var d=Active;
                 var roots=new System.Collections.Generic.List<int>();
                 if(d.Friendly!=0)roots.Add(3101);
-                if(d.Enemy)roots.Add(3102);
+                if(d.Enemy && !d.FilteredEnemy && !d.NoEnemyRoot)roots.Add(3102);
                 if(d.Recruit)roots.Add(3103);
                 if(value==(P)650 && !d.InArray)
                 {

@@ -254,7 +254,8 @@ static partial class TestCoopSession
             {
                 d.Dead=true;
                 Wait(()=>d.Applied==2,tick);
-                Check(!d.Enemy && d.EnemyHp==75,"guest command after reliable death");
+                Check(!d.Enemy && d.EnemyHp==75 && d.UnitScans==3 && d.GoneChecks==1,
+                    "guest command after reliable death from the host query");
                 // Keep the transport alive through the guest's last receipt.
                 // A local commit alone cannot prove delivery to another process.
                 Check(guest.WaitForExit(8000) && guest.ExitCode==0,"guest verified the final receipt before host exit");

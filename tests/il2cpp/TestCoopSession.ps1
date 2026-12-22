@@ -667,9 +667,10 @@ if($ProcessPair) {
         $hits=@($rows|Where-Object {$_.action -eq 'health-drop' -and $_.data.id -eq 71})
         $discovery=@($rows|Where-Object action -eq 'host-units-discovered')
         if($role -eq 'host'){
-            if($discovery.Count -ne 2 -or (($discovery|ForEach-Object {$_.data.count}) -join ',') -ne '1,2' -or
-                ($discovery.data.registered -join ',') -ne '0,1' -or $discovery[1].line -ge $hits[0].line){
-                throw 'Expected the existing army then a newly discovered enemy before the hit'
+            if($discovery.Count -ne 3 -or (($discovery|ForEach-Object {$_.data.count}) -join ',') -ne '1,2,1' -or
+                ($discovery.data.registered -join ',') -ne '0,1,0' -or ($discovery.data.retired -join ',') -ne '0,0,1' -or
+                $discovery[1].line -ge $hits[0].line -or $discovery[2].line -le $hits[0].line){
+                throw 'Expected one enemy discovered before the hit and retired after it'
             }
         }elseif($discovery.Count){throw 'Guest enumerated host births'}
         $health=@($rows|Where-Object action -eq 'unit-health-applied')

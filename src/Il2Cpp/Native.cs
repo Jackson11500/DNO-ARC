@@ -76,7 +76,8 @@ namespace DnoCoop.Il2Cpp
                 }
                 return classes[fullName]=Need(result,fullName);
             }
-            string assembly = fullName=="Door407.DOTS.Core.Runtime.Components.ObjectId" ?
+            string assembly = fullName=="Door407.DOTS.Core.Runtime.Components.ObjectId" ||
+                fullName=="Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton" ?
                 "Door407.DOTS.Core.Runtime.Components" :
                 fullName.StartsWith("TMPro.",StringComparison.Ordinal) ? "Unity.TextMeshPro" :
                 fullName.StartsWith("System.",StringComparison.Ordinal) ? "mscorlib" :

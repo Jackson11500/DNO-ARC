@@ -25,7 +25,7 @@ foreach ($name in 'DnoCoop.Core.dll','DnoCoop.Transport.dll','LiteNetLib.dll'){
     Copy-Item -LiteralPath (Join-Path $repo "artifacts\build\mod\$name") -Destination $out -Force
     $opts+='/r:'+(Join-Path $out $name)
 }
-foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeBattle','NativeHealthBar','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativeWorldDriver','PauseFrame','CoopSession'){
+foreach($name in 'Room','NativeSaveFacts','WorldFiles','LaunchSession','SessionClock','BattleCommands','BattleUnits','NativeBattle','NativeHealthBar','UnitMotion','ReplicaGuard','SessionTrace','NativeWorldBinding','NativeOpening','NativePrefabs','NativeWorldDriver','PauseFrame','CoopSession'){
     $opts+=Join-Path $repo "src\Il2Cpp\$name.cs"
 }
 $opts+=Join-Path $PSScriptRoot TestWorldFiles.cs
@@ -132,6 +132,7 @@ if($Members){
         'Unity.Entities|Unity.Entities.EntityManager/EntityManagerDebug|method|GetComponentBoxed|2|System.Object|Unity.Entities.Entity entity, Unity.Entities.ComponentType type',
         'Unity.Entities|Unity.Entities.ComponentType|static method|ReadOnly|1|Unity.Entities.ComponentType|System.Type type',
         'Door407.DOTS.Core.Runtime.Components|Door407.DOTS.Core.Runtime.Components.ObjectId|field|value||System.Int32',
+        'Door407.DOTS.Core.Runtime.Components|Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton|field|PrefabsMap||Unity.Collections.NativeParallelHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Unity.Entities.Entity>',
         'DNO.Main|Components.Health|field|underAttackTimerEnd||System.Single',
         'DNO.Main|Components.HealthBarReference|field|Bar||Unity.Entities.Entity',
         'DNO.Main|Components.BarFillPercent|field|Value||System.Single',
@@ -620,7 +621,10 @@ if($ProcessPair) {
             throw "Wrong $role shared movement before resume"
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
+        $localPrefabs=@($rows|Where-Object action -eq 'opening-prefabs')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
+        if($localPrefabs.Count -ne 1 -or $localPrefabs[0].data.types -ne 2 -or
+            $localPrefabs[0].line -ge $catalog[0].line){throw "Missing $role local registry"}
         $display=@($rows|Where-Object action -eq 'stock-display-bound')
         if(($role -eq 'guest' -and ($display.Count -ne 1 -or $display[0].data.count -ne 6 -or !$display[0].data.changed)) -or
             ($role -eq 'host' -and $display.Count -ne 0)){throw "Unexpected $role resource display"}

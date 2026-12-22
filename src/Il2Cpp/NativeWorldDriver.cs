@@ -389,6 +389,7 @@ namespace DnoCoop.Il2Cpp
         internal void CheckOpening(MapReplica baseline,NativeSaveFacts facts)
         {
             Guard();
+            NativePrefabs.Check(hooks.WorldBinding,facts,()=>Guard(),trace);
             NativeOpening.CheckSpellPayload(baseline.Spells);
             if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
             frozenQueues.Verify(baseline.Commands,facts.PickableCount);

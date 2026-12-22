@@ -146,8 +146,37 @@ namespace DnoCoop.Il2Cpp
 
         internal static void ValueClass(P k){if(k==P.Zero)throw new Exception("missing type");}
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
+        const string PrefabRegistry="Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton";
+        const string PrefabTable="Unity.Collections.NativeParallelHashMap`2<Door407.DOTS.Core.Runtime.Components.ObjectId,Unity.Entities.Entity>";
+        internal static Ref AtomObjectId(int key)
+        {
+            Active.CatalogKey=key;
+            return new Ref((P)980);
+        }
+        static P PrefabCall(P value,string name,P[] args)
+        {
+            var d=Active;
+            string fault=d.CatalogFault;
+            if(value==(P)987 && d.RegistryOpen)
+            {
+                if(name=="CalculateEntityCount")return (P)(fault=="missing"?0:1);
+                if(name=="GetSingletonEntity")return (P)981;
+                if(name=="Dispose"){d.RegistryOpen=false;return P.Zero;}
+            }
+            if(value==(P)983 && !d.RegistryOpen)
+            {
+                if(name=="get_IsCreated")return fault=="uncreated"?P.Zero:(P)1;
+                if(name=="Count")return (P)200;
+                if(args.Length!=1 || args[0]!=(P)980)throw new Exception("wrong local ObjectId key");
+                if(name=="ContainsKey")return fault=="unknown"?P.Zero:(P)1;
+                if(name=="get_Item")return (P)982;
+            }
+            throw new Exception("invalid prefab registry access");
+        }
+
         internal static string FieldShape(string type,string name)
         {
+            if(type==PrefabRegistry && name=="PrefabsMap")return PrefabTable;
             if(type==ClockType && (name=="timeSpeed" || name=="lastTimeSpeed"))return SpeedType;
             if(type=="Systems.GameWorldLoaderSystem" && name=="_worldLoadState")
                 return "Utility.EnumsStorage.WorldLoadState";
@@ -231,6 +260,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static string BoxShape(P p)
         {
+            if(p==(P)983)return Active.CatalogFault=="shape"?"System.Int32":PrefabTable;
             if(p==(P)850)return Active.IndexFault=="shape"?"System.UInt64[]":"Unity.Entities.Entity[]";
             if(p==(P)681 || p==(P)682)return Active.FogFault=="shape"?"System.Int32[]":GridType;
             if(p!=(P)700 || Active.Host || Active.CurrentBoundary!=RootBoundary.Initialization)
@@ -269,6 +299,18 @@ namespace DnoCoop.Il2Cpp
 
         internal static P ComponentCall(P method,P receiver,P entity,P component)
         {
+            if((entity==(P)981 || entity==(P)982) && method==receiver)
+            {
+                int key=(int)component-1000;
+                bool present=entity==(P)981?key==143:key==91 && Active.CatalogFault!="live" || key==87 ||
+                    key==(Active.CatalogKey==17?89:90) && Active.CatalogFault!="kind" ||
+                    key==90 && Active.CatalogFault=="ambiguous";
+                if(receiver==(P)2)return (P)(present?6401:6400);
+                if(receiver!=(P)81 || !present)throw new Exception("unknown prefab component");
+                if(key==143)return (P)143;
+                if(key==87)return (P)984;
+                throw new Exception("unexpected prefab payload");
+            }
             if(entity==(P)940 && method==receiver && (Active.CrewAccess || Active.CrewInspection || Active.TrainedCrew))
             {
                 int key=(int)component-1000;

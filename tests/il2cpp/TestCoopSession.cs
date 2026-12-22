@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return id==143 || (id>0 && id<=119) || (id>=122 && id<=141) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -94,6 +94,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.EnumsStorage.OrientationType")return (IntPtr)84;
             if(type=="Unity.Transforms.Parent")return (IntPtr)85;
             if(type=="Components.Enemy")return (IntPtr)86;
+            if(type==PrefabRegistry)return (IntPtr)143;
             if(type=="Door407.DOTS.Core.Runtime.Components.ObjectId")return (IntPtr)87;
             if(type=="System.Byte")return (IntPtr)88;
             if(type=="Components.Unit")return (IntPtr)89;
@@ -158,6 +159,7 @@ namespace DnoCoop.Il2Cpp
             if(type==(IntPtr)11 && (int)value>=940 && (int)value<=942)return value;
             if(type==(IntPtr)11 && (value==(IntPtr)932 || value==(IntPtr)965))return value;
             if(type==(IntPtr)142 && (int)value>=951 && (int)value<=954)return value;
+            if(type==(IntPtr)11 && (value==(IntPtr)981 || value==(IntPtr)982))return value;
             if(type==(IntPtr)11 && value==(IntPtr)920 || type==(IntPtr)800 && value==(IntPtr)921 ||
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
@@ -247,6 +249,9 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
             if((int)value>=974 && (int)value<=976 && name=="ToUlong")return value;
+            if(value==(IntPtr)987 || value==(IntPtr)983)return PrefabCall(value,name,args);
+            if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)981 || args[0]==(IntPtr)982))
+                return (IntPtr)(args[0]==(IntPtr)982 && Active.CatalogFault=="gone"?0:1);
             if(value==(IntPtr)959 && name=="ToUlong")
                 return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
@@ -352,6 +357,13 @@ namespace DnoCoop.Il2Cpp
             {
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
+            }
+            if(v==143 && name=="PrefabsMap")return (IntPtr)983;
+            if(v==982 && name=="m_RawData")return (IntPtr)(Active.CatalogFault=="alias"?7000:7000+Active.CatalogKey);
+            if(v==984 && name=="value")
+            {
+                if(Active.CatalogFault=="drift")++Active.Version;
+                return Number(Active.CatalogFault=="identity"?99:Active.CatalogKey);
             }
             if(v==956 && name=="_loadData")return (IntPtr)968;
             if(v==968 && name=="LoadedData")return (IntPtr)3;
@@ -766,6 +778,9 @@ static partial class TestCoopSession
         }
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
+        public bool RegistryOpen;
+        public int CatalogKey;
+        public string CatalogFault;
         public bool LostFilter,DriftAtDrain,OpeningBuilding;
         public int? FrozenRevision {get{return Host ? (int?)Version : null;}}
         public string Received;
@@ -1353,6 +1368,22 @@ static partial class TestCoopSession
             if(fault!=null && fault.StartsWith("timer-",StringComparison.Ordinal))
             {
                 SessionSeconds(drivers,sessions,poll,fault.Substring(6));
+                return;
+            }
+            if(fault!=null && fault.StartsWith("prefab-",StringComparison.Ordinal))
+            {
+                string issue=fault.Substring(7);
+                int slot=issue=="kind" || issue=="drift"?0:1;
+                drivers[slot].CatalogFault=issue;
+                if(issue=="alias")foreach(var peer in drivers)peer.OpeningBuilding=true;
+                bool refused=false;
+                try {Wait(()=>sessions.All(s=>s.Running),poll);}
+                catch(InvalidDataException error){refused=error.Message=="Invalid local opening prefab";}
+                string log=File.ReadAllText(sessions[slot].TracePath);
+                Check(refused && drivers[slot].Stopped==1 && drivers.All(d=>!d.RegistryOpen) &&
+                    drivers[1].Loads==0 && drivers[1].LocalSteps==0 && drivers[1].Replica.Sequence==0 &&
+                    log.Contains("opening-prefabs-failed") && !log.Contains("host-ready") &&
+                    !log.Contains("native-load"),"reject local registry before publication or submission "+issue);
                 return;
             }
             if(fault!=null && fault.StartsWith("opening-magic-",StringComparison.Ordinal))
@@ -2686,6 +2717,8 @@ static partial class TestCoopSession
         if(handoff || args.Length==0 || focus=="opening")
         {
             LoaderWindows();
+            foreach(string fault in new[]{"missing","uncreated","unknown","shape","gone","live","kind","ambiguous","identity","alias","drift"})
+                Run(2,"prefab-"+fault);
             RejectOpeningSpells();
             foreach(string issue in new[]{"clear","meteor","rain","ray","effect","summon","point",
                 "late","guest","guest-late","query","version","payload","first"})

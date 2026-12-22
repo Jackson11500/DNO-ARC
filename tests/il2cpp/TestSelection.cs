@@ -32,6 +32,14 @@ namespace DnoCoop.Il2Cpp
 
             internal P Open(P manager,string component)
             {
+                if(component==PrefabRegistry)
+                {
+                    if(manager!=(P)2 || Active.RegistryOpen || Active.CurrentBoundary!=RootBoundary.Simulation ||
+                        (Active.Host?!Active.Frozen:Active.Loads!=0 || Active.Replica.Sequence!=0))
+                        throw new Exception("prefab lookup outside the frozen host or guest menu");
+                    Active.RegistryOpen=true;
+                    return (P)987;
+                }
                 if(component=="Components.SingletonComponents.GameRunningSingleton")
                 {
                     if(manager!=(P)2 || Active.GameQuery || Active.CurrentBoundary!=RootBoundary.Simulation ||

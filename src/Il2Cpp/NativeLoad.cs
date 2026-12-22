@@ -426,6 +426,14 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // The menu can return before a cancelled asynchronous scene has
+        // retired. Its ECS request is already gone. Observe the original
+        // boxed Scene, never a fresh lookup that could refer to a new map.
+        static bool WaitingSceneRetired()
+        {
+            return waitingScene==null || !N.Bool(N.ValueCall(waitingScene.Value,"IsValid"));
+        }
+
         internal static bool ReturnedMenu(P prior,ulong sequence)
         {
             if(starting || prior==P.Zero || (origin!=null &&
@@ -436,7 +444,7 @@ namespace DnoCoop.Il2Cpp
             if(world==P.Zero || !N.Bool(N.Call(world,"get_IsCreated")))return false;
             ulong actual=N.ReadUInt64(N.Call(world,"get_SequenceNumber"));
             if(world==prior ? actual!=sequence : N.Bool(N.Call(prior,"get_IsCreated")))return false;
-            return StableMenu(menu,world,actual) && !starting &&
+            return StableMenu(menu,world,actual) && WaitingSceneRetired() && !starting &&
                 (world==prior || !N.Bool(N.Call(prior,"get_IsCreated")));
         }
 
@@ -600,7 +608,7 @@ namespace DnoCoop.Il2Cpp
                 (world != origin.Value || sequence != originSequence)) return false;
             P manager = N.Field(menu, "entityManager");
             if (!SameWorld(menu, manager, world, sequence) || !Vacant(new N.SingletonReader(), manager) ||
-                LoaderUsesWrapper(world) || !SameWorld(menu, manager, world, sequence))
+                LoaderUsesWrapper(world) || !WaitingSceneRetired() || !SameWorld(menu, manager, world, sequence))
                 return false;
             DestroyOwned();
             return true;

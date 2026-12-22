@@ -421,7 +421,7 @@ namespace DnoCoop.Il2Cpp
         {
             switch (name)
             {
-                case "IsValid": return Box(Int(obj)!=0);
+                case "IsValid": return Box(Int(obj)!=0 && !(Int(obj)==317 && Fault=="scene retired"));
                 case "get_isLoaded": return Box(Int(obj)!=0 && Fault!="scene not loaded");
                 case "Equals": return Box(Int(obj)==Int(args[0]));
                 case "get_Version": return Box(readVersion);
@@ -705,6 +705,16 @@ namespace DnoCoop.Il2Cpp
             Native.Fault="";
             Native.Entities.Clear();
             Native.State=8;
+            foreach(var state in new[]{"scene not loaded","replacement scene",""})
+            {
+                Native.Fault=state;
+                Check(!NativeLoad.ReturnedMenu(Native.World,Native.Sequence) &&
+                    !NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins==6 && Native.Destroyed==0,
+                    "empty menu cannot retire the pending original scene "+state);
+            }
+            Native.Fault="scene retired";
+            Check(NativeLoad.ReturnedMenu(Native.World,Native.Sequence) && Native.Pins==6,
+                "original scene invalidation allows a verified menu return");
             Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins==0 && Native.Destroyed==1,
                 "cancelled activation releases scene and payload only after unload");
             Native.Reset("");

@@ -69,6 +69,10 @@ namespace DnoCoop.Il2Cpp
             if(type=="Components.Unit")return (IntPtr)89;
             if(type=="Components.BuildingBase")return (IntPtr)90;
             if(type=="Unity.Entities.Prefab")return (IntPtr)91;
+            if(type=="Systems.GameStateSystems.CommonState")return (IntPtr)601;
+            if(type=="Systems.InputSystems.PlayerInputState")return (IntPtr)602;
+            if(type=="UnityEngine.Vector3")return (IntPtr)603;
+            if(type=="DNO.Input.PlayerDevices")return (IntPtr)604;
             return TownClass(type);
         }
         internal static IntPtr ExactMethod(IntPtr type,string name,bool isStatic,string result,params string[] args)
@@ -83,14 +87,15 @@ namespace DnoCoop.Il2Cpp
             if(value!=type)throw new InvalidOperationException("wrong class");
             return value;
         }
-        internal static IntPtr Static(string type,string name)
+        internal static IntPtr Static(string type,string name,params IntPtr[] args)
         {
             if(name=="CurrentThreadIsMainThread")return (IntPtr)1;
             if(name=="get_DefaultGameObjectInjectionWorld")return Active.Pointer;
-            throw new Exception(name);
+            return PingStatic(type,name,args);
         }
-        internal static IntPtr Call(IntPtr value,string name)
+        internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
+            if((int)value>=610 && (int)value<=612 || (int)value>=6000)return PingCall(value,name,args);
             if(value!=Active.Pointer)throw new Exception("stale generation");
             if(name=="get_SequenceNumber")return (IntPtr)(long)Active.RawSequence;
             if(name=="get_IsCreated")return (IntPtr)1;
@@ -128,6 +133,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v>=601 && v<=603)return PingField(v,name);
             if(v==103 && name=="disbandDisabled")return (IntPtr)(Active.Subject==42?6401:6400);
             if(v==96 && name=="currentFilter")return (IntPtr)97;
             if(v==97 && name=="value__")return (IntPtr)101;
@@ -798,6 +804,7 @@ static partial class TestCoopSession
                 drivers.All(d=>d.WorldBinding.Root.Value==d.Pointer) && Native.Pins-Native.ComponentPins==players &&
                 Native.ComponentPins<=players*17,
                 "one world pin and job drain per participant, one native load per guest");
+            if(fault=="pings"){PingParty(drivers,sessions,poll);return;}
             if(fault!=null && fault.StartsWith("disband-",StringComparison.Ordinal))
             {
                 var h=drivers[0];
@@ -1320,6 +1327,8 @@ static partial class TestCoopSession
         if(!handoff && !commands && args.Length!=0)throw new ArgumentException("Unknown suite");
         if(!handoff)
         {
+            PingFailures();
+            Run(3,"pings");
             foreach(var fault in new[]{"population","bound","resident"})Run(2,"disband-"+fault);
             DefenseFailures();
             Run(2,"defense-drift");

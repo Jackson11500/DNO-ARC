@@ -17,6 +17,7 @@ namespace DnoCoop.Il2Cpp
         internal static P ObjectClass(P marker){return marker;}
         internal static int EnumInt(string type,string name)
         {
+            if(type=="UnityEngine.KeyCode" && name=="J")return 106;
             if(type!=NativeInput.StateType)throw new Exception("unknown unit state type");
             return name=="Defend"?10:name=="DefendPriority"?11:name=="Stop"?2:name=="Hold"?3:-1;
         }

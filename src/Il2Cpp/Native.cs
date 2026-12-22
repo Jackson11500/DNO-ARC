@@ -83,6 +83,8 @@ namespace DnoCoop.Il2Cpp
                 fullName.StartsWith("Unity.Entities.",StringComparison.Ordinal) ? "Unity.Entities" :
                 fullName.StartsWith("Unity.Transforms.",StringComparison.Ordinal) ? "Unity.Transforms" :
                 fullName.StartsWith("Unity.Mathematics.",StringComparison.Ordinal) ? "UnityEngine.MathematicsModule" :
+                fullName.StartsWith("DNO.Input.",StringComparison.Ordinal) ? "DNO.Input" :
+                fullName.StartsWith("UnityEngine.EventSystems.",StringComparison.Ordinal) ? "UnityEngine.UI" :
                 fullName=="UnityEngine.GUIUtility" ? "UnityEngine.IMGUIModule" :
                 fullName=="UnityEngine.Canvas" ? "UnityEngine.UIModule" :
                 fullName.StartsWith("UnityEngine.UI.",StringComparison.Ordinal) ? "UnityEngine.UI" :

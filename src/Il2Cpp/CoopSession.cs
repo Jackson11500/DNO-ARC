@@ -97,6 +97,8 @@ namespace DnoCoop.Il2Cpp
         double lastPoll, nextHeartbeat;
         readonly double[] received = new double[6];
         int partyMask;
+        byte sealedRoster;
+        BattlePings pings;
         // Testable monotonic deadline, independent of transport-level pings.
         internal static void CheckLiveness(double now, double[] activity, int mask)
         {
@@ -252,6 +254,7 @@ namespace DnoCoop.Il2Cpp
             if(host) CheckFrozen();
             if(!room.HandedOff) return;
             trace.Mark("transfer");
+            sealedRoster=room.PartyRoster;
             loading=new LaunchSession(host,room.Detach(),identity,files.WorldPath,files.Validate);
             trace.Slot=loading.Slot;
             loading.Transition=action=>trace.Mark(action);
@@ -388,6 +391,8 @@ namespace DnoCoop.Il2Cpp
             lastPoll=watch.Elapsed.TotalSeconds;
             partyMask=host ? (play.Transport.ActiveMask & ~1) : 1;
             for(int i=0;i<received.Length;i++)received[i]=lastPoll;
+            pings=new BattlePings(selected.Epoch,play.LocalSlot,sealedRoster,trace,
+                bytes=>play.Transport.TrySend(Channel.Control,bytes));
             clock=new SessionClock(play,initial,CanControl,ApplyClock);
             CheckFrozen();
             orders=new BattleCommands(play,CanControl,host ?
@@ -527,6 +532,12 @@ namespace DnoCoop.Il2Cpp
         {
             int slot=host ? play.Transport.SourceSlot : 0;
             if(slot>=received.Length || (partyMask & (1<<slot))==0)throw new InvalidDataException("Unsealed participant");
+            if(DnoCoop.Runtime.PingWire.IsPing(data))
+            {
+                // Presentation traffic never substitutes for a peer heartbeat.
+                if(Running)pings.Receive(channel,(byte)slot,data,watch.Elapsed.TotalSeconds);
+                return;
+            }
             if(town.ReceiveControl(channel,slot,data))
             {
                 received[slot]=watch.Elapsed.TotalSeconds;
@@ -601,6 +612,7 @@ namespace DnoCoop.Il2Cpp
                 if(host) native.CheckWorld();
                 if(Running)
                 {
+                    pings.Prepare();
                     trace.Stage="ui-input";
                     DrainControls();
                     inputBudget=64;
@@ -628,6 +640,9 @@ namespace DnoCoop.Il2Cpp
                     replica.ReleaseParty();
                     partyReleased=true;
                 }
+                trace.Stage="ping";
+                pings.Boundary(watch.Elapsed.TotalSeconds,CanControl());
+                CheckOwnership();
                 trace.Stage="visibility";
                 visibility.Boundary(play.Transport);
                 trace.Stage="clock";
@@ -766,6 +781,7 @@ namespace DnoCoop.Il2Cpp
         {
             try
             {
+                if(pings!=null)pings.Dispose();
                 if(inputReader!=null)inputReader.Dispose();
                 if(units!=null)units.Dispose();
                 if(motion!=null) motion.Freeze();

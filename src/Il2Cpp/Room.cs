@@ -23,6 +23,7 @@ namespace DnoCoop.Il2Cpp
         string status = "未连接";
         int rosterVersion;
         byte launchMask;
+        internal byte PartyRoster { get { return connection.Roster.OccupiedMask; } }
         Func<int, int, LobbySelection> resolve;
         Func<LobbySelection, bool> canTakeOver;
         Func<int,int,GameStartOptions> defaults;

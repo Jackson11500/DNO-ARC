@@ -42,6 +42,10 @@ $opts+=Join-Path $repo 'src\Il2Cpp\NativeInput.cs'
 $opts+=Join-Path $PSScriptRoot TestReplicaGuard.cs
 $opts+=Join-Path $PSScriptRoot TestCoopSession.cs
 $opts+=Join-Path $PSScriptRoot TestTown.cs
+$opts+=Join-Path $repo 'src\Tactical\PingWire.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\BattlePings.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativePingView.cs'
+$opts+=Join-Path $PSScriptRoot TestPings.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
 Set-Content -LiteralPath $result -Value 'Pending'
 if($Members){
@@ -92,6 +96,25 @@ if($Members){
         'UnityEngine.ManagedKernelModule|Unity.Collections.NativeParallelHashMap`2|method|Count|0|System.Int32'
     )){$wanted.Add($line.Replace('|',"`t"),0)}
     $openingCount=$wanted.Count-$combatCount
+    foreach($line in @(
+        'DNO.Input|DNO.Input.PlayerDevices|static method|GetKeyDown|1|System.Boolean|UnityEngine.KeyCode code',
+        'UnityEngine.CoreModule|UnityEngine.KeyCode|field|value__||System.Int32',
+        'UnityEngine.CoreModule|UnityEngine.KeyCode|field|J||UnityEngine.KeyCode',
+        'UnityEngine.CoreModule|UnityEngine.Camera|static method|get_main|0|UnityEngine.Camera',
+        'UnityEngine.CoreModule|UnityEngine.Camera|method|WorldToScreenPoint|1|UnityEngine.Vector3|UnityEngine.Vector3 position',
+        'UnityEngine.IMGUIModule|UnityEngine.GUIUtility|static method|get_keyboardControl|0|System.Int32',
+        'UnityEngine.UI|UnityEngine.EventSystems.EventSystem|static method|get_current|0|UnityEngine.EventSystems.EventSystem',
+        'UnityEngine.UI|UnityEngine.EventSystems.EventSystem|method|get_currentSelectedGameObject|0|UnityEngine.GameObject',
+        'UnityEngine.UIModule|UnityEngine.Canvas|method|get_renderMode|0|UnityEngine.RenderMode',
+        'DNO.Main|Systems.GameStateSystems.GameState|field|CommonState||Systems.GameStateSystems.CommonState',
+        'DNO.Main|Systems.GameStateSystems.CommonState|field|playableMapCellSize||System.Int32',
+        'DNO.Main|Systems.GameStateSystems.CommonState|field|cellSize||System.Int32',
+        'DNO.Main|Systems.InputSystems.PlayerInputSystem|field|PlayerInputState||Systems.InputSystems.PlayerInputState',
+        'DNO.Main|Systems.InputSystems.PlayerInputState|field|groundPosition||Unity.Mathematics.float2',
+        'DNO.Main|Systems.InputSystems.PlayerInputState|field|isOverGui||System.Boolean',
+        'DNO.Main|Systems.InputSystems.PlayerInputState|field|isOverMinimap||System.Boolean',
+        'DNO.Main|Systems.InputSystems.PlayerInputState|field|isInsidePlayableWorld||System.Boolean'
+    )){$wanted.Add($line.Replace('|',"`t"),0)}
     $raw='Components.RawComponents'
     foreach($name in 'Food','Wood','Stone','Iron','Money','Souls'){
         $type="$raw.Current$name"

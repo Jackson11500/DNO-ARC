@@ -1,4 +1,5 @@
 using System;
+using N=DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
@@ -19,7 +20,9 @@ namespace DnoCoop.Il2Cpp
         bool BoundToHost { get; }
         bool Unloaded(ulong generation);
         void ApplyBaseline();
-        void RunUnloaderStep();
+        // Publish the original local return-to-menu request once. The
+        // adapter cannot dispatch systems or attest completion here.
+        void RequestUnload();
     }
 
     internal sealed class NativeReplicaWorld : IReplicaFrameWorld,IReplicaAccessFence,IUnmanagedReplicaAccess,IReplicaLoaderWindow
@@ -105,9 +108,15 @@ namespace DnoCoop.Il2Cpp
             var result=access.Snapshot();
             var root=default(ReplicaSystem);
             var matrix=default(ReplicaSystem);
+            var exit=default(ReplicaSystem);
             Array.Clear(input,0,input.Length);
             foreach(var system in result)
             {
+                if(system.Managed && system.Assembly=="DNO.Main" && system.FullName==Unloader)
+                {
+                    Require(exit.Handle==0 && system.Handle!=0 && system.World==SequenceNumber);
+                    exit=system;
+                }
                 int stage=ReplicaGuard.InputStage(system);
                 if(stage>=0)
                 {
@@ -126,6 +135,11 @@ namespace DnoCoop.Il2Cpp
                 root=system;
             }
             Require(version==Version);
+            if(!Unloaded(SequenceNumber))
+            {
+                Require(exitHandle==0 || exitHandle==exit.Handle);
+                exitHandle=exit.Handle;
+            }
             presentationVersion=version;
             presentation=root;
             transforms=matrix;
@@ -265,11 +279,107 @@ namespace DnoCoop.Il2Cpp
             applied=true;
         }
 
+        const string Unloader="Systems.GameWorldUnloaderSystem";
+        const string UnloadMarker="Components.SingletonComponents.BeginGameWorldUnloadingSingleton";
+        ulong exitHandle;
+        IntPtr exitWorld,exitSystem;
+        bool requested,seen,invalid,reportedDispatch,reportedWait;
+        N.SingletonReader markers;
+
+        public bool RetainUnloader(ReplicaSystem system)
+        {
+            return AtBoundary && Installed && LifecycleHooksReady && system.World==SequenceNumber &&
+                exitHandle!=0 && system.Handle==exitHandle && system.Managed &&
+                system.Assembly=="DNO.Main" && system.FullName==Unloader;
+        }
+
+        internal bool AdmitUnload(IntPtr origin,IntPtr instance)
+        {
+            // The independent hook consumes a single grant. No Unity
+            // calls from this filter and no recursive updates.
+            if(exitSystem==IntPtr.Zero || exitSystem!=instance || invalid)return false;
+            if(seen || exitWorld!=origin){invalid=true;return false;}
+            seen=true;
+            return true;
+        }
+
+        bool Pending(IntPtr world,IntPtr system)
+        {
+            using(var manager=new N.Ref(N.ExactObject(N.Call(world,"get_EntityManager"),N.Class("Unity.Entities.EntityManager"))))
+            {
+                IntPtr m=manager.Value;
+                Require(N.ValueCall(m,"get_World")==world);
+                int version=N.Int(N.ValueCall(m,"get_Version"));
+                if(markers==null)
+                {
+                    Require(N.FieldShape(Unloader,"_unloadPending")=="System.Boolean");
+                    N.ExactMethod(N.Class("Unity.Entities.SystemBase"),"Update",false,"System.Void");
+                    markers=new N.SingletonReader();
+                }
+                int count=markers.Count(m,UnloadMarker);
+                Require(count>=0 && count<=1 && version==N.Int(N.ValueCall(m,"get_Version")));
+                return count==1 || N.Bool(N.Field(system,"_unloadPending"));
+            }
+        }
+
+        void DriveUnload()
+        {
+            Require(launch.ClosingSubmittedGuest && !game.Unloaded);
+            var world=binding.Root.Value;
+            using(var system=new N.Ref(N.ExactObject(N.Call(world,"GetExistingSystemManaged",N.TypeOf(Unloader)),N.Class(Unloader))))
+            {
+                IntPtr value=system.Value;
+                Require(value!=IntPtr.Zero && N.Call(value,"get_World")==world);
+                using(var id=new N.Ref(N.Call(value,"get_SystemHandle")))
+                {
+                    ulong handle=N.ReadUInt64(N.ValueCall(id.Value,"ToUlong"));
+                    Require(handle!=0 && (exitHandle==0 || handle==exitHandle));
+                    exitHandle=handle;
+                }
+                bool pending=Pending(world,value);
+                End(false);
+                Require(launch.ClosingSubmittedGuest && !game.Unloaded);
+                if(!pending)
+                {
+                    if(!requested)
+                    {
+                        requested=true;
+                        launch.Report("unload-request");
+                        hooks.RequestUnload();
+                    }
+                    else if(!reportedWait){reportedWait=true;launch.Report("unload-wait");}
+                    return;
+                }
+                requested=true;
+                Require(N.Bool(N.Call(value,"get_Enabled")));
+                if(!reportedDispatch){reportedDispatch=true;launch.Report("unload-enter");}
+                End(false);
+                seen=false;
+                exitWorld=world;
+                exitSystem=value;
+                try {N.Call(value,"Update");}
+                finally {exitWorld=exitSystem=IntPtr.Zero;}
+                Require(seen && !invalid);
+            }
+        }
+
         public void RunUnloaderStep()
         {
-            Begin(RootBoundary.Initialization);
-            hooks.RunUnloaderStep();
-            End(true);
+            // A throw may follow an irreversible native write. Keep the
+            // fence until observed removal, never replay a failed request.
+            if(invalid)return;
+            try
+            {
+                Begin(RootBoundary.Initialization);
+                DriveUnload();
+                End(true);
+            }
+            catch(Exception ex)
+            {
+                invalid=true;
+                launch.Report("unload-failed",ex);
+                throw;
+            }
         }
     }
 }

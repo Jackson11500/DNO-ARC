@@ -345,7 +345,8 @@ namespace DnoCoop.Il2Cpp
         static bool Vacant(N.SingletonReader reader, P manager)
         {
             foreach (string type in new[] { Load, Scene, Raw + "LoadSceneInProgress", Raw + "UnloadSceneData",
-                Raw + "UnloadSceneInProgress", "Components.SingletonComponents.GameRunningSingleton" })
+                Raw + "UnloadSceneInProgress", "Components.SingletonComponents.BeginGameWorldUnloadingSingleton",
+                "Components.SingletonComponents.GameRunningSingleton" })
                 if (reader.Count(manager, type) != 0) return false;
             return true;
         }
@@ -392,6 +393,7 @@ namespace DnoCoop.Il2Cpp
                     N.Bool(N.ValueCall(m,"Exists",N.Unbox(payloadRequest.Value))) &&
                     sceneReader.Count(m,Load)==1 && sceneReader.Count(m,Raw+"UnloadSceneData")==0 &&
                     sceneReader.Count(m,Raw+"UnloadSceneInProgress")==0 &&
+                    sceneReader.Count(m,"Components.SingletonComponents.BeginGameWorldUnloadingSingleton")==0 &&
                     sceneReader.Count(m,"Components.SingletonComponents.GameRunningSingleton")==0,
                     "unexpected scene transition");
                 int requests=sceneReader.Count(m,Scene);

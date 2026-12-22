@@ -12,6 +12,8 @@
 
 客机在原版加载前可能已接收整个地图并开启隔离。NativeWorldDriver 只在即将调用 NativeLoad.Begin 时标记原版提交。如果此前因重建或校验失败退出，保留初始化边界，核对原世界代次、原菜单空闲和从未模拟后再释放，不让卸载器接触其他场景。进入原版调用后即使抛错，也要等本次世界实际卸载并释放原版引用。TestCoopSession -Scenario frames 用同一条开图传输分别注入这两种故障。
 
+提交后客机停止时仍需原版清理。NativeReplicaWorld 对原本启用的 GameWorldUnloaderSystem 保留启用位，正常模拟与显示均禁止其更新。仅在本局已提交且停止后的初始化边界，用世界与完整句柄找到同一实例。若没有卸载标志，向本机原版请求一次返回菜单。出现唯一 BeginGameWorldUnloadingSingleton 或原版 _unloadPending 后每个初始化边界最多更新一次，独立拦截必须核实相同实例。重复标志和原生异常都不重试有副作用的动作。原版调用返回不会解除隔离，仍需确认卸载、恢复系统、读回调度。日志为 unload-request、unload-enter、unload-wait，异常为 unload-failed。RequestUnload 的游戏内请求来源和真实场景切换尚待接入。双进程回归检查正常卸载，frames 检查迟到和重复标志。
+
 ### 两端的原版单位和建筑目录
 
 NativePrefabs.Check 在房主冻结采集之后、发图之前运行，客机在锁定已核对的两份文件之后、原版提交之前运行。双方从当前默认世界查询唯一的 Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton，用本地 ObjectId 构造函数和原版映射按不同编号各查一次。核对实体仍存在、带 Prefab、单位和建筑种类互斥、本地编号一致、不同编号没有指向同一实体，前后检查世界和结构版本。只读，不保留映射、查询或实体。日志 opening-prefabs 给出类型数，opening-prefabs-failed 给出失败阶段和对象编号。单位阵营仍以载入后的实际对象为准。其他对象和游戏规则的本地校验保留，不能凭这一张表信任外来存档。

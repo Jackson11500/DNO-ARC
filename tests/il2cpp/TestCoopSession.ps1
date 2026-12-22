@@ -157,6 +157,8 @@ if($Members){
         'DNO.Main|Systems.GameWorldLoaderSystem|field|_worldLoadState||Utility.EnumsStorage.WorldLoadState',
         'DNO.Main|Utility.EnumsStorage.WorldLoadState|field|value__||System.Int32',
         'DNO.Main|Utility.EnumsStorage.WorldLoadState|field|ReadyToRun||Utility.EnumsStorage.WorldLoadState',
+        'DNO.Main|Systems.GameWorldUnloaderSystem|field|_unloadPending||System.Boolean',
+        'DNO.Main|Systems.GameWorldUnloaderSystem|method|OnUpdate|0|System.Void',
         'DNO.Main|Systems.GameWorldLoaderSystem|method|OnUpdate|0|System.Void',
         'DNO.Main|Systems.InputSystems.PlayerInputSystem|method|OnUpdate|0|System.Void',
         'DNO.Main|Systems.GameStateSystems.UIInputHandler|method|OnUpdateSimulation|0|System.Void',
@@ -371,7 +373,7 @@ if($Members){
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
     if($tags.Count -ne 46){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
-    foreach($loader in 'GameWorldLoaderSystem','SceneLoadingSystem','InputSystems.PlayerInputSystem','SystemBaseSimulation'){
+    foreach($loader in 'GameWorldLoaderSystem','GameWorldUnloaderSystem','SceneLoadingSystem','InputSystems.PlayerInputSystem','SystemBaseSimulation'){
         if(($parents -ceq "DNO.Main:Systems.$loader`tUnity.Entities.SystemBase").Count -ne 1){
             throw "Unexpected $loader base type"
         }
@@ -462,7 +464,9 @@ if($ProcessPair) {
         $expected=@('registered','attached',$middle)
         if($role -eq 'guest'){$expected+=@('scene-enter','scene-ready','loader-enter','loader-mapped','loader-held','run-game-held','loader-started',
             'managed-display','managed-blocked','unmanaged-blocked')}
-        $expected+=@('stopping','detached')
+        $expected+='stopping'
+        if($role -eq 'guest'){$expected+=@('unload-request','unload-enter','unload-wait')}
+        $expected+='detached'
         if($stages.Count -ne $expected.Count){throw "Unexpected $role launch stage count"}
         $elapsed=0L
         for($i=0;$i -lt $expected.Count;$i++){

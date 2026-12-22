@@ -56,6 +56,7 @@ namespace DnoCoop.Il2Cpp
     internal interface IReplicaLoaderWindow
     {
         bool AwaitingLoader(ReplicaSystem system);
+        bool RetainUnloader(ReplicaSystem system);
     }
 
     public sealed class ReplicaGuard
@@ -320,10 +321,13 @@ namespace DnoCoop.Il2Cpp
                     if (item.Allowed) continue;
                     // PrepareSystems and WorldLoadingFinished may be on
                     // separate frames. Never re-enable anything. Preserve
-                    // only the pinned loader until its last guarded call.
+                    // the pinned loader and the exact teardown system.
+                    // Neither receives ordinary gameplay dispatch.
                     if(!restore && item.Original && item.Identity.Managed &&
-                        item.Identity.Assembly=="DNO.Main" && item.Identity.FullName=="Systems.GameWorldLoaderSystem" &&
-                        loading!=null && loading.AwaitingLoader(item.Identity))continue;
+                        item.Identity.Assembly=="DNO.Main" && loading!=null &&
+                        (item.Identity.FullName=="Systems.GameWorldLoaderSystem" && loading.AwaitingLoader(item.Identity) ||
+                        item.Identity.FullName=="Systems.GameWorldUnloaderSystem" && loading.RetainUnloader(item.Identity)))
+                        continue;
                     ++blocked;
                     bool target = restore && item.Original;
                     if (Read(item.Identity, expected) == target) continue;

@@ -225,6 +225,13 @@ static partial class TestReplicaGuard
         internal NativeLaunch Launch;
         public NativeWorldBinding Binding {get;set;}
         public bool InstalledFor(ReplicaFrameGate gate){return Launch!=null && gate==Launch.GuestGate;}
+        public void RequestUnload()
+        {
+            if(!Launch.ClosingSubmittedGuest || UnloadSteps!=0 || Native.Active.UnloadUpdates!=0 ||
+                Launch.BeforeReplicaManaged(Native.Active.Pointer,(IntPtr)977))
+                throw new Exception("unsafe unload request");
+            RunUnloaderStep();
+        }
         internal bool LostRunGame;
         public bool RunGameHookReady {get{return !LostRunGame;}}
         public bool RecoveryInitialization {get{return false;}}
@@ -401,12 +408,13 @@ static partial class TestCoopSession
 
     // Drive one real guest schedule while the other side supplies a
     // complete authenticated map on its ordinary fenced test boundaries.
-    static void GuestTransferFailure(bool submitted,Driver[] drivers,Room[] rooms,string dir,SessionManifest identity)
+    static void GuestTransferFailure(string fault,Driver[] drivers,Room[] rooms,string dir,SessionManifest identity)
     {
         var host=drivers[0];
         var guest=drivers[1];
         host.Tick=host.LocalSteps=0;
         host.Released=true;
+        bool submitted=fault!="schedule-guest-prepare-fault";
         guest.LoaderFault=submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
@@ -438,7 +446,16 @@ static partial class TestCoopSession
             if(submitted)
             {
                 Check(launch.Poll(4,false) && !launch.CanRelease && !loop.Closing &&
-                    guest.World.UnloadSteps>0,"empty menu cannot release a submitted request");
+                    guest.World.UnloadSteps==1 && guest.UnloadUpdates==0,"empty menu cannot release a submitted request");
+                if(fault=="schedule-guest-duplicate-unload")
+                {
+                    guest.UnloadMarkers=2;
+                    loop.Frame();
+                    guest.UnloadMarkers=1;
+                    loop.Frame();
+                    Check(!launch.CanRelease && guest.World.UnloadSteps==1 && guest.UnloadUpdates==0 &&
+                        !loop.Closing && loop.Simulations==0,"duplicate unload cannot be replayed");
+                }
                 guest.Unloaded=true;
                 guest.World.Removed=guest.Generation;
                 loop.Frame();
@@ -457,9 +474,10 @@ static partial class TestCoopSession
         bool host=fault.StartsWith("schedule-host-",StringComparison.Ordinal);
         var d=drivers[host?0:1];
         var room=rooms[host?0:1];
-        if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault")
+        if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
+            fault=="schedule-guest-duplicate-unload")
         {
-            GuestTransferFailure(fault=="schedule-guest-submitted-fault",drivers,rooms,dir,identity);
+            GuestTransferFailure(fault,drivers,rooms,dir,identity);
             return;
         }
         drivers[host?1:0].Stop();
@@ -689,6 +707,7 @@ static partial class TestCoopSession
                 World.Add(9,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
                 World.Add(10,true,"DNO.Main","Systems.GameWorldLoaderSystem",true);
                 World.Add(7,true,"Unity.Entities","Unity.Entities.PresentationSystemGroup",true);
+                World.Add(14,true,"DNO.Main","Systems.GameWorldUnloaderSystem",true);
                 World.Add(13,true,"DNO.Main","Systems.ObjectSelectionSystem",true);
                 World.Add(11,true,"DNO.Main","Systems.InputSystems.PlayerInputSystem",true);
                 World.Add(12,true,"DNO.Main","Systems.GameStateSystems.UIInputHandler",true);
@@ -716,7 +735,21 @@ static partial class TestCoopSession
                 throw new Exception("guest entered original gameplay root");
             if(!Host && Launch.Session.Running && (World.State[9] || World.State[10] || LoaderUpdates!=2 ||
                 World.State[2] || World.State[4] || World.State[8] ||
-                World.State[5] || World.UnmanagedWrites!=2))throw new Exception("unprotected guest systems");
+                World.State[5] || World.UnmanagedWrites!=2 || !World.State[14] ||
+                Replica.AllowUpdate(World.Systems.Single(s=>s.Handle==14))))throw new Exception("unprotected guest systems");
+        }
+
+        internal int UnloadMarkers,UnloadUpdates;
+        internal void UpdateUnload(IntPtr system)
+        {
+            if(Host || Stopped!=1 || World.UnloadSteps!=1 || !World.State[14] || LocalSteps!=0 ||
+                !Launch.ClosingSubmittedGuest || UnloadUpdates>1 || UnloadMarkers!=1-UnloadUpdates ||
+                Launch.BeforeReplicaUnmanaged(Pointer,system) || Launch.BeforeReplicaManaged(Pointer,(IntPtr)956) ||
+                Launch.BeforeReplicaRunGame(Pointer,(IntPtr)956) || !Launch.BeforeReplicaManaged(Pointer,system) ||
+                Launch.BeforeReplicaManaged(Pointer,(IntPtr)971))
+                throw new Exception("unsafe native unload step");
+            UnloadMarkers=0;
+            ++UnloadUpdates;
         }
 
         internal bool ReleaseSchedule()
@@ -727,6 +760,18 @@ static partial class TestCoopSession
             int before=loop.Simulations;
             loop.Frame();
             if(!Scheduled(false) || before!=loop.Simulations)return false;
+            if(!Host)
+            {
+                if(World.UnloadSteps!=1 || UnloadUpdates!=0 || Launch.CanRelease)return false;
+                UnloadMarkers=1;
+                for(int i=1;i<=3;++i)
+                {
+                    loop.Frame();
+                    if(!Scheduled(false) || Launch.CanRelease || loop.Closing || World.UnloadSteps!=1 ||
+                        UnloadUpdates!=Math.Min(2,i) || World.State[8] || loop.Simulations!=0 ||
+                        Launch.BeforeReplicaManaged(Pointer,(IntPtr)977))return false;
+                }
+            }
             Unloaded=true;
             if(!Host)World.Removed=World.SequenceNumber;
             loop.Frame();

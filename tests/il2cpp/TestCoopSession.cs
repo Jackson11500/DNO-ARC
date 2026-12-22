@@ -62,6 +62,7 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.InputSystems.PlayerInputSystem")return (IntPtr)971;
             if(type=="Systems.ObjectSelectionSystem")return (IntPtr)973;
             if(type=="Systems.GameStateSystems.UIInputHandler")return (IntPtr)972;
+            if(type=="Systems.GameWorldUnloaderSystem")return (IntPtr)977;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
             if(type==ClockType)return (IntPtr)140;
@@ -194,6 +195,15 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Call(IntPtr value,string name,params IntPtr[] args)
         {
             if(value==(IntPtr)969 && name=="get_Length")return (IntPtr)(Active.LoaderFault=="wrong-grid"?5:4);
+            if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9770)return (IntPtr)977;
+            if(value==(IntPtr)977)
+            {
+                if(name=="get_World")return Active.Pointer;
+                if(name=="get_Enabled")return (IntPtr)(Active.World.State[14]?1:0);
+                if(name=="get_SystemHandle")return (IntPtr)978;
+                if(name=="Update"){Active.UpdateUnload(value);return IntPtr.Zero;}
+                throw new Exception("unknown unload call");
+            }
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9580)
                 return (IntPtr)(Active.LoaderFault=="scene-lost" && Active.SceneUpdates>0?0:958);
             if(value==(IntPtr)958)
@@ -252,6 +262,7 @@ namespace DnoCoop.Il2Cpp
             if(value==(IntPtr)987 || value==(IntPtr)983)return PrefabCall(value,name,args);
             if(name=="Exists" && args.Length==1 && (args[0]==(IntPtr)981 || args[0]==(IntPtr)982))
                 return (IntPtr)(args[0]==(IntPtr)982 && Active.CatalogFault=="gone"?0:1);
+            if(value==(IntPtr)978 && name=="ToUlong")return (IntPtr)14;
             if(value==(IntPtr)959 && name=="ToUlong")
                 return (IntPtr)(Active.LoaderFault=="handle-swap" && Active.LoaderUpdates>0?10:9);
             if(name=="Exists" && args.Length==1 && args[0]==(IntPtr)891)
@@ -386,6 +397,7 @@ namespace DnoCoop.Il2Cpp
                 if(Active.LoaderFault=="swap-save")Active.LoaderFault="changed-save";
                 return (IntPtr)969;
             }
+            if(v==977 && name=="_unloadPending")return (IntPtr)(Active.UnloadUpdates==1?1:0);
             if(v==956 && name=="_worldLoadState")return (IntPtr)(Active.LoaderFault=="run-state"?24:27);
             if(v==965 && name=="m_RawData")return (IntPtr)(Active.GameFault=="changed"?965:Active.Host?966:967);
             if(v==932 && name=="m_RawData")return (IntPtr)(Active.ClockFault=="replaced"?950:Active.Host?948:949);
@@ -2735,6 +2747,7 @@ static partial class TestCoopSession
             }
             Run(2,"schedule-guest-prepare-fault");
             Run(2,"schedule-guest-submitted-fault");
+            Run(2,"schedule-guest-duplicate-unload");
             Run(2,"running-host-unloading");
             Run(2,"running-guest-missing");
             Run(2,"running-guest-drift");

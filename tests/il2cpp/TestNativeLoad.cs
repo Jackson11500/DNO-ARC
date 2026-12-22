@@ -508,7 +508,8 @@ namespace DnoCoop.Il2Cpp
             Native.State=4;
             Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence),"mission transition is not idle");
             foreach(var marker in new[]{"Components.RawComponents.LoadData","Components.RawComponents.LoadSceneInProgress",
-                "Components.RawComponents.UnloadSceneData","Components.SingletonComponents.GameRunningSingleton"})
+                "Components.RawComponents.UnloadSceneData","Components.SingletonComponents.BeginGameWorldUnloadingSingleton",
+                "Components.SingletonComponents.GameRunningSingleton"})
             {
                 Native.Reset(marker);
                 Check(!NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) && Native.Pins==0 &&
@@ -558,7 +559,8 @@ namespace DnoCoop.Il2Cpp
                 "version", "map", "difficulty", "embedded", "sandbox", "grid", "seed", "preset", "growth", "perks",
                 "index", "reference", "changed", "Components.RawComponents.LoadData", "Components.RawComponents.LoadSceneData",
                 "Components.RawComponents.LoadSceneInProgress", "Components.RawComponents.UnloadSceneData",
-                "Components.RawComponents.UnloadSceneInProgress", "Components.SingletonComponents.GameRunningSingleton" })
+                "Components.RawComponents.UnloadSceneInProgress", "Components.SingletonComponents.BeginGameWorldUnloadingSingleton",
+                "Components.SingletonComponents.GameRunningSingleton" })
                 Reject(fault);
             Reject("isolation not armed", 1);
             Reject("lost ownership during preparation", 2);

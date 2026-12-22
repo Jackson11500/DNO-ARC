@@ -58,7 +58,7 @@ namespace DnoCoop.Il2Cpp
             if(!value)throw new InvalidOperationException("Invalid native launch transition");
         }
 
-        void Report(string phase,Exception error=null)
+        internal void Report(string phase,Exception error=null)
         {
             try
             {
@@ -93,10 +93,22 @@ namespace DnoCoop.Il2Cpp
             return BeforeReplicaUpdate(world,boxedHandle,false);
         }
 
+        internal bool ClosingSubmittedGuest
+        {
+            get {return Owner && !host && installed && !detached && stopping && stopped && session!=null &&
+                session.WorldSubmitted && !guest.Presenting && CurrentBoundary==RootBoundary.Initialization &&
+                Replica.Sequence==binding.Generation && SimulatedSteps==0;}
+        }
+
         int filterReports;
         bool BeforeReplicaUpdate(IntPtr world,IntPtr system,bool managed)
         {
-            if(!Owner || host || stopping || stopped || detached || failed)return false;
+            if(!Owner || host || detached)return false;
+            if(stopping || stopped || failed)
+            {
+                var closing=filters as NativeReplicaWorld;
+                return managed && closing!=null && ClosingSubmittedGuest && closing.AdmitUnload(world,system);
+            }
             if(!guest.Presenting && installed && session!=null && CurrentBoundary==RootBoundary.Simulation)
             {
                 var native=filters as NativeReplicaWorld;

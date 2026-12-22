@@ -19,6 +19,8 @@ namespace DnoCoop.Il2Cpp
             {
                 if(marker=="Components.SingletonComponents.BeginGameWorldUnloadingSingleton")
                 {
+                    if(manager==(P)2 && !Active.Host && Active.CurrentBoundary==RootBoundary.Initialization &&
+                        Active.Stopped==1 && Active.Launch.ClosingSubmittedGuest)return Active.UnloadMarkers;
                     if(manager!=(P)2 || Active.CurrentBoundary!=RootBoundary.Simulation || Active.GameQuery)
                         throw new Exception("unsafe game marker check");
                     return Active.GameFault=="unloading"?1:0;

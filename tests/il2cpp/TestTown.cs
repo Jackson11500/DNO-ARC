@@ -759,7 +759,19 @@ static partial class TestCoopSession
                     b.State.X=cell.X;b.State.Z=cell.Z;
                 }
                 Buildings.Add(id,b);
-                changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=b});
+                var notice=b;
+                if(Match!=null)
+                {
+                    // The producer only knows the order. Terrain height, real
+                    // construction HP and quaternion live on the host root.
+                    notice=new BuildingRecord{ObjectId=b.ObjectId,Orientation=b.Orientation,
+                        Flags=b.Flags,Children=b.Children,State=b.State};
+                    b.State.Y=2.75f;
+                    b.State.Health=43;
+                    b.State.RotationY=b.Orientation==2?1:-.70710677f;
+                    b.State.RotationW=b.Orientation==2?0:.70710677f;
+                }
+                changes.Add(new Packet{Kind=MessageKind.BuildingSpawn,Building=notice});
                 if(c.Build.Fields.Length!=0)PlaceFields(id,c.Build.Fields);
                 result.Created=new[]{id};
             }
@@ -895,7 +907,11 @@ static partial class TestCoopSession
             }
             changes.Clear();
         }
+        internal readonly Dictionary<ulong,float[]> SitePoses=new Dictionary<ulong,float[]>();
+        internal readonly Dictionary<ulong,float> SiteHealth=new Dictionary<ulong,float>();
+        internal readonly Dictionary<ulong,byte> SiteFacings=new Dictionary<ulong,byte>();
         internal readonly Dictionary<ulong,ulong> ReplicaSites=new Dictionary<ulong,ulong>();
+        internal int SiteDrains;
         internal int SiteInstances,SiteSetters,SiteTurns,SiteHpWrites,SiteBindings;
         internal int SiteDeletes,SiteReads,SiteDetaches,RemovingPrefab;
         internal ulong RemovingSite,LastSiteId,LastSiteToken;
@@ -925,7 +941,13 @@ static partial class TestCoopSession
                 CatalogKey!=prefab || Buildings.ContainsKey(id) || id==57)
                 throw new Exception("wrong construction registration");
             ++SiteBindings;
-            if(SiteFault!="register")ReplicaSites.Add(id,SiteSerial);
+            if(SiteFault!="register")
+            {
+                ReplicaSites.Add(id,SiteSerial);
+                SitePoses.Add(id,(float[])ShownPose.Clone());
+                SiteHealth.Add(id,SiteHp);
+                SiteFacings.Add(id,SiteFacing);
+            }
             Writes=0;
             SiteCreating=TransformReady=false;
         }
@@ -940,6 +962,9 @@ static partial class TestCoopSession
             LastSiteId=id;
             LastSiteToken=token;
             ReplicaSites.Remove(id);
+            SitePoses.Remove(id);
+            SiteHealth.Remove(id);
+            SiteFacings.Remove(id);
             Buildings.Remove(id);
         }
         public void PresentTown(Packet[] packets,ResourcesRecord totals)
@@ -958,7 +983,13 @@ static partial class TestCoopSession
                 else if(p.Kind==MessageKind.Delete)
                 {
                     if(!Buildings.ContainsKey(p.Id))throw new Exception("duplicate building removal");
-                    if(SiteFault!="linked-retained")ReplicaSites.Remove(p.Id);
+                    if(SiteFault!="linked-retained")
+                    {
+                        ReplicaSites.Remove(p.Id);
+                        SitePoses.Remove(p.Id);
+                        SiteHealth.Remove(p.Id);
+                        SiteFacings.Remove(p.Id);
+                    }
                     Buildings.Remove(p.Id);
                 }
                 else if(p.Kind==MessageKind.FarmDelete)FieldRows.Remove(p.Id);
@@ -1794,8 +1825,17 @@ static partial class TestCoopSession
         }
         ulong built=Issue(s,d,poll,1,Build(3,2),ResultCode.Committed).Created[0];
         Wait(()=>d.All(v=>v.Buildings.ContainsKey(built)),poll);
+        var tokens=d.Skip(1).Select(v=>v.ReplicaSites[built]).ToArray();
+        h.Buildings[built].State.Health=225;
         h.Finish(built);
         Wait(()=>d.All(v=>v.Buildings[built].Flags==0),poll);
+        Check(d.Skip(1).All(v=>v.SiteHealth[built]==225 && v.SiteTimer==2.5f),"completion HP applied without replacing the site");
+        h.Buildings[built].State.Health=109;
+        h.Finish(built);
+        Wait(()=>d.Skip(1).All(v=>v.SiteHealth[built]==109),poll);
+        Check(d.Skip(1).Select(v=>v.ReplicaSites[built]).SequenceEqual(tokens) &&
+            d.Skip(1).All(v=>v.SiteTimer==2.5f && v.SiteInstances==5 && v.SiteHpWrites==7 && v.LocalSteps==0),
+            "host damage updates both local buildings without respawn, duplicate simulation or timer writes");
         Click(h,h.Input("BuildingDestroyCommand",built),poll);
         Wait(()=>d.All(v=>!v.Buildings.ContainsKey(built) && v.Stock[1]==35 && v.Stock[2]==7),poll);
         Check(d.All(v=>v.Income[1]==135 && v.Spent[1]==150) && d.Skip(1).All(v=>v.TownWrites==0 &&

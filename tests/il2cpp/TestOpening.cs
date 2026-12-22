@@ -735,7 +735,9 @@ namespace DnoCoop.Il2Cpp
             if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;
             if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));
-            if(v==(P)88 && Active.SiteCreating)return Active.SiteFacing;
+            if(v==(P)88 && Active.ReadingBuilding!=0)
+                return Active.SiteFault=="orientation"?(byte)0:Active.Buildings[Active.ReadingBuilding].Orientation;
+            if(v==(P)88 && (Active.SiteCreating || Active.RemovingSite!=0))return Active.SiteFacing;
             if(v==(P)88 && Active.Dispatching && Active.PreviewFacing!=0)return Active.PreviewFacing;
             if(v!=(P)88 || Active.Subject!=57 && Active.Subject!=58)throw new Exception("orientation");
             return Active.Buildings[Active.Subject].Orientation;

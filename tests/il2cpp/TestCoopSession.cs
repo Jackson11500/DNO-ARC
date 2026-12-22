@@ -398,6 +398,13 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr ValueCall(IntPtr value,string name,params IntPtr[] args)
         {
+            if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.Host && Active.ReadingBuilding!=0)
+            {
+                if(Active.CurrentBoundary!=RootBoundary.Simulation || Active.JobOpen)
+                    throw new Exception("unsafe host site capture");
+                ++Active.SiteDrains;
+                return IntPtr.Zero;
+            }
             if(value==(IntPtr)2 && name=="CompleteAllTrackedJobs" && Active.Host &&
                 Active.OrderReadsUnits>0 && Active.UnitRevision!=Active.LastUnitScan)
             {++Active.QueryDrains;return IntPtr.Zero;}
@@ -628,7 +635,7 @@ namespace DnoCoop.Il2Cpp
                 return (IntPtr)(long)(v==3101?Active.Friendly:v==3102?Active.EnemyToken:1700UL);
             if(v==3111 && name=="value")return Number(Active.QueryPrefab);
             if(v==3200 && name=="m_RawData")return (IntPtr)(long)Active.SiteSerial;
-            if(Active.SiteCreating && v==12)
+            if((Active.SiteCreating || Active.RemovingSite!=0) && v==12)
             {
                 if(name=="currentHealth")scalar=Active.SiteHp;
                 else if(name=="underAttackTimerEnd")scalar=Active.SiteTimer;
@@ -742,6 +749,13 @@ namespace DnoCoop.Il2Cpp
                 scalar=Active.TransformReady && Active.TransformFault=="scale"?1f:.25f;
                 return (IntPtr)17;
             }
+            if(Active.RemovingSite!=0 && (v==14 || v==16) && "xyzw".Contains(name))
+            {
+                int index=(v==14?0:3)+"xyzw".IndexOf(name);
+                scalar=Active.SitePoses[Active.RemovingSite][index];
+                if(Active.SiteFault=="moved" && index==0)++scalar;
+                return (IntPtr)17;
+            }
             if(Active.TransformReady && (v==14 || v==16) && "xyzw".Contains(name))
             {
                 int index=(v==14?0:3)+"xyzw".IndexOf(name);
@@ -821,7 +835,7 @@ namespace DnoCoop.Il2Cpp
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
             if(Active.ReadingBuilding!=0 && Active.FieldRows.ContainsKey(Active.ReadingBuilding) &&
                 (v==708 || v==87 || v==129 || v==709 || v==14))return FarmRead(v,name);
-            if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124 || v==128 || v==14))return BuildingField(v,name);
+            if(Active.ReadingBuilding!=0 && (v==708 || v==87 || v==123 || v==124 || v==128 || v==14 || v==16 || v==12))return BuildingField(v,name);
             if(Active.RayRead && (v==707 || v==87 || v==122 || v==14))return RayField(v,name);
             if(v==624 || v==626 || v==601 && name=="activeSpellType")return SpellField(v,name);
             if(v>=620 && v<=622)return MarketField(v,name);
@@ -869,7 +883,7 @@ namespace DnoCoop.Il2Cpp
                 if(obj==(IntPtr)138 && name=="Value" && !Active.LiveBar){Active.NextOpeningBar=value;return;}
                 throw new Exception("unrelated opening mutation");
             }
-            if(obj==(IntPtr)12 && name=="currentHealth" && !Active.Host && Active.TransformReady)
+            if(obj==(IntPtr)12 && name=="currentHealth" && !Active.Host && (Active.TransformReady || Active.RemovingSite!=0))
             {Active.NextHp=value;return;}
             if(obj==(IntPtr)138 && name=="Value" && !Active.Host && Active.LiveBar)
             {Active.NextBar=value;return;}
@@ -1076,14 +1090,15 @@ namespace DnoCoop.Il2Cpp
         internal static void WriteHealth(Native.Ref setter,IntPtr manager,IntPtr entity,IntPtr value,Action fence)
         {
             var d=Native.Active;
-            if(setter.Value==(IntPtr)2943 && d.SiteCreating)
+            if(setter.Value==(IntPtr)2943 && (d.SiteCreating || d.RemovingSite!=0))
             {
                 if(entity!=(IntPtr)3200 || value!=(IntPtr)12 || manager!=(IntPtr)2 || d.Host ||
-                    d.LocalSteps!=0 || !d.Replica.IsolatedAtBoundary || !d.TransformReady)
-                    throw new Exception("unsafe construction health");
+                    d.LocalSteps!=0 || !d.Replica.IsolatedAtBoundary || d.TransformReady!=d.SiteCreating ||
+                    d.SiteHp==d.NextHp)throw new Exception("unsafe construction health");
                 fence();
                 ++d.SiteHpWrites;
-                d.SiteHp=d.NextHp;
+                if(d.SiteFault!="ignored")d.SiteHp=d.NextHp;
+                if(d.RemovingSite!=0)d.SiteHealth[d.RemovingSite]=d.SiteHp;
                 if(d.SiteFault=="timer")++d.SiteTimer;
                 fence();
                 return;
@@ -2494,6 +2509,37 @@ static partial class TestCoopSession
                     (!creation || g.Instances==(issue=="template"?0:1) && g.SpawnFences==1),"no acknowledgement before native identity and initial pose "+fault);
                 return;
             }
+            if(fault!=null && fault.StartsWith("site-change-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                ulong id=Issue(sessions,drivers,poll,1,Build(7,2),ResultCode.Committed).Created.Single();
+                Wait(()=>g.UiRevision==2,poll);
+                g.SiteFault=fault.Substring("site-change-".Length);
+                h.Buildings[id].State.Health=175;
+                h.Finish(id);
+                Abort(()=>Wait(()=>g.UiRevision>2,poll),g,fault);
+                string log=File.ReadAllText(sessions[1].TracePath);
+                Check(log.Contains("construction-health-failed") &&
+                    !log.Contains("\"action\":\"town-apply\",\"data\":{\"revision\":3,") &&
+                    h.TownWrites==1 && g.SiteHpWrites==(g.SiteFault=="moved"?1:2) && g.SiteInstances==1 &&
+                    g.LocalSteps==0 && g.TownWrites==0,"failed health readback blocks receipt "+fault);
+                return;
+            }
+            if(fault!=null && fault.StartsWith("host-site-",StringComparison.Ordinal))
+            {
+                var h=drivers[0];var g=drivers[1];
+                h.TownTest=g.TownTest=true;
+                h.SiteFault=fault.Substring("host-site-".Length);
+                Check(sessions[1].Submit(Build(7,2)),"guest builds before host readback "+fault);
+                Abort(()=>Wait(()=>g.UiRevision>1,poll),h,fault);
+                var log=File.ReadAllText(sessions[0].TracePath);
+                Check(h.TownWrites==1 && h.SiteDrains==1 && h.ReadingBuilding==0 && g.SiteInstances==0 &&
+                    g.UiRevision==1 && g.Stock[1]==50 && g.Results.Count==0 &&
+                    log.Contains("construction-capture-failed") && !log.Contains("construction-captured"),
+                    "no replay or partial publication on invalid host construction "+fault);
+                return;
+            }
             if(fault!=null && fault.StartsWith("remove-site-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -3498,6 +3544,11 @@ static partial class TestCoopSession
         if(focus==null || focus=="bar")
             foreach(string issue in new[]{"ok","absent","host","range","gone","self","unit","parent","prefab","missing","ignored","replaced"})
                 Run(2,"bar-"+issue);
+        if(focus=="construction" || focus==null)
+            foreach(string issue in new[]{"moved","ignored","timer"})Run(2,"site-change-"+issue);
+        if(focus=="construction" || focus==null)
+            foreach(string issue in new[]{"position","orientation","health","drift","replaced","enemy"})
+                Run(2,"host-site-"+issue);
         if(focus=="construction" || focus==null)
             foreach(string issue in new[]{"unit","alias","missing","position","orientation","timer","drift","register"})
                 Run(2,"site-"+issue);

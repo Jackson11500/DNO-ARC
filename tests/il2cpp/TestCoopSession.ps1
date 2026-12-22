@@ -807,6 +807,13 @@ if($ProcessPair) {
             ($role -eq 'guest' -and $stockBind.Count -ne 0)){throw "Unexpected $role resource access"}
         $stock=@($rows|Where-Object {$_.action -in 'town-publish','town-apply'})
         $build=@($rows|Where-Object action -eq 'construction')
+        $captured=@($rows|Where-Object action -eq 'construction-captured')
+        if(($role -eq 'guest' -and $captured.Count -ne 0) -or ($role -eq 'host' -and
+            ($captured.Count -ne 2 -or ($captured.data.Id -join ',') -ne '151,152' -or
+            ($captured.data.Version -join ',') -ne '2,4' -or ($captured.data.Health -join ',') -ne '43,43' -or
+            $captured[0].line -ge $stock[1].line -or $captured[1].line -ge $stock[3].line))){
+            throw "Incorrect $role construction capture before publication"
+        }
         $removed=@($rows|Where-Object action -eq 'construction-removed')
         if(($role -eq 'host' -and $removed.Count -ne 0) -or ($role -eq 'guest' -and
             ($removed.Count -ne 2 -or ($removed.data.id -join ',') -ne '151,152' -or

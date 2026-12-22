@@ -15,15 +15,26 @@ namespace DnoCoop.Il2Cpp
             ulong id=Active.ReadingBuilding;
             var b=Active.Buildings[id];
             var fault=Active.ControlFault;
+            if(v==12 && field=="currentHealth")
+            {
+                if(Active.SiteFault=="drift")++Active.Version;
+                scalar=Active.SiteFault=="health"?-1:b.State.Health;
+                return (P)17;
+            }
+            if(v==16 && "xyzw".Contains(field))
+            {
+                scalar=field=="x"?b.State.RotationX:field=="y"?b.State.RotationY:field=="z"?b.State.RotationZ:b.State.RotationW;
+                return (P)17;
+            }
             if(v==14)
             {
                 bool drift=id==164 && (Active.UpgradeFault=="upgrade-link-guest-pose" ||
                     Active.UpgradeFault=="upgrade-link-host-pose");
-                scalar=field=="x"?b.State.X:field=="y"?b.State.Y:b.State.Z+(drift?1:0);
+                scalar=field=="x"?b.State.X:field=="y"?b.State.Y:b.State.Z+(drift || Active.SiteFault=="position"?1:0);
                 return (P)17;
             }
             if(v==708 && field=="m_RawData")
-                return (P)(long)(Active.BuildingToken(id,b.ObjectId)^(fault=="maintenance-generation"?1UL<<32:0));
+                return (P)(long)(Active.BuildingToken(id,b.ObjectId)^(fault=="maintenance-generation" || Active.SiteFault=="replaced"?1UL<<32:0));
             if(v==128 && field=="objectId"){Active.ReadingOverride=true;return (P)87;}
             if(v==87 && field=="value")
             {
@@ -49,7 +60,8 @@ namespace DnoCoop.Il2Cpp
             Active.ControlFlags.TryGetValue(id,out flags);
             if(id==0 || !Active.Host && (kind==86 || (kind>=125 && kind<=128)))
                 throw new Exception("guest reading building simulation");
-            bool present=kind==90 || kind==87 || kind==13 || kind==131 || kind==132 || (kind==86 && id==153) ||
+            bool present=kind==90 || kind==87 || kind==13 || kind==131 || kind==132 || kind==12 || kind==83 ||
+                (kind==86 && (id==153 && Active.ControlFlags.ContainsKey(id) || Active.SiteFault=="enemy")) ||
                 (kind==123 && (Active.Buildings[id].Gate.Flags&1)!=0) ||
                 (kind==124 && (Active.Buildings[id].Gate.Flags&4)!=0) ||
                 (kind==125 && (flags&32)!=0 && Active.ControlFault!="maintenance-marker") ||
@@ -88,6 +100,8 @@ static partial class TestCoopSession
                 ++SiteReads;
                 RemovingSite=id;
                 RemovingPrefab=Buildings[id].ObjectId;
+                SiteFacing=SiteFacings[id];
+                SiteHp=SiteHealth[id];
                 SiteSerial=token^(SiteFault=="swapped"?1UL<<40:0);
                 SiteDestroyed=false;
                 return new Native.Ref((P)3200);

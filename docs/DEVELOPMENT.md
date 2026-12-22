@@ -222,6 +222,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 host-units-discovered 记录首轮、新增或退场时的数量、游戏时刻和耗时，host-discovery-failed 给出阶段。-Scenario birth 覆盖编号重用、缺组件和查询中途换代。双进程用合成单位列表先提供初始友军，随后加入新的敌人，核对房主只发现一次，随后从本机查询确认退场，客机从未执行查询。另有过滤仍存活单位、实体消失但登记未解除、退场通知迟到的离线用例。真实游戏需要核对该组件的版本变化、查询覆盖和大规模波次耗时，确认实际全局编号登记与同帧通知来源。
 
+普通工地及其后续建筑更新由房主在 CaptureTown 枚举结束后、批次入队前重读。核对本局完整代次、模板、阵营、平面坐标和朝向，采集 LocalTransform 的实际高度、四元数及 Health.currentHealth。已删除的登记不能继续存在。记录 construction-captured，失败记录 construction-capture-failed、阶段、对象、批次、耗时和异常类型。客机使用已登记的本地根，核实位置和方向后只在生命有变化时写回，保持原缩放和受击计时，construction-health 或 construction-health-failed 可定位更新。实际确认在 town-apply 之后。双进程通知用高度 0 和生命 50，合成房主实体提供高度 2.75 和生命 43 以及不同旋转。三人场景核对同一工地完工、受损和拆除。此处依赖游戏端提供变更通知、建筑实体登记、工地模型与施工状态。尚未验证实机事件覆盖、组件可用性和画面。
+
 普通单体施工在客机按可靠城镇批次处理。起始建筑已有本地实体，田地、墙段、门和升级替换继续各自处理。新增工地在客机隔离且模拟步数为零时，以本地 PrefabsMapSingleton 查找房主确认的 ObjectId，完成作业后由 EntityManager.Instantiate 创建本地根。检查 BuildingBase、阵营、类型、独立血条和本地代次。按房主数据写入并回读位置、四元数、四向朝向和当前生命，保留缩放和受击计时。RegisterConstruction 只借用本机实体登记选取目标，PresentTown 接收更新，避免再生成一座。刷新矩阵计数含暂停中的建筑。失败停止本局，不向客机开放扣费或建造模拟。按 construction-placed、construction-create-failed、construction-place-failed 和 town-apply 对照建筑号、批次、阶段和用时。用 TestCoopSession.ps1 -Scenario construction 验证错误根、复用代次、缺组件、写回失效、结构变化和漏登记。真实模板是否具备这些组件、施工模型和进度显示、房主原生结算以及实际游戏端的登记和载入仍待接通验证。
 
 客机仅为本局新建的普通工地保留本地完整代次和模板号。无关联组且无血条引用的根收到房主删除批次后，在隔离边界完成跟踪作业，借用当前建筑实体复核类型、模板、存活和代次。UnregisterConstruction 只负责解除本地选取、面板与登记，不能写 ECS 或退款。复查结构版本、组件和目标已经注销，再调用精确的 EntityManager.DestroyEntity(Entity)，Exists 仍为真即停止，禁止重试。处理过的删除不再交给 PresentTown，但本批资源照常送达。LinkedEntityGroup 或血条引用交给显示端，回读登记是否清除，尚未验证子实体清理。construction-removed 应早于对应 town-apply。construction-remove-failed 标记 root、detach 或 destroy，construction-linked 表示交由显示端，construction-still-bound 表示显示后仍能解析目标。

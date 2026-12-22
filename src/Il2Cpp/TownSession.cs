@@ -538,9 +538,10 @@ namespace DnoCoop.Il2Cpp
                     ulong token=world.BuildingToken(id,buildings[id]);
                     Require(token!=0 && (!tokens.ContainsKey(id) || tokens[id]==token));
                     if(p.Kind==MessageKind.BuildingSpawn)units.BindTownToken(token,id);
+                    else if(!host && placedSites.ContainsKey(id))units.UpdateConstruction(world,p.Building,token);
                     tokens[id]=token;
                 }
-                else if(!host && p.Kind==MessageKind.Delete)CheckRemovedSite(p.Id,stock.Version);
+                else if(p.Kind==MessageKind.Delete)CheckRemovedSite(p.Id,stock.Version);
                 else if(SpellVisualKind(p.Kind))VerifyEffect(p);
                 else if(p.Kind==MessageKind.Pickable || p.Kind==MessageKind.PickableDelete)VerifyDrop(p);
                 else if(p.Kind==MessageKind.ResourceSource)
@@ -638,6 +639,7 @@ namespace DnoCoop.Il2Cpp
         void FinishBatch(ulong next,Packet[] updates,List<byte[]> frames,CommandEnvelope settlement=null,
             byte slot=0,HashSet<ulong> controlChanges=null,ulong farmId=0)
         {
+            SampleConstructions(next,updates,frames);
             var stock=native.Stock(next,null);
             var population=native.ReadPopulation();
             var end=StockFrame(epoch,stock,population);

@@ -36,13 +36,50 @@ namespace DnoCoop.Il2Cpp
             placedSites.Remove(id);
         }
 
+        bool OrdinarySite(BuildingRecord site)
+        {
+            int count;
+            return site.Flags==1 && site.Gate.Flags==0 && !world.IsSection(site.ObjectId) &&
+                world.FarmFieldPrefab(site.ObjectId,out count)==0 && count==0;
+        }
+
+        // CaptureTown supplies the change list, not the final display values.
+        // Work on owned packet copies after its iterator has closed. Do not
+        // enqueue any part of the batch until every root and stock rechecks.
+        void SampleConstructions(ulong version,Packet[] updates,System.Collections.Generic.List<byte[]> frames)
+        {
+            if(version==1)return;
+            for(int i=0;i<updates.Length;++i)
+            {
+                var p=updates[i];
+                bool fresh=p.Kind==MessageKind.BuildingSpawn;
+                if(!fresh && p.Kind!=MessageKind.Building)continue;
+                var site=p.Building;
+                ulong id=site.State.Id;
+                PlacedSite known;
+                if(fresh)
+                {
+                    if(!OrdinarySite(site))continue;
+                    Require(!reserved.Contains(id) && !tokens.ContainsKey(id) && world.KnownBuilding(site.ObjectId));
+                    known=new PlacedSite{Token=world.BuildingToken(id,site.ObjectId),Prefab=site.ObjectId};
+                }
+                else if(!placedSites.TryGetValue(id,out known))continue;
+                Require(known.Prefab==site.ObjectId && site.State.Version==version);
+                units.CaptureConstruction(world,site,known.Token,fresh);
+                frames[i]=Protocol.Encode(p,6);
+                if(fresh)
+                {
+                    tokens.Add(id,known.Token);
+                    placedSites.Add(id,known);
+                }
+            }
+        }
+
         // Only fresh, ordinary construction. The opening already has local
         // entities. Fields, sections and replacements use their own batches.
         bool PlaceConstruction(BuildingRecord site,ulong version)
         {
-            int count;
-            if(site.Flags!=1 || site.Gate.Flags!=0 || world.IsSection(site.ObjectId) ||
-                world.FarmFieldPrefab(site.ObjectId,out count)!=0 || count!=0)return false;
+            if(!OrdinarySite(site))return false;
             ulong id=site.State.Id;
             if(host || !created.Contains(id) || site.State.Version!=version || tokens.ContainsKey(id) ||
                 world.BuildingToken(id,0)!=0)throw new InvalidOperationException("Invalid construction registration");
@@ -58,6 +95,30 @@ namespace DnoCoop.Il2Cpp
     internal sealed partial class BattleUnits
     {
         internal long PlacedBuildings;
+
+        internal void CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,bool fresh)
+        {
+            var timer=Stopwatch.StartNew();
+            var state=site.State;
+            string stage="binding";
+            try
+            {
+                check();
+                if(!host || token==0 || LocalId(token)!=(fresh?0UL:state.Id) ||
+                    map.BuildingToken(state.Id,site.ObjectId)!=token)
+                    throw new InvalidOperationException("Invalid host construction");
+                site.State=battle.CaptureConstruction(map,site,token,ref stage);
+                check();
+                if(Trace!=null && Trace.Sample(42))Trace.Event("construction-captured",
+                    new {state.Id,state.Version,fresh,site.ObjectId,site.Orientation,site.State.Health,ms=timer.ElapsedMilliseconds});
+            }
+            catch(Exception ex)
+            {
+                if(Trace!=null)Trace.Event("construction-capture-failed",
+                    new {stage,state.Id,state.Version,fresh,site.ObjectId,ms=timer.ElapsedMilliseconds,error=ex.GetType().Name});
+                throw;
+            }
+        }
 
         Action SiteGuard(ITownWorld map)
         {
@@ -94,6 +155,34 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        internal void UpdateConstruction(ITownWorld map,BuildingRecord site,ulong token)
+        {
+            var state=site.State;
+            var timer=Stopwatch.StartNew();
+            string stage="owner";
+            try
+            {
+                var current=SiteGuard(map);
+                Action guard=()=>{
+                    current();
+                    if(token==0 || LocalId(token)!=state.Id || map.BuildingToken(state.Id,site.ObjectId)!=token)
+                        throw new InvalidOperationException("Lost construction target");
+                };
+                guard();
+                stage="display";
+                bool changed=battle.UpdateConstruction(map,site,token,guard);
+                guard();
+                if(changed && Trace!=null && Trace.Sample(43))Trace.Event("construction-health",
+                    new {state.Id,state.Version,state.Health,ms=timer.ElapsedMilliseconds});
+            }
+            catch(Exception ex)
+            {
+                if(Trace!=null)Trace.Event("construction-health-failed",
+                    new {stage,state.Id,state.Version,ms=timer.ElapsedMilliseconds,error=ex.GetType().Name});
+                throw;
+            }
+        }
+
         internal ulong PlaceConstruction(ITownWorld map,BuildingRecord site)
         {
             var binding=map.WorldBinding;
@@ -112,7 +201,7 @@ namespace DnoCoop.Il2Cpp
                     ulong token=N.ReadUInt64(N.Field(entity,"m_RawData"));
                     if(token==0 || localIds.ContainsKey(token) || map.BuildingToken(state.Id,0)!=0)
                         throw new InvalidOperationException("Invalid construction registration");
-                    battle.PlaceBuilding(entity,token,state,facing,guard);
+                    battle.DisplaySite(entity,token,site,guard,true);
                     stage="register";
                     guard();
                     map.RegisterConstruction(state.Id,prefab,entity);
@@ -139,6 +228,76 @@ namespace DnoCoop.Il2Cpp
         const string SiteOrientation="Components.RawComponents.Orientation",
             SiteFacing="Utility.EnumsStorage.OrientationType";
         N.Ref facingSetter;
+
+        // The requested grid cell and orientation identify the order. Read
+        // terrain elevation, quaternion and HP from this exact host building,
+        // never from the click preview or the nominal catalog defaults.
+        internal StateRecord CaptureConstruction(ITownWorld map,BuildingRecord site,ulong token,ref string stage)
+        {
+            check();
+            var state=site.State;
+            P owner=currentWorld();
+            if(!host || disposed || owner==P.Zero || map.WorldBinding.Root.Value!=owner ||
+                !map.WorldBinding.Matches())throw new InvalidOperationException("Invalid host construction");
+            stage="jobs";
+            N.ExactMethod(N.Class(Manager),"CompleteAllTrackedJobs",false,"System.Void");
+            using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
+            using(var box=BuildingBox(map,state.Id,token))
+            using(var types=new NativeComponents(new[]{BuildingBase,BuildingId,Prefab,Unit,Parent,Enemy,
+                Transform,Health,SiteOrientation,Dead,Dying,Destroy}))
+            {
+                P m=manager.Value,e=N.ExactObject(box.Value,N.Class(Entity));
+                if(N.ValueCall(m,"get_World")!=owner)throw new InvalidOperationException("Foreign construction world");
+                N.ValueCall(m,"CompleteAllTrackedJobs");
+                int revision=N.Int(N.ValueCall(m,"get_Version"));
+                Action fence=()=>{
+                    check();
+                    if(disposed || currentWorld()!=owner || !map.WorldBinding.Matches() ||
+                        map.BuildingToken(state.Id,site.ObjectId)!=token || N.ValueCall(m,"get_World")!=owner ||
+                        N.Int(N.ValueCall(m,"get_Version"))!=revision || N.ReadUInt64(N.Field(e,"m_RawData"))!=token ||
+                        !N.Bool(N.ValueCall(m,"Exists",N.Unbox(e))))
+                        throw new InvalidOperationException("Changed construction root");
+                };
+                stage="root";
+                fence();
+                if(!types.Has(m,e,BuildingBase) || !types.Has(m,e,BuildingId) ||
+                    types.Has(m,e,Unit) || types.Has(m,e,Prefab) || types.Has(m,e,Parent) || types.Has(m,e,Enemy) ||
+                    types.Has(m,e,Dead) || types.Has(m,e,Dying) || types.Has(m,e,Destroy) ||
+                    !types.Has(m,e,Transform) || !types.Has(m,e,SiteOrientation) || !types.Has(m,e,Health))
+                    throw new InvalidOperationException("Invalid host construction");
+                using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
+                using(var id=types.Read(debug.Value,e,BuildingId))
+                using(var direction=types.Read(debug.Value,e,SiteOrientation))
+                {
+                    stage="recipe";
+                    if(N.Int(N.ExactObject(N.Field(id.Value,"value"),N.Class("System.Int32")))!=site.ObjectId ||
+                        ReadFacing(direction.Value)!=site.Orientation)throw new InvalidOperationException("Changed construction recipe");
+                    stage="pose";
+                    using(var transform=types.Read(debug.Value,e,Transform))
+                    using(var position=Field(transform.Value,"Position",Vector))
+                    using(var rotation=Field(transform.Value,"Rotation",Quaternion))
+                    using(var v=Field(rotation.Value,"value",Rotation))
+                    {
+                        if(state.X!=Read(position.Value,"x") || state.Z!=Read(position.Value,"z"))
+                            throw new InvalidOperationException("Changed construction position");
+                        state.Y=Read(position.Value,"y");
+                        state.RotationX=Read(v.Value,"x");
+                        state.RotationY=Read(v.Value,"y");
+                        state.RotationZ=Read(v.Value,"z");
+                        state.RotationW=Read(v.Value,"w");
+                    }
+                    stage="health";
+                    using(var hp=types.Read(debug.Value,e,Health))
+                    {
+                        state.Health=Read(hp.Value,"currentHealth");
+                        if(state.Health<0)throw new InvalidOperationException("Invalid construction health");
+                    }
+                }
+                stage="readback";
+                fence();
+                return state;
+            }
+        }
 
         // DestroyEntity can recursively remove linked children. Never send a
         // group or a bar through this single-root path. No demolition jobs,
@@ -203,18 +362,38 @@ namespace DnoCoop.Il2Cpp
                 return N.ComponentByte(N.Field(value.Value,"value__"));
         }
 
+        internal bool UpdateConstruction(ITownWorld map,BuildingRecord site,ulong token,Action guard)
+        {
+            guard();
+            P owner=currentWorld();
+            if(host || disposed)throw new InvalidOperationException("Invalid construction display");
+            using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
+            {
+                if(N.ValueCall(manager.Value,"get_World")!=owner)
+                    throw new InvalidOperationException("Foreign construction world");
+                // Creation verified this exact overload before any site was registered.
+                N.ValueCall(manager.Value,"CompleteAllTrackedJobs");
+            }
+            guard();
+            using(var copy=BuildingBox(map,site.State.Id,token))
+                return DisplaySite(N.ExactObject(copy.Value,N.Class(Entity)),token,site,guard,false);
+        }
+
         // Only the isolated local clone may be written. Preserve prefab scale,
         // the hit timer and all other fields. Do not simulate construction,
         // debit resources, or run any building or damage system on the guest.
-        internal void PlaceBuilding(P entity,ulong token,StateRecord state,byte facing,Action guard)
+        internal bool DisplaySite(P entity,ulong token,BuildingRecord site,Action guard,bool fresh)
         {
+            var state=site.State;
+            byte facing=site.Orientation;
+            bool changed=false;
             guard();
             if(host || disposed || facing>3 || !(state.Health>=0) || float.IsInfinity(state.Health) ||
                 N.FieldShape(SiteOrientation,"value")!=SiteFacing || N.FieldShape(SiteFacing,"value__")!="System.Byte")
                 throw new InvalidOperationException("Invalid construction display");
             P owner=currentWorld();
             using(var manager=new N.Ref(N.ExactObject(N.Call(owner,"get_EntityManager"),N.Class(Manager))))
-            using(var types=new NativeComponents(new[]{BuildingBase,Unit,Prefab,Parent,Transform,Health,SiteOrientation}))
+            using(var types=new NativeComponents(new[]{BuildingBase,BuildingId,Enemy,Unit,Prefab,Parent,Transform,Health,SiteOrientation}))
             using(var debug=new N.Ref(N.ExactObject(N.ValueCall(manager.Value,"get_Debug"),N.Class(Debug))))
             {
                 P m=manager.Value;
@@ -225,20 +404,33 @@ namespace DnoCoop.Il2Cpp
                         N.Int(N.ValueCall(m,"get_Version"))!=version || N.ReadUInt64(N.Field(entity,"m_RawData"))!=token ||
                         !N.Bool(N.ValueCall(m,"Exists",N.Unbox(entity))) || !types.Has(m,entity,BuildingBase) ||
                         types.Has(m,entity,Unit) || types.Has(m,entity,Prefab) || types.Has(m,entity,Parent) ||
+                        !types.Has(m,entity,BuildingId) || types.Has(m,entity,Enemy) ||
                         !types.Has(m,entity,Transform) || !types.Has(m,entity,Health) || !types.Has(m,entity,SiteOrientation))
                         throw new InvalidOperationException("Invalid local construction");
                 };
                 fence();
                 float scale,timer;
+                using(var identity=types.Read(debug.Value,entity,BuildingId))
+                    if(N.Int(N.ExactObject(N.Field(identity.Value,"value"),N.Class("System.Int32")))!=site.ObjectId)
+                        throw new InvalidOperationException("Changed construction prefab");
                 using(var pose=types.Read(debug.Value,entity,Transform))
                 {
-                    scale=SetPose(pose.Value,state);
-                    if(transformSetter==null)transformSetter=NativeLoad.TransformSetter();
-                    NativeLoad.WriteTransform(transformSetter,m,entity,pose.Value,fence);
+                    if(fresh)
+                    {
+                        scale=SetPose(pose.Value,state);
+                        if(transformSetter==null)transformSetter=NativeLoad.TransformSetter();
+                        NativeLoad.WriteTransform(transformSetter,m,entity,pose.Value,fence);
+                    }
+                    else
+                    {
+                        scale=Read(pose.Value,"Scale");
+                        VerifyTransform(pose.Value,state,scale);
+                    }
                 }
                 using(var rotation=types.Read(debug.Value,entity,SiteOrientation))
                     if(ReadFacing(rotation.Value)!=facing)
                     {
+                        if(!fresh)throw new InvalidOperationException("Changed construction orientation");
                         using(var value=N.AtomInteger(SiteFacing,facing))N.PutValue(rotation.Value,"value",value.Value);
                         if(facingSetter==null)facingSetter=NativeLoad.OrientationSetter();
                         NativeLoad.WriteOrientation(facingSetter,m,entity,rotation.Value,fence);
@@ -251,6 +443,7 @@ namespace DnoCoop.Il2Cpp
                         N.PutFloat(hp.Value,"currentHealth",state.Health);
                         if(healthSetter==null)healthSetter=NativeLoad.HealthSetter();
                         NativeLoad.WriteHealth(healthSetter,m,entity,hp.Value,fence);
+                        changed=true;
                     }
                 }
                 fence();
@@ -261,6 +454,7 @@ namespace DnoCoop.Il2Cpp
                         Read(health.Value,"underAttackTimerEnd")!=timer)
                         throw new InvalidOperationException("Invalid construction display");
                 fence();
+                return changed;
             }
         }
     }

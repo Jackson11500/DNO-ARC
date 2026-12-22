@@ -49,13 +49,16 @@ static partial class TestCoopSession
             Click(d,input,tick);
             NoClick(d,input,tick,"replayed guest construction cannot spend twice");
             Wait(()=>d.UiRevision==2,tick);
-            if(d.Stock[1]!=20 || d.Stock[2]!=6 || d.Buildings[151].Orientation!=2)
+            if(d.Stock[1]!=20 || d.Stock[2]!=6 || d.Buildings[151].Orientation!=2 ||
+                d.SiteHp!=43 || d.Buildings[151].State.Y!=2.75f || d.Buildings[151].State.RotationY!=1 ||
+                d.Buildings[151].State.RotationW!=0)
                 throw new Exception("guest price mismatch");
             var extra=d.Input("ConstructionCommands.ConstructionBuildCommand",0,0,9,3);
             d.PreviewFacing=3;
             Click(d,extra,tick,ResultCode.InsufficientResources);
             Wait(()=>d.UiRevision==4,tick);
-            Check(!d.Buildings.ContainsKey(151) && d.Buildings[152].Orientation==3 &&
+            Check(!d.Buildings.ContainsKey(151) && d.Buildings[152].Orientation==3 && d.SiteHp==43 &&
+                d.Buildings[152].State.Y==2.75f && d.Buildings[152].State.RotationY==-.70710677f &&
                 d.Stock[1]==20 && d.Stock[2]==6,"host replaced cancelled guest building using returned stock");
             Click(d,d.Input("BuildingDestroyCommand",152),tick);
         }
@@ -63,7 +66,7 @@ static partial class TestCoopSession
         Wait(()=>d.UiRevision==5,tick);
         Check(d.RetireCalls==4 && d.CommandRetired,"three confirmed actions and one refused replay consumed");
         Check(d.Paused && d.LocalSteps==0 && d.Buildings.Count==1 && d.Buildings.ContainsKey(57) &&
-            (d.Host?d.SiteInstances==0:d.SiteInstances==2 && d.SiteBindings==2 && d.SiteHpWrites==2 &&
+            (d.Host?d.SiteInstances==0 && d.SiteDrains==2:d.SiteInstances==2 && d.SiteBindings==2 && d.SiteHpWrites==2 &&
                 d.SiteTurns==2 && d.SiteSetters==1 && d.SiteDetaches==2 && d.SiteDeletes==2 && d.SiteReads==2 &&
                 d.ReplicaSites.Count==0 && d.MatrixCount==d.TransformWrites) &&
             d.Stock[1]==50 && d.Stock[2]==8 && d.Spent[1]==60 && d.Income[1]==60 &&

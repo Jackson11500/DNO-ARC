@@ -71,7 +71,11 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeSaveAtom
     {
         internal static bool ValidInteger(string type,int value)
-        {return type=="System.Int32" || value==0 || value==1;}
+        {
+            if(type=="Utility.EnumsStorage.UnitQueueCommandType")return value>=0 && value<=8;
+            if(type=="Utility.EnumsStorage.UnitSkillType")return value==0 || value==2;
+            return type=="System.Int32" || value==0 || value==1;
+        }
         static N.Ref Box(object value){return new N.Ref(NativeRecordTarget.Store(value));}
         internal static N.Ref BoxInteger(string type,int n){return Box(n);}
         internal static N.Ref BoxBoolean(bool b){return Box(b);}

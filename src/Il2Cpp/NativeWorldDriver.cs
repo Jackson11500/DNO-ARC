@@ -8,6 +8,61 @@ using N = DnoCoop.Il2Cpp.Native;
 
 namespace DnoCoop.Il2Cpp
 {
+    // Preserve the order and group of the frozen native queue. No new
+    // actions are submitted and no local Entity or pickable id is inferred.
+    internal sealed class OpeningQueues
+    {
+        readonly List<SavedUnitQueue> queues=new List<SavedUnitQueue>();
+        internal int Count {get;private set;}
+        internal int Units {get{return queues.Count;}}
+
+        internal void Add(int id,WorldTransfer.Order[] values)
+        {
+            if(id<=0 || queues.Count>=CommandCheckpoint.MaxUnits || values.Length>CommandCheckpoint.MaxOrdersPerUnit ||
+                values.Length>CommandCheckpoint.MaxOrders-Count)throw new InvalidDataException("Invalid frozen order");
+            var queue=new SavedUnitQueue{UnitReference=id,Orders=new SavedOrder[values.Length]};
+            for(int i=0;i<values.Length;++i)
+            {
+                var v=values[i];
+                queue.Orders[i]=new SavedOrder{Group=v.Group,Type=checked((byte)v.Kind),Skill=v.Skill,
+                    X=v.X,Z=v.Z,DirectionX=v.DirectionX,DirectionZ=v.DirectionZ,
+                    TargetKind=v.Target>0?SavedOrderTarget.NativeReference:SavedOrderTarget.None,
+                    Target=v.Target>0?v.Target:0};
+            }
+            Count+=values.Length;
+            queues.Add(queue);
+        }
+
+        internal CommandCheckpoint Build(int pickups)
+        {
+            return new CommandCheckpoint{Units=queues.ToArray(),PickableCount=pickups};
+        }
+
+        static void Match(bool value)
+        {
+            if(!value)throw new InvalidOperationException("Opening queue mismatch");
+        }
+
+        internal void Verify(CommandCheckpoint copy,int pickups)
+        {
+            Match(copy!=null && copy.PickableCount==pickups && copy.Units!=null && copy.Units.Length==queues.Count);
+            for(int i=0;i<queues.Count;++i)
+            {
+                var expected=queues[i];
+                var actual=copy.Units[i];
+                Match(actual!=null && !actual.ResetHead && expected.UnitReference==actual.UnitReference &&
+                    actual.Orders!=null && expected.Orders.Length==actual.Orders.Length);
+                for(int j=0;j<expected.Orders.Length;++j)
+                {
+                    var a=expected.Orders[j];var b=actual.Orders[j];
+                    Match(b!=null && a.Type==b.Type && a.Skill==b.Skill && a.Group==b.Group && a.X==b.X && a.Z==b.Z &&
+                        a.DirectionX==b.DirectionX && a.DirectionZ==b.DirectionZ &&
+                        a.TargetKind==b.TargetKind && a.Target==b.Target);
+                }
+            }
+        }
+    }
+
     // Owns the native world for a single committed map. The scheduler, ECS
     // component adapters are supplied locally. The map reader is fixed.
     // There is deliberately no fallback to ReadGame on wire bytes.
@@ -53,6 +108,7 @@ namespace DnoCoop.Il2Cpp
             trace.Event("opening-entities-released",new { });
         }
         Dictionary<ulong,WorldTransfer.Building> buildings;
+        OpeningQueues frozenQueues;
 
         internal NativeWorldDriver(bool host,IWorldHooks hooks,LobbySelection selected,
             int version,int cells,SessionTrace trace)
@@ -166,11 +222,12 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidDataException("Wrong binary world selection");
             byte[] plain;
             var poses=new Dictionary<ulong,WorldTransfer.Building>();
+            var orders=new OpeningQueues();
             var facts=WorldTransfer.Read(input,out plain,frozenExplored,unit,b=>{
                 if(poses.Count>=BuildingRecord.MaxBuildings || poses.ContainsKey((ulong)b.Id))
                     throw new InvalidDataException("Invalid frozen building");
                 poses.Add((ulong)b.Id,b);
-            });
+            },orders.Add);
             if(facts.FogCells!=cells || facts.SaveVersion!=version || facts.Map!=manifest.Map ||
                 facts.Difficulty!=manifest.Difficulty)throw new InvalidDataException("Wrong binary world selection");
             var budget=new WorldRecordReader();
@@ -181,6 +238,7 @@ namespace DnoCoop.Il2Cpp
                 throw;
             }
             buildings=poses;
+            frozenQueues=orders;
             trace.Event("world-directory",new { bytes=input.Length,plainBytes=plain.Length,entities=facts.References.Count,
                 buildings=poses.Count,
                 cells=facts.FogCells,pickups=facts.PickableCount,budget.Elements });
@@ -189,9 +247,13 @@ namespace DnoCoop.Il2Cpp
 
         // Catalog reads belong to the owner thread, outside network parsing.
         // The trusted map remains the source even if the UI has no building.
-        internal void CheckBuildings(MapReplica baseline,NativeSaveFacts facts)
+        internal void CheckOpening(MapReplica baseline,NativeSaveFacts facts)
         {
             Guard();
+            if(frozenQueues==null)throw new InvalidOperationException("Opening queue mismatch");
+            frozenQueues.Verify(baseline.Commands,facts.PickableCount);
+            trace.Event("opening-queues-verified",new {units=frozenQueues.Units,orders=frozenQueues.Count});
+            if(host)frozenQueues=null;
             if(buildings==null)throw new InvalidOperationException("Missing frozen buildings");
             var prefabs=new HashSet<int>();
             var fieldCounts=new Dictionary<ulong,int>();
@@ -287,6 +349,8 @@ namespace DnoCoop.Il2Cpp
                     trace.Event("replica-mapping-copied",new {generation=sequence});
                 });
                 hooks.PrepareReplica(tick,baseline,facts);
+                frozenQueues.Verify(baseline.Commands,facts.PickableCount);
+                frozenQueues=null;
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
                 trace.Mark("native-load");
                 NativeLoad.Begin(menu,container.Value,selected.Freeze(),Isolated);

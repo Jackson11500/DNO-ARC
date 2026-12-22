@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('queue','hud','stock','visual','index','garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -415,6 +415,13 @@ if($ProcessPair) {
         $fog=@($rows|Where-Object action -eq 'frozen-fog-verified')
         $uploads=@($rows|Where-Object action -eq 'frozen-fog-uploaded')
         $captures=@($rows|Where-Object action -eq 'capture-frozen-fog')
+        $queues=@($rows|Where-Object action -eq 'opening-queues-verified')
+        $projected=@($rows|Where-Object action -eq 'capture-queues')
+        if($queues.Count -ne 1 -or $queues[0].data.orders -ne 2 -or $queues[0].data.units -ne 1 -or
+            $queues[0].line -ge $start[0].line -or ($role -eq 'host' -and ($projected.Count -ne 1 -or
+            $projected[0].line -ge $queues[0].line)) -or ($role -eq 'guest' -and $projected.Count -ne 0)){
+            throw "Unverified $role opening orders"
+        }
         $visual=@($rows|Where-Object action -eq 'capture-visuals')
         if(($role -eq 'host' -and ($visual.Count -ne 1 -or $visual[0].data.units -ne 1 -or
             $visual[0].data.buildings -ne 1 -or $visual[0].data.bars -ne 1 -or

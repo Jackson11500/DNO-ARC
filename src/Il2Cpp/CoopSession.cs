@@ -35,9 +35,9 @@ namespace DnoCoop.Il2Cpp
         bool DecoderVerified { get; }
         bool Unloaded { get; }
         bool CaptureContractVerified { get; }
-        // Supply spell and order checkpoints only. The host reads native
-        // object state and both visibility grids directly while frozen.
-        MapReplica CaptureCheckpoints(NativeCapture mapping, NativeSaveFacts facts);
+        // Supply spell effects only. Orders come from the native map
+        // and visual state is copied directly from the frozen world.
+        MapReplica CaptureSpellBaseline(NativeCapture mapping, NativeSaveFacts facts);
         void ValidatePayload(string path, SessionManifest manifest);
         void PrepareReplica(ulong tick, MapReplica baseline, NativeSaveFacts facts);
         bool OwnsWorld { get; }
@@ -313,12 +313,15 @@ namespace DnoCoop.Il2Cpp
             {
                 if(!guarded()) throw new InvalidOperationException("Lost world during capture");
                 trace.Mark("encode");
-                bytes=NativeSaveCodec.EncodeForTransfer(mapping,saveVersion,selected.Freeze(),out facts);
+                var queues=new OpeningQueues();
+                bytes=NativeSaveCodec.EncodeForTransfer(mapping,saveVersion,selected.Freeze(),out facts,queues.Add);
                 if(!guarded()) throw new InvalidOperationException("Lost world during encoding");
                 trace.Mark("copy-baseline",new { bytes=bytes.Length, references=facts.References.Count });
-                baseline=game.CaptureCheckpoints(mapping,facts);
-                if(baseline==null || baseline.Objects!=null || baseline.Commands==null || baseline.Spells==null)
+                baseline=game.CaptureSpellBaseline(mapping,facts);
+                if(baseline==null || baseline.Objects!=null || baseline.Commands!=null || baseline.Spells==null)
                     throw new InvalidOperationException("Invalid opening checkpoints");
+                baseline.Commands=queues.Build(facts.PickableCount);
+                trace.Event("capture-queues",new {units=queues.Units,orders=queues.Count});
                 CheckFrozen();
                 native.SealOpening(facts,frame.Value.EntityVersion);
                 baseline.Objects=native.Opening.CaptureVisuals(facts,trace);
@@ -330,7 +333,7 @@ namespace DnoCoop.Il2Cpp
             if(!guarded()) throw new InvalidOperationException("Lost world during baseline capture");
             trace.Mark("stage-pair");
             files.StageFrozen(bytes,facts,baseline,frame.Value.Tick);
-            native.CheckBuildings(files.Baseline,files.DirectoryFacts);
+            native.CheckOpening(files.Baseline,files.DirectoryFacts);
             trace.Pair=files.PairTag;
             trace.Mark("staged");
         }
@@ -459,7 +462,7 @@ namespace DnoCoop.Il2Cpp
                 if(!host)
                 {
                     files.WithVerifiedPair(loading.Manifest,(path,tick)=>{
-                        native.CheckBuildings(files.Baseline,files.DirectoryFacts);
+                        native.CheckOpening(files.Baseline,files.DirectoryFacts);
                         trace.Mark("isolate-replica");
                         native.BindReplica();
                         native.Opening.RememberBuildings(files.Baseline,files.DirectoryFacts);

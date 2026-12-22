@@ -8,7 +8,7 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 queue、hud、stock、visual、index、garrison、walls、farm、upgrade、maintenance、summon、spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。驻防、治疗、解散和目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、农场、建筑升级、维修与城门、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
@@ -28,7 +28,13 @@
 
 房主编码后按本地映射读取每个单位和建筑的 ObjectId、LocalTransform、Health、Disabled，并沿 HealthBarReference.Bar 取得 BarFillPercent.Value。没有血条引用时保留空值，已有非空引用必须存活且指向有效显示组件。房主发送前对照地图内容，客机在加载回调之前另存一份预期值。两端在 Hello 和 Ready 前重读，首批城镇同步时再核对建筑。田地单独按农场及其子实体核对。
 
--Scenario visual 覆盖外部注入、血条错误、受击计时、禁用状态、高度和二次确认前的变化。房主应在 capture-frozen-fog 前记录一次 capture-visuals。故障查 capture-visual-failed、opening-bar、opening-display 和原有单位、建筑事件。不传输本地血条实体值。underAttackTimerEnd 对应 AttackTimer、空引用的含义、血条比例范围和载入后是否立即可读仍需实机核对。法术、指令记录采集和客机显示写入还需游戏侧适配。
+-Scenario visual 覆盖外部注入、血条错误、受击计时、禁用状态、高度和二次确认前的变化。房主应在 capture-frozen-fog 前记录一次 capture-visuals。故障查 capture-visual-failed、opening-bar、opening-display 和原有单位、建筑事件。不传输本地血条实体值。underAttackTimerEnd 对应 AttackTimer、空引用的含义、血条比例范围和载入后是否立即可读仍需实机核对。法术记录采集和客机显示写入还需游戏侧适配。
+
+## 新图原有的指令队列
+
+WorldTransfer 按 v112 键 50 逐条解析组号、地点、目标引用、指令种类、技能和朝向。每个单位至多 128 条，总计至多 262144 条。房主从原始记录生成 CommandCheckpoint。双方从地图文件独立重读后核对内容和顺序，客机准备回调返回时再核对一次。原有指令由受限载入链恢复，不作为玩家新输入重发，客机禁止自行执行队列。
+
+观察房主 capture-queues、双方 opening-queues-verified，失败查 map-order、opening-queue 或 opening-checkpoints。-Scenario queue 在两端间传输两个有序样例，并验证目标替换、增删、调序和回调修改等失败路径。实际原版中 0 和 -1 暂按无目标处理，正值必须存在于地图引用目录。指令和技能的原始数值保留。仍需确认这些约定、空队列和队首状态、原版装载后是否保序，以及拾取物序号和其他特殊引用。暂不推断拾取序号。
 
 ## 开局实体的本局索引
 
@@ -38,7 +44,7 @@
 
 ## 冻结时的两层战争迷雾
 
-房主的 CaptureCheckpoints 只提供法术和指令记录。FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成，核对两个闭合 NativeArray 的类型、创建状态和格数，再通过 ToArray 和 Int32 数组的 Marshal.Copy 重载复制。已探索层仍须匹配随地图编码的 fogMapStatic。房主不接受适配器提供的第二套迷雾。
+房主的 CaptureSpellBaseline 仅提供法术记录。FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成，核对两个闭合 NativeArray 的类型、创建状态和格数，再通过 ToArray 和 Int32 数组的 Marshal.Copy 重载复制。已探索层仍须匹配随地图编码的 fogMapStatic。房主不接受适配器提供的第二套迷雾。
 
 双方在 hello 和 ready 前分别回读已探索层和当前可见层。客机在 PrepareReplica 前保留独立副本。查看 capture-frozen-fog、frozen-fog-verified、frozen-fog-failed 和 failure，按 phase 与 layer 区分首轮不一致及等待期间漂移。只记录层名和格数。双端都不能靠补零或忽略长度差继续。-Scenario fog 用合成数据核对依赖任务、闭合类型、长度、释放、复制、重复来源、世界漂移、载入改写和后续变化。静态字段、泛型实例、原生复制重载及计算任务完成时机仍待实机验证。
 

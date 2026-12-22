@@ -93,6 +93,17 @@ static class TestSessionMap
         root[59]=new object[]{false};
         return root;
     }
+    internal static object[] Orders(int target)
+    {
+        var queue=Entity(50);
+        queue[0]=42;
+        queue[1]=new object[]{
+            new object[]{11,new object[]{7f,-3f},-1,3,0,new object[]{.6f,-.8f}},
+            new object[]{12,new object[]{17f,22f},target,0,2,new object[]{0f,0f}}
+        };
+        return queue;
+    }
+
     static void Word(List<byte> dst,int n,int width)
     {
         for(int i=width-1;i>=0;i--)dst.Add((byte)((n>>(8*i))&255));

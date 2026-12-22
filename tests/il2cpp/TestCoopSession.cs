@@ -405,14 +405,19 @@ namespace DnoCoop.Il2Cpp
     internal static class NativeSaveCodec
     {
         internal static byte[] RewriteReplica(IntPtr root){return NativeRecordTarget.Write(root);}
-        internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts)
+        internal static byte[] EncodeForTransfer(NativeCapture capture,int version,LobbySelection selected,out NativeSaveFacts facts,
+            Action<int,WorldTransfer.Order[]> orders)
         {
             if(capture==null || NativeCapture.Open!=1 || version!=14 || selected.Map!=-119)throw new Exception("encoding");
             var root=TestSessionMap.Root(6144,Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
             if(Native.Active.WrongTerrain)root[6]=new object[]{0};
+            if(Native.Active.OpeningOrders)root[50]=new object[]{TestSessionMap.Orders(57)};
             var bytes=TestSessionMap.Frame(root);
             facts=TestSessionMap.Facts(Native.Active.OpeningBuilding,Native.Active.OpeningFarm);
-            WorldTransfer.Check(bytes,facts);
+            WorldTransfer.Check(bytes,facts,(id,values)=>{
+                if(Native.Active.QueueFault=="capture")values[0].Group=78;
+                orders(id,values);
+            });
             return bytes;
         }
     }
@@ -537,7 +542,11 @@ static partial class TestCoopSession
             if(!Host || Frozen)throw new Exception();
             return Frozen=Released;
         }
-        public MapReplica CaptureCheckpoints(NativeCapture capture,NativeSaveFacts facts)
+        internal string QueueFault;
+        internal bool OpeningOrders;
+        internal int PreparedOrders;
+
+        public MapReplica CaptureSpellBaseline(NativeCapture capture,NativeSaveFacts facts)
         {
             if(!Host || !Frozen || capture==null || NativeCapture.Open!=1 || facts.References[42].ObjectId!=17)
                 throw new Exception("mapping lifetime");
@@ -550,6 +559,7 @@ static partial class TestCoopSession
                 if(BuildingFault=="pair")Buildings[57].State.Health=249;
             }
             if(VisualFault!="inject")baseline.Objects=null;
+            if(QueueFault!="inject")baseline.Commands=null;
             if(FogFault!="source")baseline.Explored=baseline.Visible=null;
             if(WrongExplored)Explored[3]=1;
             if(WrongBaseline)Hp=99;
@@ -573,6 +583,27 @@ static partial class TestCoopSession
                 facts.References[42].ObjectId!=17 || facts.References.ContainsKey(57)!=OpeningBuilding ||
                 !Replica.IsolatedAtBoundary || tick!=(Launch==null?730UL:0UL) || World.Systems.Any(Replica.AllowUpdate))
                 throw new InvalidDataException("unverified receipt or duplicate");
+            if(OpeningOrders)
+            {
+                var queue=baseline.Commands.Units.Single();
+                var orders=queue.Orders;
+                if(queue.UnitReference!=42 || queue.ResetHead || orders.Length!=2 ||
+                    orders[0].Group!=11 || orders[0].TargetKind!=SavedOrderTarget.None || orders[0].Type!=3 ||
+                    orders[0].X!=7 || orders[0].Z!= -3 || orders[0].DirectionX!=.6f || orders[0].DirectionZ!= -.8f ||
+                    orders[1].Group!=12 || orders[1].TargetKind!=SavedOrderTarget.NativeReference || orders[1].Target!=57 ||
+                    orders[1].Skill!=2 || orders[1].Type!=0)throw new Exception("different native order payload");
+                PreparedOrders=orders.Length;
+                switch(QueueFault)
+                {
+                    case "missing":baseline.Commands.Units=new SavedUnitQueue[0];break;
+                    case "head":queue.ResetHead=true;break;
+                    case "order":Array.Reverse(orders);break;
+                    case "direction":orders[0].DirectionX= -1;break;
+                    case "skill":orders[1].Skill=4;break;
+                    case "target":orders[1].Target=42;break;
+                    case "kind":orders[1].TargetKind=SavedOrderTarget.PickableOrdinal;break;
+                }
+            }
             Received=path;
             if(FogFault=="guest-mutate")baseline.Explored[0]^=1;
             // A newly loaded guest starts with blank display grids.
@@ -869,6 +900,32 @@ static partial class TestCoopSession
             }
             if(fault!=null && fault.StartsWith("field-",StringComparison.Ordinal))
             {OpenFarm(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("queue-",StringComparison.Ordinal))
+            {
+                foreach(var p in drivers)p.OpeningBuilding=p.OpeningOrders=p.Released=true;
+                string issue=fault.Substring(6);
+                int side=issue=="capture" || issue=="inject"?0:1;
+                var peer=drivers[side];
+                peer.QueueFault=issue;
+                if(issue=="ok")
+                {
+                    Wait(()=>sessions.All(s=>s.Running),poll);
+                    bool intact=peer.PreparedOrders==2 && peer.Loads==1 && peer.LocalSteps==0 && drivers.All(p=>p.Applied==0);
+                    foreach(var s in sessions)s.Dispose();
+                    Check(intact && sessions.All(s=>File.ReadAllText(s.TracePath).Contains("opening-queues-verified")),
+                        "shared opening orders do not become new commands");
+                }
+                else
+                {
+                    Abort(()=>Wait(()=>sessions.All(s=>s.Running),poll),peer,fault);
+                    var log=File.ReadAllText(sessions[side].TracePath);
+                    Check(log.Contains(issue=="inject"?"opening-checkpoints":"opening-queue") &&
+                        drivers[1].Loads==0 && drivers[1].LocalSteps==0 && drivers.All(p=>p.Applied==0) &&
+                        (side==0?!log.Contains("host-ready"):peer.PreparedOrders==2 && !log.Contains("native-load")),
+                        "no approval of changed queue "+issue);
+                }
+                return;
+            }
             if(fault!=null && fault.StartsWith("hud-",StringComparison.Ordinal))
             {
                 var h=drivers[0];var g=drivers[1];
@@ -1874,6 +1931,9 @@ static partial class TestCoopSession
         bool scenario=args.Length==2 && args[0]=="--scenario";
         if(!handoff && !commands && !scenario && args.Length!=0)throw new ArgumentException("Unknown suite");
         string focus=scenario?args[1]:null;
+        if(handoff || args.Length==0 || focus=="queue")
+            foreach(string issue in new[]{"ok","capture","inject","missing","head","order","direction","skill","target","kind"})
+                Run(2,"queue-"+issue);
         if(handoff || args.Length==0 || focus=="visual")
             foreach(string issue in new[]{"inject","range","self","gone","missing","prefab","timer","disabled","height","late"})
                 Run(2,"visual-"+issue);

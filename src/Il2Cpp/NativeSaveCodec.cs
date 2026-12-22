@@ -441,12 +441,12 @@ namespace DnoCoop.Il2Cpp
         // The native roundtrip and the independent v112 projection must agree
         // before publishing bytes, a baseline or any reference mapping.
         internal static byte[] EncodeForTransfer(NativeCapture capture, int saveVersion, LobbySelection expected,
-            out NativeSaveFacts facts)
+            out NativeSaveFacts facts,Action<int,WorldTransfer.Order[]> orders=null)
         {
             facts = null;
             NativeSaveFacts original;
             byte[] data = Encode(capture,saveVersion,expected,out original);
-            WorldTransfer.Check(data,original);
+            WorldTransfer.Check(data,original,orders);
             facts = original;
             return data;
         }

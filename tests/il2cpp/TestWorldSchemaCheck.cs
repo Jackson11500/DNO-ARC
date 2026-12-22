@@ -544,7 +544,7 @@ static class TestWorldSchemaCheck
         var wall=TestSessionMap.Entity(35);wall[4]=110;wall[5]=111;root[35]=new object[]{wall};
         var train=TestSessionMap.Entity(39);train[0]=110;train[1]=17;train[2]=5;root[39]=new object[]{train};
         var pair=TestSessionMap.Entity(52);pair[1]=42;pair[2]=5;root[52]=new object[]{pair};
-        var queue=TestSessionMap.Entity(50);queue[0]=42;queue[1]=new object[0];root[50]=new object[]{queue};
+        root[50]=new object[]{TestSessionMap.Orders(110)};
         var local=TestSessionMap.Entity(77);local[0]=42;root[77]=new object[]{local};
         return root;
     }
@@ -554,7 +554,15 @@ static class TestWorldSchemaCheck
     static void LinkedWorld()
     {
         byte[] frame=TestSessionMap.Frame(Related());
-        var facts=WorldTransfer.Read(new Chunked(frame,false));
+        byte[] plain;
+        WorldTransfer.Order[] orders=null;
+        var facts=WorldTransfer.Read(new Chunked(frame,false),out plain,orders:(id,values)=>{
+            Assert(id==42 && orders==null,"one queue in map order");
+            orders=values;
+        });
+        Assert(orders.Length==2 && orders[0].Target==-1 && orders[0].Group==11 && orders[0].Kind==3 &&
+            orders[0].X==7 && orders[0].Z==-3 && orders[0].DirectionX==.6f && orders[0].DirectionZ==-.8f &&
+            orders[1].Skill==2 && orders[1].Target==110,"typed queue target, skill and movement fields");
         Assert(facts.References.Count==6 && facts.References[112].Field.Parent==110 && facts.References[5].RootUnitId==42,"v112 forward and crew references");
         Assert(WorldTransfer.VerifiedPlain(new Chunked(frame,false),facts,TestSessionMap.Explored)
             .SequenceEqual(WorldEnvelope.Unpack(frame)),"frozen terrain and crew verified");
@@ -570,6 +578,10 @@ static class TestWorldSchemaCheck
             a=>First(a,39)[0]=42,a=>First(a,39)[2]=111,a=>First(a,52)[1]=5,
             a=>First(a,52)[2]=42,a=>First(a,52)[2]=700,a=>First(a,50)[0]=5,
             a=>First(a,50)[1]=null,a=>First(a,77)[0]=700,
+            a=>a[50]=new object[]{TestSessionMap.Orders(-2)},a=>a[50]=new object[]{TestSessionMap.Orders(9000)},
+            a=>First(First(a,50),1)[1]=new object[]{10001f,0f},
+            a=>First(First(a,50),1)[5]=new object[]{0f,-10001f},
+            a=>First(First(a,50),1)[3]=9,a=>First(First(a,50),1)[4]=1,
             a=>a[50]=new object[]{First(a,50),First(a,50)},
             a=>a[52]=new object[]{First(a,52),First(a,52)},
             a=>a[77]=new object[]{First(a,77),First(a,77)}

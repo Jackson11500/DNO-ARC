@@ -148,6 +148,8 @@ namespace DnoCoop.Il2Cpp
                     case "Invalid resource display": reason="stock-display";break;
                     case "Missing native stock": reason="stock-component";break;
                     case "Native stock binding changed": reason="stock-binding";break;
+                    case "Invalid frozen order": reason="map-order";break;
+                    case "Opening queue mismatch": reason="opening-queue";break;
                     case "Opening display changed": reason="opening-display";break;
                     case "Invalid opening health bar": reason="opening-bar";break;
                     case "Missing opening building view": reason="opening-building-view";break;

@@ -25,22 +25,30 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // v112 key 50, Utility.UnitQueueCommandItem. These are plain
+        // values only. Never execute a checkpoint as a new player order.
+        internal struct Order
+        {
+            internal int Group,Target,Kind,Skill;
+            internal float X,Z,DirectionX,DirectionZ;
+        }
+
         // Both peers use the same closed v112 projection. Building the table
         // first allows forward references without keeping a second graph.
         static NativeSaveFacts Inspect(byte[] plain,int[] explored,Action<int,float,float,float,float> unit=null,
-            Action<Building> building=null)
+            Action<Building> building=null,Action<int,Order[]> orders=null)
         {
             WorldSchemaCheck.Verify(plain);
             var facts=WorldDirectory.ReadPlain(plain);
-            new Links(facts,unit,building).Validate(plain,explored);
+            new Links(facts,unit,building,orders).Validate(plain,explored);
             return facts;
         }
 
-        internal static void Check(byte[] frame, NativeSaveFacts expected)
+        internal static void Check(byte[] frame, NativeSaveFacts expected,Action<int,Order[]> orders=null)
         {
             if (expected == null) throw new InvalidDataException("Missing expected world identity");
             byte[] plain = WorldEnvelope.Unpack(frame);
-            if (!expected.Same(Inspect(plain,null)))
+            if (!expected.Same(Inspect(plain,null,null,null,orders)))
                 throw new InvalidDataException("World identity does not match the captured directory");
         }
 
@@ -73,10 +81,10 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static NativeSaveFacts Read(Stream input,out byte[] plain,int[] explored=null,
-            Action<int,float,float,float,float> unit=null,Action<Building> building=null)
+            Action<int,float,float,float,float> unit=null,Action<Building> building=null,Action<int,Order[]> orders=null)
         {
             plain=Unpack(input);
-            return Inspect(plain,explored,unit,building);
+            return Inspect(plain,explored,unit,building,orders);
         }
 
         internal static byte[] VerifiedPlain(Stream input,NativeSaveFacts expected,int[] explored)
@@ -103,8 +111,11 @@ namespace DnoCoop.Il2Cpp
 
             readonly Action<int,float,float,float,float> unit;
             readonly Action<Building> building;
-            internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit,Action<Building> building)
-            {this.facts=facts;this.unit=unit;this.building=building;}
+            readonly Action<int,Order[]> orders;
+            int orderCount;
+            internal Links(NativeSaveFacts facts,Action<int,float,float,float,float> unit,Action<Building> building,
+                Action<int,Order[]> orders)
+            {this.facts=facts;this.unit=unit;this.building=building;this.orders=orders;}
 
             static void Require(bool ok)
             {
@@ -130,6 +141,29 @@ namespace DnoCoop.Il2Cpp
                 Require(n<7 && (passenger.Kind!="citizens" || (passenger.IsGhostCitizen==true &&
                     (passenger.RootUnitId<=0 || passenger.RootUnitId==holder))));
                 counts[holder]=n+1;
+            }
+
+            Order ReadOrder()
+            {
+                Require(input.ArrayLength(5,6)==6);
+                var value=new Order{Group=input.Integer(6)};
+                Require(input.ArrayLength(6,2)==2);
+                value.X=input.Single(7);
+                value.Z=input.Single(7);
+                value.Target=input.Integer(6);
+                value.Kind=input.Integer(6);
+                value.Skill=input.Integer(6);
+                Require(input.ArrayLength(6,2)==2);
+                value.DirectionX=input.Single(7);
+                value.DirectionZ=input.Single(7);
+                NativeSaveFacts.Entity target;
+                if(value.Kind<0 || value.Kind>8 || (value.Skill&~0x1ffffffe)!=0 ||
+                    Math.Abs(value.X)>10000 || Math.Abs(value.Z)>10000 ||
+                    Math.Abs(value.DirectionX)>10000 || Math.Abs(value.DirectionZ)>10000 ||
+                    value.Target< -1 || value.Target>0 && (!facts.References.TryGetValue(value.Target,out target) ||
+                        target.Kind=="corpsesSaveData"))
+                    throw new InvalidDataException("Invalid frozen order");
+                return value;
             }
 
             void Record(int key)
@@ -166,11 +200,22 @@ namespace DnoCoop.Il2Cpp
                     else if(key==77 && field=="referenceId")
                         Require(overrides.Add(Lookup(input.Integer(4),"units","buildings").ReferenceId));
                     else if(key==50 && field=="referenceId")
-                        Require(queues.Add(Lookup(input.Integer(4),"units").ReferenceId));
+                    {
+                        actor=Lookup(input.Integer(4),"units").ReferenceId;
+                        Require(queues.Count<100000 && queues.Add(actor));
+                    }
                     else if(key==50 && field=="commands")
                     {
                         int n=input.ArrayLength(4,128);
-                        for(int j=0;j<n;j++)input.Skip(5);
+                        Require(actor>0 && n<=262144-orderCount);
+                        orderCount+=n;
+                        var list=orders==null?null:new Order[n];
+                        for(int j=0;j<n;j++)
+                        {
+                            var command=ReadOrder();
+                            if(list!=null)list[j]=command;
+                        }
+                        if(orders!=null)orders(actor,list);
                     }
                     else if((key==15 || key==16) && (field=="parentReferenceId" || field=="placeReferenceId" ||
                         field=="workerPlaceReference" || field=="waveReferenceId"))

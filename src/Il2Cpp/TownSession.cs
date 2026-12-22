@@ -27,6 +27,9 @@ namespace DnoCoop.Il2Cpp
         readonly HashSet<ulong> created=new HashSet<ulong>();
         readonly Dictionary<ulong,byte> facing=new Dictionary<ulong,byte>();
         readonly Dictionary<ulong,ulong> tokens=new Dictionary<ulong,ulong>();
+        // New worlds already contain their opening buildings. Their local
+        // transform Y is part of the frozen visual, not the 2D save record.
+        readonly Dictionary<ulong,float> openingHeights=new Dictionary<ulong,float>();
         Dictionary<ulong,WorldTransfer.Building> initial;
         NativeOpening opening;
         readonly Queue<byte[]> outbound=new Queue<byte[]>();
@@ -142,6 +145,8 @@ namespace DnoCoop.Il2Cpp
                     throw;
                 }
                 CompareBuilding(phase,id,current);
+                if(phase=="hello")openingHeights.Add(id,current.State.Y);
+                else if(openingHeights[id]!=current.State.Y)Drift(phase,id,"height");
                 if(token!=world.BuildingToken(id,prefab))Drift(phase,id,"replaced");
                 tokens[id]=token;
             }
@@ -453,6 +458,7 @@ namespace DnoCoop.Il2Cpp
                     tokens.Remove(id);
                     cells.Remove(id);
                     buildingFlags.Remove(id);
+                    openingHeights.Remove(id);
                     upgradeChanges.Remove(id);
                     upgradeSites.Remove(id);
                     gates.Remove(id);
@@ -474,6 +480,9 @@ namespace DnoCoop.Il2Cpp
                 }
                 else Require(buildings.ContainsKey(id) && buildings[id]==prefab && Live(id) &&
                     facing[id]==p.Building.Orientation);
+                float height;
+                if(openingHeights.TryGetValue(id,out height) && p.Building.State.Y!=height)
+                    Drift("town",id,"height");
                 UpgradeStage(id,p.Building,next);
                 buildingFlags[id]=p.Building.Flags;
                 if((p.Building.Gate.Flags&GatePresent)!=0)gates[id]=p.Building.Gate;
@@ -516,8 +525,11 @@ namespace DnoCoop.Il2Cpp
                     {
                         if(change.Kind==MessageKind.Delete && RemoveConstruction(change.Id,stock.Version))continue;
                         var view=Protocol.Decode(Protocol.Encode(change,6),6);
-                        if(stock.Version>1 && change.Kind==MessageKind.BuildingSpawn &&
-                            PlaceConstruction(change.Building,stock.Version))
+                        // The loader (revision one) or our construction code
+                        // already owns this root. Never ask the presenter to
+                        // spawn it a second time.
+                        if(change.Kind==MessageKind.BuildingSpawn &&
+                            (stock.Version==1 || PlaceConstruction(change.Building,stock.Version)))
                             view.Kind=MessageKind.Building;
                         display[index++]=view;
                     }
@@ -530,6 +542,8 @@ namespace DnoCoop.Il2Cpp
                 {
                     ulong id=p.Building.State.Id;
                     ulong token=world.BuildingToken(id,buildings[id]);
+                    if(openingHeights.ContainsKey(id) && (token==0 || tokens[id]!=token))
+                        Drift("display",id,"binding");
                     Require(token!=0 && (!tokens.ContainsKey(id) || tokens[id]==token));
                     if(p.Kind==MessageKind.BuildingSpawn)units.BindTownToken(token,id);
                     else if(!host && placedSites.ContainsKey(id))units.UpdateConstruction(world,p.Building,token);
@@ -589,7 +603,11 @@ namespace DnoCoop.Il2Cpp
             ControlTrace(changes);
             TraceUpgrades();
             TraceFields(changes);
-            if(revision==1){initial=null;opening=null;frozenCrew=null;crewPrefabs=null;}
+            if(revision==1)
+            {
+                trace.Event("opening-buildings-bound",new {count=openingHeights.Count,revision});
+                initial=null;opening=null;frozenCrew=null;crewPrefabs=null;
+            }
             ++trace.TownBatches;
             trace.TownRecords+=changes.Length;
             if(revision==1 || trace.Sample(3))

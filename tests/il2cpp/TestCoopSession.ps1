@@ -814,6 +814,11 @@ if($ProcessPair) {
             throw "Wrong $role shared movement before resume"
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
+        $boundBuildings=@($rows|Where-Object action -eq 'opening-buildings-bound')
+        if($boundBuildings.Count -ne 1 -or $boundBuildings[0].data.count -ne 1 -or
+            $boundBuildings[0].data.revision -ne 1 -or $boundBuildings[0].line -le $buildings[2].line){
+            throw "Missing $role opening building binding"
+        }
         $localPrefabs=@($rows|Where-Object action -eq 'opening-prefabs')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')
         if($localPrefabs.Count -ne 1 -or $localPrefabs[0].data.types -ne 2 -or

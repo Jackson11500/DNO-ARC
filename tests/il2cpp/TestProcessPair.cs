@@ -171,6 +171,7 @@ static partial class TestCoopSession
                 d.IndexItems!=null && d.IndexItems.Length==3 && d.FrozenReads==4 &&
                 d.OpeningTimerWrites==(host?0:1) && d.OpeningBarWrites==(host?0:1) &&
                 d.OpeningTimer==7.25f && d.OpeningBar==.8f && d.BarReads==(host?3:5) && d.Buildings[57].Orientation==1 && d.Buildings[57].State.Health==250 &&
+                d.Buildings[57].State.Y==(host?0:2) &&
                 d.ActorRegistrations==1 && d.UnitLookups>0 && d.BuildingLookups>0 &&
                 d.OpeningActors.UnitToken(42)==(host?9UL:(1UL<<42)+9) && d.OpeningActors.BuildingToken(57,330)==(host?1057UL:2057UL) &&
                 d.Menu==IntPtr.Zero && d.Validated==1 && d.Jobs==1 && d.TimeChanges==1 && session.TimeState.Paused &&

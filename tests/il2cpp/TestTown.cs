@@ -580,6 +580,7 @@ static partial class TestCoopSession
         {
             ulong site;
             if(!Host && ReplicaSites.TryGetValue(id,out site))return site;
+            if(id==57 && BuildingFault=="display-change" && Displays>0)return 777;
             if(id==57 && BuildingFault=="replaced" && FrozenReads>0)return 777;
             BuildingRecord b;
             FarmFieldRecord row;
@@ -1044,6 +1045,8 @@ static partial class TestCoopSession
                 {
                     var b=p.Building;
                     var s=b.State;
+                    if(totals.Version==1 && (!Buildings.ContainsKey(s.Id) || p.Kind!=MessageKind.Building || s.Y!=2))
+                        throw new Exception("opening building recreated or shifted vertically");
                     if(ReplicaSites.ContainsKey(s.Id) && !Buildings.ContainsKey(s.Id))
                     {
                         if(p.Kind!=MessageKind.Building || SiteFacings[s.Id]!=b.Orientation || SiteHealth[s.Id]!=s.Health ||

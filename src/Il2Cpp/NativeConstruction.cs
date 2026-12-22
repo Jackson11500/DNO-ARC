@@ -130,7 +130,6 @@ namespace DnoCoop.Il2Cpp
         // enqueue any part of the batch until every root and stock rechecks.
         void SampleConstructions(ulong version,Packet[] updates,List<byte[]> frames)
         {
-            if(version==1)return;
             int? fence=null;
             for(int i=0;i<updates.Length;++i)
             {
@@ -139,6 +138,16 @@ namespace DnoCoop.Il2Cpp
                 if(!fresh && p.Kind!=MessageKind.Building)continue;
                 var site=p.Building;
                 ulong id=site.State.Id;
+                float height;
+                if(openingHeights.TryGetValue(id,out height))
+                {
+                    // Preserve the verified native altitude across town
+                    // refreshes, without mutating a borrowed producer record.
+                    site.State.Y=height;
+                    frames[i]=Protocol.Encode(p,6);
+                    continue;
+                }
+                if(version==1)continue;
                 PlacedSite known;
                 if(fresh)
                 {

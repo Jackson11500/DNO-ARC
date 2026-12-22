@@ -2338,7 +2338,9 @@ static partial class TestCoopSession
                 string reason=peer.RefuseBuilding?"building-catalog":fault=="building-pair"?"map-building-state":"building-drift";
                 Check(log.Contains("\"reason\":\""+reason+"\"") && drivers[1].LocalSteps==0 &&
                     (peer.RefuseBuilding || fault=="building-pair" || log.Contains("frozen-building-failed")) &&
-                    drivers[1].Displays==0 && drivers.All(d=>d.TownWrites==0) &&
+                    drivers[1].Displays==(fault=="building-display-change"?1:0) && drivers.All(d=>d.TownWrites==0) &&
+                    !log.Contains("town-ready") &&
+                    (fault!="building-display-change" || log.Contains("\"phase\":\"display\"")) &&
                     (!peer.RefuseBuilding || (drivers[1].Loads==0 && drivers[1].Readbacks==0)) &&
                     (fault!="building-late" || log.Contains("\"phase\":\"ready\"")) &&
                     (fault!="building-wire" || log.Contains("\"phase\":\"town\"")),
@@ -3814,6 +3816,8 @@ static partial class TestCoopSession
         }
         if(handoff || args.Length==0 || focus=="opening")
         {
+            foreach(string fault in new[]{"pair","catalog","host","health","orientation","position","replaced","late","wire","display-change"})
+                Run(2,"building-"+fault);
             LoaderWindows();
             foreach(string fault in new[]{"missing","uncreated","empty","lost","unknown","shape","gone","live","kind","ambiguous","identity","alias","drift"})
                 Run(2,"prefab-"+fault);
@@ -3858,8 +3862,6 @@ static partial class TestCoopSession
         foreach(string fault in new[]{"host-filter","guest-filter","guest-cancel","host-cancel",
             "host-drift","host-lost","guest-lost","guest-identity","host-attach"})
             Run(2,"schedule-"+fault);
-        foreach(string fault in new[]{"pair","catalog","host","health","orientation","position","replaced","late","wire"})
-            Run(2,"building-"+fault);
         foreach(string fault in new[]{"map-type","map-count","missing","duplicate","raw","parent",
             "enemy","component","prefab","kind","template","gone","version","wrong-box"})Run(2,"entity-"+fault);
         if(handoff)

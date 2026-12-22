@@ -276,7 +276,7 @@ static partial class TestCoopSession
     {
         foreach(string fault in new[]{"ok","missing","foreign","disabled","lost","no-hook","wrong-world","nested",
             "sender","map","early","wrong-root","no-binding","late","replaced-before-start","run-state","run-missing","run-origin","run-nested",
-            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
+            "handle-swap","foreign-save","swap-save","wrong-seed","wrong-grid","wrong-map","wrong-difficulty","wrong-growth","wrong-perks","loaded-map","run-settings","run-perks","run-growth","swap-seed","scene-lost","scene-foreign","scene-disabled","scene-no-hook","scene-nested","scene-event"})
         {
             var d=new Driver(false,true);
             var lifecycle=d.Replica;
@@ -288,7 +288,7 @@ static partial class TestCoopSession
             using(var loader=new NativeLoader(binding,p=>d.CurrentBoundary==p && d.World.InputFiltered,
                 phase=>{if(phase.StartsWith("loader-failed-"))++errors;Console.WriteLine("Loader stage "+phase);}))
             {
-                loader.Expect(new NativeSaveFacts(14,-119,5,381,4,false,new int[0],new int[0],
+                loader.Expect(new NativeSaveFacts(14,-119,5,381,4,false,new[]{21,56},new int[0],
                     new[]{new NativeSaveFacts.Entity(42,"units",17,false,1)}));
                 d.TestLoader=loader;
                 d.World.Load=loader.Step;
@@ -343,10 +343,15 @@ static partial class TestCoopSession
                 if(fault=="late")DeniedSchedule(()=>loader.BeforeLoadPickableResources((IntPtr)956),
                     "no callback after return from loader");
                 if(fault=="replaced-before-start")d.LoaderFault="lost";
+                if(fault=="run-settings")d.LoaderFault="settings-replaced";
+                if(fault=="run-growth")d.LoaderFault="settings-growth";
+                if(fault=="run-perks")d.LoaderFault="settings-perks";
                 if(fault!="ok")
                 {
                     DeniedSchedule(lifecycle.BeforeSimulation,"deferred start rechecks loader "+fault);
                     Check(errors==1 && d.World.Starts==0,"no stale world activation "+fault);
+                    if(fault=="run-settings" || fault=="run-growth" || fault=="run-perks")
+                        Check(d.StartAttempts==0,"reject changed settings before original RunGame "+fault);
                     continue;
                 }
                 lifecycle.BeforeSimulation();

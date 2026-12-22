@@ -13,7 +13,13 @@ namespace DnoCoop.Il2Cpp
         const string Type="Systems.GameWorldLoaderSystem",SceneType="Systems.SceneLoadingSystem";
         const string LoadState="Utility.EnumsStorage.WorldLoadState";
         const string MapType="Unity.Collections.NativeParallelHashMap`2<System.Int32,Unity.Entities.Entity>";
+        const string Current="Components.SingletonComponents.CurrentSettingsSingletonManagedWrapper";
+        const string Mission="ScriptableObjectDefinitions.MissionConfiguration";
+        const string Rules="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverride";
         int version,mission,difficulty,seed,cells;
+        bool? growth;
+        System.Collections.Generic.IReadOnlyList<int> perks;
+        N.Ref settings;
         readonly int owner=Thread.CurrentThread.ManagedThreadId;
         readonly NativeWorldBinding binding;
         readonly Func<RootBoundary,bool> allowed;
@@ -58,6 +64,40 @@ namespace DnoCoop.Il2Cpp
             difficulty=facts.Difficulty;
             seed=facts.Seed;
             cells=facts.FogCells;
+            perks=facts.Perks;
+            growth=facts.Growth;
+        }
+
+        // Only retain managed values from the sealed pair. A loaded map
+        // uses a different native rule struct from the transfer container.
+        unsafe void CheckRules(P data,bool active)
+        {
+            P values=N.Field(data,"activePerks");
+            int length=values==P.Zero?0:N.Int(N.Call(values,"get_Length"));
+            string prefix=active?"settings-":"world-";
+            Require(length==perks.Count,prefix+"perks");
+            for(int i=0;i<length;++i)
+            {
+                int slot=i;
+                P value=N.Call(values,"GetValueImpl",(P)(&slot));
+                Require(N.Int(N.ExactObject(value,N.Class("System.Int32")))==perks[i],prefix+"perks");
+            }
+            P rule=N.Field(data,active?"endlessOverride":"endlessOverrideSaveData");
+            bool? current=rule==P.Zero?(bool?)null:
+                N.Bool(N.Field(N.ExactObject(rule,N.Class(active?Rules:Rules+"SaveData")),"waveUnitsHealthIncrease"));
+            Require(current==growth,prefix+"growth");
+        }
+
+        void CheckSettings()
+        {
+            P current=N.ExactObject(N.Field(loader.Value,"_currentSettings"),N.Class(Current));
+            Require(N.Alive(current) && (settings==null || settings.Value==current),"settings-owner");
+            if(settings==null)settings=new N.Ref(current);
+            P preset=N.ExactObject(N.Field(current,"missionConfiguration"),N.Class(Mission));
+            Require(N.Alive(preset) && N.Int(N.Field(preset,"missionId"))==mission &&
+                N.Int(N.Field(current,"difficultyIndex"))==difficulty,"settings-selection");
+            CheckRules(current,true);
+            Require(N.Field(loader.Value,"_currentSettings")==current && N.Alive(current),"settings-changed");
         }
 
         // Read the actual generated seed, including random-seed lobbies.
@@ -73,6 +113,7 @@ namespace DnoCoop.Il2Cpp
                     N.Int(N.Field(data,"missionIndex"))==mission &&
                     N.Int(N.Field(data,"difficultyIndex"))==difficulty,"world-selection");
                 Require(N.Int(N.Field(data,"mapSeed"))==seed,"world-seed");
+                CheckRules(data,false);
                 Require(N.Int(N.Call(N.Field(data,"fogMapStatic"),"get_Length"))==cells,"world-grid");
             }
         }
@@ -273,6 +314,7 @@ namespace DnoCoop.Il2Cpp
                 int expected=N.Int(N.StaticField(LoadState,"ReadyToRun"));
                 int actual=N.Int(N.Field(loader.Value,"_worldLoadState"));
                 Require(actual==expected,"run-state-"+actual);
+                CheckSettings();
                 Check(RootBoundary.Simulation);
                 startWorld=binding.Root.Value;
                 startLoader=loader.Value;
@@ -281,6 +323,9 @@ namespace DnoCoop.Il2Cpp
                 finally {starting=false;startWorld=startLoader=P.Zero;}
                 Require(startAdmitted,"run-not-intercepted");
                 Check(RootBoundary.Simulation);
+                CheckSettings();
+                Check(RootBoundary.Simulation);
+                settings.Dispose();settings=null;
                 report("loader-started");
             }
             catch {Fail("start");throw;}
@@ -289,6 +334,7 @@ namespace DnoCoop.Il2Cpp
         internal void AfterWorldLoadingFinished(P sender)
         {
             Event(sender,"finished",()=>{
+                CheckSettings();
                 callbacks.AfterWorldLoadingFinished(binding.Generation,StartGame);
                 finished=true;
                 report("loader-held");
@@ -300,6 +346,7 @@ namespace DnoCoop.Il2Cpp
             Require(owner==Thread.CurrentThread.ManagedThreadId && !calling && !starting,"dispose");
             closed=true;
             if(scene!=null){scene.Dispose();scene=null;}
+            if(settings!=null){settings.Dispose();settings=null;}
             if(loader!=null){loader.Dispose();loader=null;}
         }
     }

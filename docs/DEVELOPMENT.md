@@ -4,6 +4,8 @@
 
 ## 从房间进入同一局
 
+客机在载入资源前和取回导航映射时对照冻结资料中的加成顺序和生命增长规则。WorldLoadingFinished 回调、双方确认后调用 RunGame 前和返回时，读取本局原版 _currentSettings，复核同一实例、地图、难度、加成和增长规则。载入容器的 EndlessOverrideSaveData 与实际设置的 EndlessOverride 分别按原版类型读取。日志 loader-failed-world-perks、loader-failed-settings-owner 和 loader-failed-settings-growth 等指明具体位置。未验证真实加载器是否会重建包装或调整规则。
+
 房主冻结后，CoopSession 将 NativeStart.SubmittedSettings 保留的本局实例传入 NativeCapture。必须与加载器当前设置一致，同图同难度的不同实例也拒绝。BuildMapping 和 CollectSaveData 各自返回后立即核对原世界、版本、系统及设置，再枚举映射。TestNativeCapture 注入未提交、同值换实例、构造中和采集中替换，要求没有读取失效映射且释放所有临时对象。
 
 开局优先处理两端进入同一张新图、确认冻结帧、恢复后能共同操作。特定建筑和技能的补充场景后置。双方都能从同一按钮发起开局。Menu 等 Room.Started 后才将连接交给 NativeMatch，自己的 UI 和图标可立即释放。Entrypoint 继续在 Unity 主线程轮询，先撤除观察器，再安装三组根回调并读回，最后将网络轮询交给 CoopSession。暂停和恢复必须经对局帧调度。菜单计时器不能直接运行模拟。异常退出须保留必要的拦截，直至确认卸载。

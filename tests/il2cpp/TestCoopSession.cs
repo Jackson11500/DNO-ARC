@@ -69,6 +69,10 @@ namespace DnoCoop.Il2Cpp
             if(type=="Systems.ObjectSelectionSystem")return (IntPtr)973;
             if(type=="Systems.GameStateSystems.UIInputHandler")return (IntPtr)972;
             if(type=="Systems.GameWorldUnloaderSystem")return (IntPtr)977;
+            if(type=="Components.SingletonComponents.CurrentSettingsSingletonManagedWrapper")return (IntPtr)160;
+            if(type=="ScriptableObjectDefinitions.MissionConfiguration")return (IntPtr)161;
+            if(type=="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverride")return (IntPtr)162;
+            if(type=="ScriptableObjectDefinitions.ConfigOverrides.EndlessOverrideSaveData")return (IntPtr)163;
             if(type=="Systems.GameWorldLoaderSystem")return (IntPtr)956;
             if(type=="Unity.Entities.SystemBase")return (IntPtr)957;
             if(type==ClockType)return (IntPtr)140;
@@ -171,6 +175,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)120 && value==(IntPtr)922 || type==(IntPtr)63 && (value==(IntPtr)923 || value==(IntPtr)924))return value;
             if(type==(IntPtr)601 && (int)value>=910 && (int)value<=913)return value;
             if(type==(IntPtr)11 && (int)value>=2100 && (int)value<2200 && Active.SelectedForJob!=null)return value;
+            if(type==(IntPtr)160 && value==(IntPtr)165)return value;
             if(type==(IntPtr)146 && (value==(IntPtr)995 || value==(IntPtr)996))return value;
             if(type==(IntPtr)11 && value==(IntPtr)997)return value;
             if(type==(IntPtr)680 && (value==(IntPtr)993 || value==(IntPtr)994))return value;
@@ -225,6 +230,12 @@ namespace DnoCoop.Il2Cpp
                 }
                 if(name=="ScheduleParallelQueueCommandJob")return Active.QueueJob(args);
                 throw new Exception("unexpected native queue call");
+            }
+            if(value==(IntPtr)164 && name=="get_Length")return (IntPtr)2;
+            if(value==(IntPtr)164 && name=="GetValueImpl")
+            {
+                int slot=System.Runtime.InteropServices.Marshal.ReadInt32(args[0]);
+                return Number(slot==0?21:Active.LoaderFault=="wrong-perks"?57:56);
             }
             if(value==(IntPtr)969 && name=="get_Length")return (IntPtr)(Active.LoaderFault=="wrong-grid"?5:4);
             if(value==Active.Pointer && name=="GetExistingSystemManaged" && args[0]==(IntPtr)9770)return (IntPtr)977;
@@ -460,6 +471,16 @@ namespace DnoCoop.Il2Cpp
                 if(Active.CatalogFault=="drift")++Active.Version;
                 return Number(Active.CatalogFault=="identity"?99:Active.CatalogKey);
             }
+            if(v==956 && name=="_currentSettings")return (IntPtr)(Active.LoaderFault=="settings-replaced"?165:160);
+            if(v==160 && name=="missionConfiguration")return (IntPtr)161;
+            if(v==161 && name=="missionId")return (IntPtr)(Active.LoaderFault=="loaded-map"?-120:-119);
+            if(v==160 && name=="difficultyIndex")return (IntPtr)5;
+            if((v==3 || v==160) && name=="activePerks")
+                return (IntPtr)(Active.TestLoader==null || v==160 && Active.LoaderFault=="settings-perks"?0:164);
+            if(v==3 && name=="endlessOverrideSaveData")return (IntPtr)163;
+            if(v==160 && name=="endlessOverride")return (IntPtr)162;
+            if((v==162 || v==163) && name=="waveUnitsHealthIncrease")
+                return (IntPtr)(Active.LoaderFault=="wrong-growth" || Active.LoaderFault=="settings-growth"?1:0);
             if(v==956 && name=="_loadData")return (IntPtr)968;
             if(v==968 && name=="LoadedData")return (IntPtr)3;
             if(v==3 && name=="saveVersion")return (IntPtr)14;

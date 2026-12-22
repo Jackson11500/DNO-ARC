@@ -88,8 +88,8 @@ namespace DnoCoop.Il2Cpp
         internal static bool Generated,Marker;
         internal static bool HasRunningGame(NativeWorldBinding world)
         {
-            if(Generated || world!=Expected || !world.Matches())throw new Exception("unexpected pending simulation check");
-            return Marker;
+            if(world!=Expected || !world.Matches())throw new Exception("unexpected pending simulation check");
+            return Marker || Generated;
         }
         internal static Action DuringProbe;
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection selected,
@@ -144,7 +144,7 @@ namespace DnoCoop.Il2Cpp
 
     internal static class TestHostFrameGate
     {
-        static int checks,waitMessages,holds;
+        static int checks,waitMessages,holds,lateHolds,loadErrors;
         static NativeWorldBinding world;
         static LobbySelection selected;
         static bool blocked;
@@ -167,6 +167,8 @@ namespace DnoCoop.Il2Cpp
         {
             return new HostFrameGate(world, selected, 32, 81, () => blocked, null,null,null,
                 (phase,error)=>{if(phase=="host-wait-generation")++waitMessages;
+                    if(phase=="host-hold-after-loading-step")++lateHolds;
+                    if(phase=="host-loading-step-failed" && error!=null)++loadErrors;
                     if(phase=="host-hold-simulation")++holds;});
         }
         static void Start(bool attach = true)
@@ -179,7 +181,7 @@ namespace DnoCoop.Il2Cpp
             HostReadiness.Selection = selected.Freeze();
             HostReadiness.DuringProbe = null;
             HostReadiness.Generated = HostReadiness.Marker = false;
-            holds=0;
+            holds=lateHolds=loadErrors=0;
             HostReadiness.Probes = waitMessages = 0;
             HostReadiness.Revision = 19;
             blocked = true;
@@ -214,6 +216,33 @@ namespace DnoCoop.Il2Cpp
         static void Loading()
         {
             Start();
+            loop.OnRun=root=>{if(root==Root.Simulation)HostReadiness.Marker=true;};
+            loop.Frame();
+            loop.Frame();
+            Check(!gate.Faulted && lateHolds==1 && holds==0 && loop.Originals=="ISPIP" &&
+                !session.Fenced && gate.CompletedTick==0,"last loading update publishes game before scene");
+            HostReadiness.Generated=true;
+            loop.Frame();
+            Check(session.Fenced && gate.SchedulingFrozen && gate.CompletedTick==0 && loop.Originals=="ISPIP",
+                "hold after loading until the scene is verified");
+            Stop();
+
+            Start();
+            loop.OnRun=root=>{if(root==Root.Simulation)HostReadiness.Marker=true;};
+            loop.Fire(Root.Initialization);
+            loop.Fire(Root.Simulation);
+            HostReadiness.Marker=false;
+            loop.Fire(Root.Presentation);
+            Check(lateHolds==1 && !session.Fenced,"remember the running game before presentation");
+            Closed("game disappeared immediately after loading","IS");
+
+            Start();
+            loop.OnRun=root=>{if(root==Root.Simulation)blocked=false;};
+            loop.Frame();
+            Check(loadErrors==1 && !session.Fenced,"loss of input during last loading update reported");
+            Closed("lost input at the end of a loading step","IS");
+
+            Start();
             session.OnBoundary=()=>HostReadiness.Marker=true;
             loop.Frame();
             loop.Frame();
@@ -230,7 +259,7 @@ namespace DnoCoop.Il2Cpp
             loop.Frame();
             HostReadiness.Marker=false;
             loop.Frame();
-            Closed("lost game while the scene was pending","IPI");
+            Closed("lost game while the scene was pending","IP");
 
             Start();
             session.WorldSubmitted=false;

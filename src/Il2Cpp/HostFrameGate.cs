@@ -183,6 +183,25 @@ namespace DnoCoop.Il2Cpp
             finally { advancing = false; }
         }
 
+        // Generation can publish the running singleton inside the last
+        // loading update. Remember it before presentation gets control,
+        // even if the loader or menu still says the scene is pending.
+        bool LiveDuringLoad(bool afterStep)
+        {
+            bool live=HostReadiness.HasRunningGame(binding);
+            Require(Armed && inputsBlocked() && (!gameSeen || live));
+            if(live && !gameSeen)
+            {
+                gameSeen=true;
+                if(progress!=null)try
+                {
+                    progress(afterStep?"host-hold-after-loading-step":"host-hold-simulation",null);
+                }
+                catch { }
+            }
+            return live;
+        }
+
         bool Before(Root root)
         {
             if(retiring)return false;
@@ -193,7 +212,11 @@ namespace DnoCoop.Il2Cpp
             try
             {
                 Require(running || inputsBlocked());
-                if (submitted && !held && !running) Probe();
+                if (submitted && !held && !running)
+                {
+                    Probe();
+                    if(gameSeen && !held && root!=Root.Simulation)LiveDuringLoad(false);
+                }
                 if (root == Root.Initialization)
                 {
                     boundary = RootBoundary.Initialization;
@@ -228,14 +251,7 @@ namespace DnoCoop.Il2Cpp
                 // Allow the original loading work while there is no game.
                 // Once the marker appears, initialization and presentation
                 // may drain scene work but simulation stays at tick zero.
-                bool live=HostReadiness.HasRunningGame(binding);
-                Require(Armed && inputsBlocked() && (!gameSeen || live));
-                if(live && !gameSeen)
-                {
-                    gameSeen=true;
-                    if(progress!=null)try {progress("host-hold-simulation",null);}catch { }
-                }
-                return !live;
+                return !LiveDuringLoad(false);
             }
             catch(Exception error)
             {
@@ -251,6 +267,21 @@ namespace DnoCoop.Il2Cpp
         {
             if(retiring) { Require(!ran);return; }
             if (session == null) return;
+            if(root==Root.Simulation && ran && !running)
+            {
+                try
+                {
+                    Require(submitted && !confirmed && !held && !entered && !stepped && Armed && inputsBlocked());
+                    LiveDuringLoad(true);
+                }
+                catch(Exception error)
+                {
+                    failed=true;
+                    if(progress!=null)try {progress("host-loading-step-failed",error);}catch { }
+                    throw;
+                }
+                return;
+            }
             Require(Armed && !entered && (!held || !ran) &&
                 (root != Root.Simulation || !running || ran == stepped));
         }

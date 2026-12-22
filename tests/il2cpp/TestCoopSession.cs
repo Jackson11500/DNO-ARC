@@ -1087,6 +1087,7 @@ namespace DnoCoop.Il2Cpp
                 throw new Exception("lost unload world");
             return !d.MenuBusy && d.Menu==(IntPtr)200;
         }
+        internal static bool PendingSubmission {get{return Native.Active.Loads!=0;}}
         internal static void VerifyContract(){++Native.Active.LoadChecks;}
         internal static bool ReadingSubmission(IntPtr world,ulong sequence,IntPtr loader)
         {
@@ -1094,7 +1095,7 @@ namespace DnoCoop.Il2Cpp
             return world==d.Pointer && d.RawSequence==sequence && d.SceneUpdates==2 && loader==(IntPtr)956 &&
                 d.LoaderFault!="foreign-save" && d.LoaderFault!="changed-save";
         }
-        internal static bool? ScenePending(IntPtr world,ulong sequence,bool dispatched)
+        internal static bool? ScenePending(IntPtr world,ulong sequence,bool dispatched,Action<IntPtr> verifyMap)
         {
             var d=Native.Active;
             if(world!=d.Pointer || sequence!=d.RawSequence || dispatched!=(d.SceneUpdates>0) ||
@@ -1109,7 +1110,9 @@ namespace DnoCoop.Il2Cpp
                 return null;
             }
             if(d.SceneUpdates==2 && d.LoaderFault=="repeated-after-wait")return true;
-            return d.SceneUpdates<2;
+            if(d.SceneUpdates<2)return true;
+            verifyMap((IntPtr)3);
+            return false;
         }
         internal static bool IdleMenu(IntPtr menu,IntPtr world,ulong sequence)
         {
@@ -1298,6 +1301,7 @@ namespace DnoCoop.Il2Cpp
                 d.Explored=new int[4];
                 d.Visible=new int[4];
             }
+            if(Native.Active.LoaderFault=="preflight-fault")throw new InvalidDataException("rejected guest preset");
             ++Native.Active.Loads;
             if(Native.Active.LoaderFault=="submitted-fault")throw new InvalidOperationException("owned native request");
         }
@@ -3942,6 +3946,7 @@ static partial class TestCoopSession
                 Run(2,"running-"+role+"-changed");
             }
             Run(2,"schedule-guest-prepare-fault");
+            Run(2,"schedule-guest-preflight-fault");
             Run(2,"schedule-guest-submitted-fault");
             Run(2,"schedule-guest-inactive-scene");
             Run(2,"schedule-guest-inactive-ui");

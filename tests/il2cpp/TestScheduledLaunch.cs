@@ -421,6 +421,9 @@ static partial class TestCoopSession
                     Check(errors==1 && d.World.Starts==0 && !lifecycle.FrozenAndBound,"one reported loader failure, no start "+fault);
                     if(fault=="foreign-save" || fault=="swap-save" || fault.StartsWith("wrong-",StringComparison.Ordinal) || fault=="swap-seed")
                         Check(copied==0 && d.World.Baselines==0,"foreign data cannot seed actor bindings "+fault);
+                    if(fault.StartsWith("wrong-",StringComparison.Ordinal) && fault!="wrong-world" && fault!="wrong-root")
+                        Check(d.LoaderUpdates==0 && d.StartAttempts==0 && d.LocalSteps==0,
+                            "reject changed guest payload before first loader update "+fault);
                     continue;
                 }
                 lifecycle.LoadStep();
@@ -626,7 +629,8 @@ static partial class TestCoopSession
         var guest=drivers[1];
         host.Tick=host.LocalSteps=0;
         host.Released=true;
-        bool submitted=fault!="schedule-guest-prepare-fault";
+        bool preflight=fault=="schedule-guest-preflight-fault";
+        bool submitted=!preflight && fault!="schedule-guest-prepare-fault";
         bool inactive=fault=="schedule-guest-inactive-scene";
         bool ui=fault=="schedule-guest-inactive-ui";
         bool marker=fault=="schedule-guest-marker-components" || fault=="schedule-guest-marker-lost-unit";
@@ -635,7 +639,7 @@ static partial class TestCoopSession
         bool binding=display || fault=="schedule-guest-bind-drift" || fault=="schedule-guest-bind-lost";
         bool mapSize=fault=="schedule-guest-map-size";
         guest.Released=ui || marker || binding || mapSize;
-        guest.LoaderFault=marker || binding || mapSize?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":submitted?"submitted-fault":"prepare-fault";
+        guest.LoaderFault=marker || binding || mapSize?fault.Substring("schedule-guest-".Length):ui?"inactive-ui":inactive?"inactive-scene":preflight?"preflight-fault":submitted?"submitted-fault":"prepare-fault";
         Native.Active=host;
         using(var source=new CoopSession(rooms[0],host,dir,identity,14,4))
         {
@@ -656,6 +660,13 @@ static partial class TestCoopSession
                 target.WorldSubmitted==submitted && guest.Loads==(submitted?1:0) &&
                 guest.Stopped==1 && loop.Simulations==0 && guest.SceneUpdates==(inactive || ui || marker || binding || mapSize?2:0),
                 "guest failure at native submission boundary "+submitted);
+            if(preflight || fault=="schedule-guest-submitted-fault")
+            {
+                var trace=File.ReadAllText(target.TracePath);
+                Check(trace.Contains(preflight?"guest-load-not-submitted":"guest-load-retained") &&
+                    !trace.Contains("guest-load-submitted") && guest.StartAttempts==0 && guest.NativeMaps==0,
+                    "distinguish rejected payload from retained load "+fault);
+            }
             if(display)
             {
                 bool bar=guest.LoaderFault=="display-bar" || guest.LoaderFault=="display-version";
@@ -733,7 +744,8 @@ static partial class TestCoopSession
         bool host=fault.StartsWith("schedule-host-",StringComparison.Ordinal);
         var d=drivers[host?0:1];
         var room=rooms[host?0:1];
-        if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-submitted-fault" ||
+        if(fault=="schedule-guest-prepare-fault" || fault=="schedule-guest-preflight-fault" ||
+            fault=="schedule-guest-submitted-fault" ||
             fault=="schedule-guest-duplicate-unload" || fault=="schedule-guest-inactive-scene" || fault=="schedule-guest-inactive-ui" ||
             fault=="schedule-guest-map-size" ||
             fault.StartsWith("schedule-guest-display-",StringComparison.Ordinal) ||

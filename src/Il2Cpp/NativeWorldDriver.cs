@@ -586,8 +586,19 @@ namespace DnoCoop.Il2Cpp
                 // From this call on even an exception may leave one alive.
                 var approved=selected.Freeze();
                 submitted=true;
-                NativeLoad.Begin(menu,container.Value,approved,Isolated);
+                try { NativeLoad.Begin(menu,container.Value,approved,Isolated); }
+                catch
+                {
+                    // Never drive the game unloader for a rejected preset
+                    // or a fully unwound request. NativeLaunch still checks
+                    // the original idle menu and isolation before release.
+                    submitted=NativeLoad.PendingSubmission;
+                    trace.Event(submitted?"guest-load-retained":"guest-load-not-submitted",
+                        new {tick,generation=sequence});
+                    throw;
+                }
                 if(!Isolated()) throw new InvalidOperationException("Replica fence lost");
+                trace.Event("guest-load-submitted",new {tick,generation=sequence});
             }
         }
 

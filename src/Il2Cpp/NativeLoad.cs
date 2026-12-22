@@ -66,6 +66,15 @@ namespace DnoCoop.Il2Cpp
         static N.SingletonReader sceneReader;
         static RequestReader submittedRequests;
         static N.Ref waitingScene;
+        // A thrown Begin is not proof of a submitted world. Before any
+        // mutation, or after complete rollback, there is nothing to unload.
+        // Keep partial requests and all live loader references isolated.
+        internal static bool PendingSubmission
+        {
+            get { return starting || owned!=null || origin!=null || submittedSave!=null ||
+                payloadRequest!=null || sceneRequest!=null || waitingScene!=null; }
+        }
+
         static bool progressing;
         static ulong originSequence;
 
@@ -452,8 +461,8 @@ namespace DnoCoop.Il2Cpp
         // alone is insufficient while another scene or game is transitioning.
         internal static bool IdleMenu(P menu,P world,ulong sequence)
         {
-            return !starting && owned==null && !NativeStart.PendingStart && StableMenu(menu,world,sequence) &&
-                !starting && owned==null && !NativeStart.PendingStart;
+            return !PendingSubmission && !NativeStart.PendingStart && StableMenu(menu,world,sequence) &&
+                !PendingSubmission && !NativeStart.PendingStart;
         }
 
         static bool InMenu(P menu)
@@ -530,7 +539,7 @@ namespace DnoCoop.Il2Cpp
         // true: run the scene system. null: wait for Unity without dispatch.
         // false: only the verified loader can proceed. Preserve all submitted
         // references through the wait, even if the menu has disappeared.
-        internal static bool? ScenePending(P world,ulong sequence,bool dispatched)
+        internal static bool? ScenePending(P world,ulong sequence,bool dispatched,Action<P> verifyMap)
         {
             Require(!starting && owned!=null && origin!=null && world!=P.Zero && origin.Value==world &&
                 originSequence==sequence && payloadRequest!=null && sceneRequest!=null && sceneReader!=null &&
@@ -568,8 +577,16 @@ namespace DnoCoop.Il2Cpp
                     N.ValueCall(m,"get_World")==world && SamePayload() &&
                     N.Int(N.ValueCall(m,"get_Version"))==revision,"scene changed on activation");
                 if(!ready)return null;
+                // Validate in-place data as well as the request identity
+                // before the first GameWorldLoaderSystem.Update can run.
                 submittedRequests.Verify(m,payloadRequest.Value,Load,owned.Value);
-                Require(SamePayload() && N.Int(N.ValueCall(m,"get_Version"))==revision,"scene changed on activation");
+                Require(verifyMap!=null && SamePayload(),"scene changed on activation");
+                verifyMap(submittedSave.Value);
+                Require(N.Static(World,"get_DefaultGameObjectInjectionWorld")==world &&
+                    N.Bool(N.Call(world,"get_IsCreated")) && N.ReadUInt64(N.Call(world,"get_SequenceNumber"))==sequence &&
+                    N.ValueCall(m,"get_World")==world && SamePayload() &&
+                    N.Int(N.ValueCall(m,"get_Version"))==revision,"scene changed on activation");
+                submittedRequests.Verify(m,payloadRequest.Value,Load,owned.Value);
                 ReleaseRequests();
                 return false;
             }
@@ -710,7 +727,7 @@ namespace DnoCoop.Il2Cpp
                             if (sameWorld() && N.StaticField(Options, "Instance") == options &&
                                 N.Int(N.Field(options, "currentMissionOpenState")) == N.Int(state))
                                 N.PutValue(options, "currentMissionOpenState", previous);
-                            if (sameWorld() && contract.Reader.Count(manager, Load) == 0 &&
+                            if (sameWorld() && Vacant(contract.Reader,manager) &&
                                 !LoaderUsesWrapper(world) && sameWorld()) DestroyOwned();
                         }
                         throw;

@@ -473,7 +473,14 @@ namespace DnoCoop.Il2Cpp
 
     static class TestNativeLoad
     {
-        static int checks;
+        static int checks,verified;
+        static bool? ScenePending(P world,ulong sequence,bool dispatched)
+        {
+            return NativeLoad.ScenePending(world,sequence,dispatched,save=>{
+                if(save!=Native.Save)throw new Exception("unexpected saved world");
+                ++verified;
+            });
+        }
         static LobbySelection Selection()
         {
             return new LobbySelection { Epoch = 3, Revision = 2, Kind = LobbyEntryKind.Map, Map = -59, Difficulty = 1,
@@ -501,7 +508,7 @@ namespace DnoCoop.Il2Cpp
             }
             catch (InvalidDataException)
             {
-                Check(Native.Entities.Count == 0 && Native.Pins == 0 && Native.State == 8 &&
+                Check(!NativeLoad.PendingSubmission && Native.Entities.Count == 0 && Native.Pins == 0 && Native.State == 8 &&
                     Native.Mutations == Native.Destroyed && Native.Events == events, fault);
                 return;
             }
@@ -527,7 +534,7 @@ namespace DnoCoop.Il2Cpp
             try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
             catch (InvalidDataException) { failed = true; }
             string reason = phase + " " + cause;
-            Check(failed && Native.Events == expected && Native.Entities.Count == entities &&
+            Check(failed && NativeLoad.PendingSubmission==(entities!=0) && Native.Events == expected && Native.Entities.Count == entities &&
                 Native.State == (entities == 0 ? 8 : 4), "reject drift without foreign rollback " + reason);
             if (entities == 0)
             {
@@ -559,12 +566,13 @@ namespace DnoCoop.Il2Cpp
             bool failed = false;
             try { NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true); }
             catch (InvalidDataException) { failed = true; }
-            Check(failed && Native.Events == "dsS" && Native.Entities.Count == 0 && Native.State == 8,
+            Check(failed && NativeLoad.PendingSubmission && Native.Events == "dsS" && Native.Entities.Count == 0 && Native.State == 8,
                 "missing payload after scene submission aborts the handoff");
             Check(Native.Pins == 2 && Native.Destroyed == 0 && !NativeLoad.ReleaseAfterUnload(Native.Menu),
                 "rollback must not destroy a loader-owned wrapper");
             Native.Loading = false;
-            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Destroyed == 1 && Native.Pins == 0,
+            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && !NativeLoad.PendingSubmission &&
+                Native.Destroyed == 1 && Native.Pins == 0,
                 "release only after loader drops the borrowed reference");
         }
         static void Main(string[] args)
@@ -688,20 +696,34 @@ namespace DnoCoop.Il2Cpp
             Drift("scene", "replacement", "ds", 2);
             Drift("undo", "replacement", "dsS", 1);
             LoaderTookPayload();
+            Native.Reset("scene setter");
+            Native.Boundary=at=>{
+                if(at=="undo")Native.Fault="Components.RawComponents.LoadSceneInProgress";
+            };
+            bool retained=false;
+            try {NativeLoad.Begin(Native.Menu,Native.Save,Selection(),()=>true);}
+            catch(InvalidDataException){retained=NativeLoad.PendingSubmission;}
+            Check(retained && Native.Entities.Count==0 && Native.Events=="dsSD" && Native.State==8 &&
+                !NativeLoad.IdleMenu(Native.Menu,Native.World,Native.Sequence) &&
+                !NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Destroyed==0 && Native.Pins==2,
+                "rollback waits for concurrent scene activity after both requests are gone");
+            Native.Fault="";
+            Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && !NativeLoad.PendingSubmission &&
+                Native.Destroyed==1 && Native.Pins==0,"release only when rollback scene retires");
             Native.Reset("");
             Native.Sequence = 0;
             NativeLoad.Begin(Native.Menu, Native.Save, Selection(), () => true);
-            Check(Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 5 &&
+            Check(NativeLoad.PendingSubmission && Native.Events == "ds" && Native.Entities.Count == 2 && Native.Pins == 5 &&
                 Native.State == 4, "first Unity world with raw sequence zero");
             Native.Entities.Clear();
             Check(NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins == 0, "zero sequence unload");
             Native.Reset("");
             NativeLoad.Begin(Native.Menu,Native.Save,Selection(),()=>true);
-            Check(NativeLoad.ScenePending(Native.World,Native.Sequence,false)==true,"start before cancelled activation");
+            Check(ScenePending(Native.World,Native.Sequence,false)==true,"start before cancelled activation");
             Native.Entities.Remove(typeof(LoadSceneData));
             Native.Fault="scene not loaded";
-            Check(!NativeLoad.ScenePending(Native.World,Native.Sequence,true).HasValue &&
-                !NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins==6,"hold pending activation while leaving");
+            Check(!ScenePending(Native.World,Native.Sequence,true).HasValue &&
+                NativeLoad.PendingSubmission && !NativeLoad.ReleaseAfterUnload(Native.Menu) && Native.Pins==6,"hold pending activation while leaving");
             Native.Fault="";
             Native.Entities.Clear();
             Native.State=8;
@@ -724,13 +746,13 @@ namespace DnoCoop.Il2Cpp
             Native.Loading=true;
             Check(!NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader),"no mapping while scene pending");
             Native.Loading=false;
-            Check(NativeLoad.ScenePending(Native.World,Native.Sequence,false)==true,
+            Check(ScenePending(Native.World,Native.Sequence,false)==true,
                 "submitted scene and payload still belong to the original world");
             foreach(var fault in new[]{"different index","different mode","different wrapper","detached request","request revision"})
             {
                 Native.Fault=fault;
                 bool blocked=false;
-                try {NativeLoad.ScenePending(Native.World,Native.Sequence,false);}
+                try {ScenePending(Native.World,Native.Sequence,false);}
                 catch(InvalidDataException){blocked=true;}
                 Check(blocked && Native.Pins==5 && Native.Entities.Count==2 && Native.Destroyed==0,
                     "never dispatch a changed request "+fault);
@@ -744,12 +766,12 @@ namespace DnoCoop.Il2Cpp
                 if(issue=="repeat")
                 {
                     Native.Fault="Components.RawComponents.LoadSceneInProgress";
-                    Check(NativeLoad.ScenePending(Native.World,Native.Sequence,true)==true,"wait for the asynchronous scene");
+                    Check(ScenePending(Native.World,Native.Sequence,true)==true,"wait for the asynchronous scene");
                     Native.Fault="";
                     Native.Entities.Add(typeof(LoadSceneData));
                 }
                 bool rejected=false;
-                try {NativeLoad.ScenePending(Native.World,Native.Sequence+(issue=="origin"?1UL:0),issue!="initial");}
+                try {ScenePending(Native.World,Native.Sequence+(issue=="origin"?1UL:0),issue!="initial");}
                 catch(InvalidDataException){rejected=true;}
                 Check(rejected && Native.Pins==5,"hold scene references on "+issue);
                 Native.Entities.Add(typeof(LoadData));
@@ -760,14 +782,14 @@ namespace DnoCoop.Il2Cpp
             {
                 Native.Fault=fault;
                 bool rejected=false;
-                try {NativeLoad.ScenePending(Native.World,Native.Sequence,true);}
+                try {ScenePending(Native.World,Native.Sequence,true);}
                 catch(InvalidDataException){rejected=true;}
                 Check(rejected && Native.Pins==5 && !NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader),
                     "never enter world loader with "+fault);
             }
             Native.Fault="scene not loaded";
             for(int i=0;i<3;++i)
-                Check(!NativeLoad.ScenePending(Native.World,Native.Sequence,true).HasValue && Native.Pins==6 &&
+                Check(!ScenePending(Native.World,Native.Sequence,true).HasValue && Native.Pins==6 &&
                     Native.Events=="ds" && !NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader),
                     "wait without a second scene dispatch or early world load "+i);
             foreach(string issue in new[]{"replacement scene","Components.RawComponents.LoadSceneInProgress",
@@ -776,14 +798,31 @@ namespace DnoCoop.Il2Cpp
                 Native.Fault=issue;
                 var original=Native.Payload;
                 bool rejected=false;
-                try {NativeLoad.ScenePending(Native.World,Native.Sequence,true);}
+                try {ScenePending(Native.World,Native.Sequence,true);}
                 catch(InvalidDataException){rejected=true;}
                 finally {Native.Payload=original;}
                 Check(rejected && Native.Pins==6 && Native.Events=="ds" && Native.Destroyed==0,
                     "retain submission and reject changes during activation "+issue);
             }
             Native.Fault="";
-            Check(NativeLoad.ScenePending(Native.World,Native.Sequence,true)==false && Native.Pins==3,
+            Check(verified==0,"no content validation on stale or pending requests");
+            bool denied=false;
+            try {NativeLoad.ScenePending(Native.World,Native.Sequence,true,save=>{
+                if(save!=Native.Save)throw new Exception("foreign map");
+                throw new InvalidDataException("changed map");});}
+            catch(InvalidDataException){denied=true;}
+            Check(denied && Native.Pins==6 && Native.Destroyed==0 &&
+                !NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader),
+                "failed map identity check keeps the load isolated");
+            var savedRequest=Native.Payload;
+            bool replaced=false;
+            try {NativeLoad.ScenePending(Native.World,Native.Sequence,true,save=>{
+                Native.Payload=new LoadData{Value=new Wrapper{Save=save}};});}
+            catch(InvalidDataException){replaced=true;}
+            finally {Native.Payload=savedRequest;}
+            Check(replaced && Native.Pins==6 && Native.Destroyed==0,
+                "binding replaced during final payload validation cannot enter loader");
+            Check(ScenePending(Native.World,Native.Sequence,true)==false && verified==1 && Native.Pins==3,
                 "scene complete retains original world, load wrapper and save");
             Func<bool> reads=()=>NativeLoad.ReadingSubmission(Native.World,Native.Sequence,Native.Loader);
             Check(!reads(),"loader has not taken the submitted wrapper yet");

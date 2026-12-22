@@ -739,6 +739,12 @@ if($ProcessPair) {
         $rebuilt=@($rows|Where-Object action -eq 'map-rebuilt')
         $directory=@($rows|Where-Object action -eq 'world-directory')
         $bound=@($rows|Where-Object action -eq 'opening-entities-bound')
+        $submitted=@($rows|Where-Object action -eq 'guest-load-submitted')
+        if($role -eq 'guest'){
+            if($submitted.Count -ne 1 -or $rebuilt.Count -ne 1 -or $submitted[0].line -le $rebuilt[0].line -or
+                $submitted[0].line -ge $bound[0].line -or $submitted[0].data.tick -ne 0 -or
+                $submitted[0].data.generation -ne $start[0].world){throw 'Guest world was not submitted exactly once under isolation'}
+        }elseif($submitted.Count){throw 'Host submitted the guest load'}
         $hostMap=@($rows|Where-Object action -eq 'host-map-verified')
         if($role -eq 'host'){
             if($hostMap.Count -ne 1 -or $hostMap[0].data.count -ne 3 -or $hostMap[0].data.mapped -ne 3 -or

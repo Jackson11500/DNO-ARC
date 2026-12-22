@@ -332,16 +332,21 @@ namespace DnoCoop.Il2Cpp
         {
             Require(version!=0 && callbacks!=null && calling && admitted,"world-window");
             P wrapper=N.Field(loader.Value,"_loadData");
-            using(var container=new N.Ref(N.ExactObject(N.Field(wrapper,"LoadedData"),N.Class("Utility.SaveContainer"))))
-            {
-                P data=container.Value;
-                Require(N.Int(N.Field(data,"saveVersion"))==version &&
-                    N.Int(N.Field(data,"missionIndex"))==mission &&
-                    N.Int(N.Field(data,"difficultyIndex"))==difficulty,"world-selection");
-                Require(N.Int(N.Field(data,"mapSeed"))==seed,"world-seed");
-                CheckRules(data,false);
-                Require(N.Int(N.Call(N.Field(data,"fogMapStatic"),"get_Length"))==cells,"world-grid");
-            }
+            using(var container=new N.Ref(N.Field(wrapper,"LoadedData")))
+                VerifyPayload(container.Value);
+        }
+
+        // Called at the scene handoff, then again in the loader's callbacks.
+        // Compare the host-generated seed even when the lobby chose random.
+        void VerifyPayload(P data)
+        {
+            Require(version!=0 && data!=P.Zero && N.ExactObject(data,N.Class("Utility.SaveContainer"))==data &&
+                N.Int(N.Field(data,"saveVersion"))==version &&
+                N.Int(N.Field(data,"missionIndex"))==mission &&
+                N.Int(N.Field(data,"difficultyIndex"))==difficulty,"world-selection");
+            Require(N.Int(N.Field(data,"mapSeed"))==seed,"world-seed");
+            CheckRules(data,false);
+            Require(N.Int(N.Call(N.Field(data,"fogMapStatic"),"get_Length"))==cells,"world-grid");
         }
 
         void Fail(string reason)
@@ -408,7 +413,7 @@ namespace DnoCoop.Il2Cpp
         {
             CheckScene();
             P world=binding.Root.Value;
-            bool? pending=NativeLoad.ScenePending(world,binding.RawSequence,sceneDispatched);
+            bool? pending=NativeLoad.ScenePending(world,binding.RawSequence,sceneDispatched,VerifyPayload);
             CheckScene();
             if(!pending.HasValue)
             {

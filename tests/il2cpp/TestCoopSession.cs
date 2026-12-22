@@ -1079,7 +1079,7 @@ static partial class TestCoopSession
         public INativeMapWorld Game {get{return this;}}
         public bool InputIntercepted {get{return Host ? !LostFilter : World.InputFiltered;}}
         public bool RegistryOpen;
-        public int CatalogKey;
+        public int CatalogKey,RegistryQueries;
         public string CatalogFault;
         public bool LostFilter,DriftAtDrain,OpeningBuilding;
         public int? FrozenRevision {get{return Host ? (int?)Version : null;}}
@@ -1686,6 +1686,28 @@ static partial class TestCoopSession
                     "startup failure can be cleaned up in the replacement menu");
                 return;
             }
+            if(fault!=null && fault.StartsWith("prefab-",StringComparison.Ordinal))
+            {
+                string issue=fault.Substring(7);
+                int slot=issue=="kind" || issue=="drift"?0:1;
+                drivers[slot].CatalogFault=issue;
+                drivers[0].Released=true;
+                if(issue=="alias")foreach(var peer in drivers)peer.OpeningBuilding=true;
+                bool refused=false;
+                try {Wait(()=>sessions.All(s=>s.Running),poll);}
+                catch(InvalidDataException error){refused=error.Message=="Invalid local opening prefab";}
+                string log=File.ReadAllText(sessions[slot].TracePath);
+                bool menu=issue=="missing" || issue=="uncreated" || issue=="shape" || issue=="empty";
+                if(menu)Check(drivers[0].Started==0 && drivers[0].Captures==0 && !sessions[0].WorldSubmitted &&
+                    !log.Contains("guest-frame-ready"),"broken menu registry prevents host generation "+issue);
+                if(issue=="lost")Check(drivers[0].Started==1 && drivers[slot].RegistryQueries==2 &&
+                    log.Contains("guest-frame-ready"),"guest reopens registry before submission");
+                Check(refused && drivers[slot].Stopped==1 && drivers.All(d=>!d.RegistryOpen) &&
+                    drivers[1].Loads==0 && drivers[1].LocalSteps==0 && drivers[1].Replica.Sequence==0 &&
+                    log.Contains(menu?"menu-prefabs-failed":"opening-prefabs-failed") && !log.Contains("host-ready") &&
+                    !log.Contains("native-load"),"reject local registry before publication or submission "+issue);
+                return;
+            }
             Wait(()=>drivers[0].Started>0,poll);
             Check(drivers.Sum(d=>d.Started)==1 && drivers[0].Started==1 && drivers[0].Captures==0 &&
                 !rooms[0].HandedOff,"only host starts, no capture before job fence");
@@ -1704,22 +1726,6 @@ static partial class TestCoopSession
             if(fault!=null && fault.StartsWith("timer-",StringComparison.Ordinal))
             {
                 SessionSeconds(drivers,sessions,poll,fault.Substring(6));
-                return;
-            }
-            if(fault!=null && fault.StartsWith("prefab-",StringComparison.Ordinal))
-            {
-                string issue=fault.Substring(7);
-                int slot=issue=="kind" || issue=="drift"?0:1;
-                drivers[slot].CatalogFault=issue;
-                if(issue=="alias")foreach(var peer in drivers)peer.OpeningBuilding=true;
-                bool refused=false;
-                try {Wait(()=>sessions.All(s=>s.Running),poll);}
-                catch(InvalidDataException error){refused=error.Message=="Invalid local opening prefab";}
-                string log=File.ReadAllText(sessions[slot].TracePath);
-                Check(refused && drivers[slot].Stopped==1 && drivers.All(d=>!d.RegistryOpen) &&
-                    drivers[1].Loads==0 && drivers[1].LocalSteps==0 && drivers[1].Replica.Sequence==0 &&
-                    log.Contains("opening-prefabs-failed") && !log.Contains("host-ready") &&
-                    !log.Contains("native-load"),"reject local registry before publication or submission "+issue);
                 return;
             }
             if(fault!=null && fault.StartsWith("opening-magic-",StringComparison.Ordinal))
@@ -3183,7 +3189,7 @@ static partial class TestCoopSession
         if(handoff || args.Length==0 || focus=="opening")
         {
             LoaderWindows();
-            foreach(string fault in new[]{"missing","uncreated","unknown","shape","gone","live","kind","ambiguous","identity","alias","drift"})
+            foreach(string fault in new[]{"missing","uncreated","empty","lost","unknown","shape","gone","live","kind","ambiguous","identity","alias","drift"})
                 Run(2,"prefab-"+fault);
             RejectOpeningSpells();
             foreach(string issue in new[]{"clear","meteor","rain","ray","effect","summon","point",

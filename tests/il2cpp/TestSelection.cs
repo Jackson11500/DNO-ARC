@@ -125,6 +125,7 @@ namespace DnoCoop.Il2Cpp
                     if(manager!=(P)2 || Active.RegistryOpen || Active.CurrentBoundary!=RootBoundary.Simulation ||
                         (Active.Host?!Active.Frozen:Active.Loads!=0 || Active.Replica.Sequence!=0))
                         throw new Exception("prefab lookup outside the frozen host or guest menu");
+                    ++Active.RegistryQueries;
                     Active.RegistryOpen=true;
                     return (P)987;
                 }

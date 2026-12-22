@@ -558,6 +558,10 @@ if($ProcessPair) {
         $ready=if($role -eq 'host'){'frames-ready'}else{'guest-frame-ready'}
         $next=if($role -eq 'host'){'start-new-game'}else{'transfer'}
         $frame=@($rows|Where-Object action -eq $ready)
+        $menuPrefabs=@($rows|Where-Object action -eq 'menu-prefabs')
+        if(($role -eq 'host' -and $menuPrefabs.Count -ne 0) -or ($role -eq 'guest' -and
+            ($menuPrefabs.Count -ne 1 -or $menuPrefabs[0].data.available -ne 200 -or
+            $menuPrefabs[0].line -ge $frame[0].line))){throw "Unexpected $role guest menu preflight"}
         $submit=@($rows|Where-Object action -eq $next)
         if($frame.Count -ne 1 -or $submit.Count -ne 1 -or $frame[0].line -ge $submit[0].line -or
             $frame[0].data.roster -ne 3 -or ($role -eq 'host' -and $frame[0].data.mask -ne 3) -or

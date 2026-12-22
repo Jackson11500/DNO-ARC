@@ -28,7 +28,7 @@ Connect 后、Arm 前以及运行中核对 ReadCallbacks 的本机实装回读�
 
 ### 两端的原版单位和建筑目录
 
-NativePrefabs.Check 在房主冻结采集之后、发图之前运行，客机在锁定已核对的两份文件之后、原版提交之前运行。双方从当前默认世界查询唯一的 Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton，用本地 ObjectId 构造函数和原版映射按不同编号各查一次。核对实体仍存在、带 Prefab、单位和建筑种类互斥、本地编号一致、不同编号没有指向同一实体，前后检查世界和结构版本。只读，不保留映射、查询或实体。日志 opening-prefabs 给出类型数，opening-prefabs-failed 给出失败阶段和对象编号。单位阵营仍以载入后的实际对象为准。其他对象和游戏规则的本地校验保留，不能凭这一张表信任外来存档。
+NativePrefabs.Check 在房主冻结采集之后、发图之前运行，客机在锁定已核对的两份文件之后、原版提交之前运行。客机在发送 guest-frame-ready 之前先检查同一菜单世界存在唯一、已创建且非空的目录，记录 menu-prefabs 或 menu-prefabs-failed。不对目录寿命作假设，收到世界后重新打开检查所有对应条目。目录不合格时客机不能让房主先行开图。双方从当前默认世界查询唯一的 Door407.DOTS.Core.Runtime.Components.PrefabsMapSingleton，用本地 ObjectId 构造函数和原版映射按不同编号各查一次。核对实体仍存在、带 Prefab、单位和建筑种类互斥、本地编号一致、不同编号没有指向同一实体，前后检查世界和结构版本。只读，不保留映射、查询或实体。日志 opening-prefabs 给出类型数，opening-prefabs-failed 给出失败阶段和对象编号。单位阵营仍以载入后的实际对象为准。其他对象和游戏规则的本地校验保留，不能凭这一张表信任外来存档。
 
 归档确认了 PrefabsMap 字段和泛型签名，客机在菜单中能否取得唯一完整目录、原版模板的实际组件和底层类型支持还要实测。缺失或不匹配时不调用原版加载器。离线测试覆盖一个模板对应多个同类实例、别名、错误种类和结构改变等情况。
 

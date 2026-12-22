@@ -255,7 +255,14 @@ namespace DnoCoop.Il2Cpp
                 if(driver.SimulatedSteps!=0)throw new InvalidOperationException("Guest advanced before launch");
                 if(!guestReported)
                 {
-                    if(driver.Menu==IntPtr.Zero)throw new InvalidOperationException("Guest menu lost before launch");
+                    var menu=driver.Menu;
+                    var world=driver.WorldBinding;
+                    NativePrefabs.CheckMenu(world,()=>{
+                        CheckArmed();
+                        if(menu==IntPtr.Zero || driver.Menu!=menu || world!=driver.WorldBinding ||
+                            driver.CurrentBoundary!=RootBoundary.Simulation || driver.SimulatedSteps!=0)
+                            throw new InvalidOperationException("Guest menu lost before launch");
+                    },trace);
                     room.ReportGuestFrame(saveVersion,fogCells);
                     guestReported=true;
                     trace.Mark("guest-frame-ready",new { roster=room.PartyRoster,saveVersion,fogCells });

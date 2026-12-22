@@ -32,17 +32,31 @@ namespace DnoCoop.Il2Cpp
             return N.Bool(N.ValueCall(manager,"Exists",N.Unbox(entity)));
         }
 
+        // Do not promise a usable guest loader until the current menu
+        // exposes a live registry. Never retain a map across a scene change.
+        internal static void CheckMenu(NativeWorldBinding world,Action guard,SessionTrace trace)
+        {
+            Inspect(world,null,guard,trace);
+        }
+
         internal static void Check(NativeWorldBinding world,NativeSaveFacts facts,Action guard,SessionTrace trace)
         {
+            Require(facts!=null);
+            Inspect(world,facts,guard,trace);
+        }
+
+        static void Inspect(NativeWorldBinding world,NativeSaveFacts facts,Action guard,SessionTrace trace)
+        {
+            bool menu=facts==null;
             string stage="types";
-            int prefab=0;
+            int prefab=0,capacity=0;
             try
             {
                 guard();
-                Require(world!=null && world.Matches() && facts!=null &&
+                Require(world!=null && world.Matches() &&
                     N.FieldShape(Registry,"PrefabsMap")==Map && N.FieldShape(Id,"value")=="System.Int32");
                 var kinds=new Dictionary<int,string>();
-                foreach(var item in facts.References.Values)
+                if(!menu)foreach(var item in facts.References.Values)
                 {
                     if(item.Kind!="units" && item.Kind!="buildings")continue;
                     prefab=item.ObjectId.GetValueOrDefault();
@@ -79,6 +93,7 @@ namespace DnoCoop.Il2Cpp
                             N.ExactMethod(type,"get_Item",false,Entity,Id);
                             Require(N.Bool(N.ValueCall(value,"get_IsCreated")));
                             int count=N.Int(N.ValueCall(value,"Count"));
+                            capacity=count;
                             Require(count>=kinds.Count && count>0);
                             var used=new HashSet<ulong>();
                             foreach(var entry in kinds)
@@ -112,11 +127,11 @@ namespace DnoCoop.Il2Cpp
                     CheckWorld(world,m,version);
                 }
                 guard();
-                trace.Event("opening-prefabs",new {types=kinds.Count});
+                trace.Event(menu?"menu-prefabs":"opening-prefabs",new {types=kinds.Count,available=capacity});
             }
             catch
             {
-                trace.Event("opening-prefabs-failed",new {stage,prefab});
+                trace.Event(menu?"menu-prefabs-failed":"opening-prefabs-failed",new {stage,prefab});
                 throw;
             }
         }

@@ -165,14 +165,14 @@ namespace DnoCoop.Il2Cpp
             string fault=d.CatalogFault;
             if(value==(P)987 && d.RegistryOpen)
             {
-                if(name=="CalculateEntityCount")return (P)(fault=="missing"?0:1);
+                if(name=="CalculateEntityCount")return (P)(fault=="missing" || fault=="lost" && d.RegistryQueries>1?0:1);
                 if(name=="GetSingletonEntity")return (P)981;
                 if(name=="Dispose"){d.RegistryOpen=false;return P.Zero;}
             }
             if(value==(P)983 && !d.RegistryOpen)
             {
                 if(name=="get_IsCreated")return fault=="uncreated"?P.Zero:(P)1;
-                if(name=="Count")return (P)200;
+                if(name=="Count")return fault=="empty"?P.Zero:(P)200;
                 if(args.Length!=1 || args[0]!=(P)980)throw new Exception("wrong local ObjectId key");
                 if(name=="ContainsKey")return fault=="unknown"?P.Zero:(P)1;
                 if(name=="get_Item")return (P)982;

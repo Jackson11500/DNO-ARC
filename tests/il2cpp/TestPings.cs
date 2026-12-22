@@ -59,6 +59,7 @@ namespace DnoCoop.Il2Cpp
                 case "Unity.Entities.Entity":return (P)721;
                 case "System.Boolean":return (P)723;
                 case "Components.WallMergeGroup":return (P)724;
+                case "Components.PlaceElement":return (P)741;
                 case "Unity.Entities.DynamicBuffer`1":return (P)734;
                 case FogType:return (P)6900;
                 case "TMPro.TMP_InputField":return (P)6010;

@@ -16,9 +16,18 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr LoadArray(string type,params IntPtr[] arguments)
         {
-            if(type=="System.Type" && arguments.Length==1 && arguments[0]==(IntPtr)724)return (IntPtr)735;
-            if(type=="System.Object" && arguments.Length==2 && arguments[0]==(IntPtr)708 &&
-                arguments[1]==(IntPtr)6401)return (IntPtr)736;
+            if(type=="System.Type" && arguments.Length==1 &&
+                (arguments[0]==(IntPtr)724 || arguments[0]==(IntPtr)741))
+            {
+                readingPlaces=arguments[0]==(IntPtr)741;
+                return (IntPtr)735;
+            }
+            if(type=="System.Object" && arguments.Length==2 && arguments[1]==(IntPtr)6401 &&
+                (arguments[0]==(IntPtr)708 || arguments[0]==(IntPtr)750))
+            {
+                readingPlaces=arguments[0]==(IntPtr)750;
+                return (IntPtr)736;
+            }
             throw new Exception("bad generic arguments");
         }
         internal static string Text(IntPtr value)
@@ -43,7 +52,7 @@ namespace DnoCoop.Il2Cpp
                     if(v==725)return (IntPtr)(727+i*3);
                     if(v==728)return (IntPtr)(i==1?733:731);
                     if(v==729)return (IntPtr)(i==1?733:732);
-                    if(v==737)return (IntPtr)(fault=="walls-buffer-type"?722:724);
+                    if(v==737)return (IntPtr)(fault=="walls-buffer-type"?722:readingPlaces?741:724);
                     throw new Exception("bad buffer array");
                 case "get_Name":return (IntPtr)726;
                 case "get_IsGenericMethodDefinition":return (IntPtr)1;
@@ -70,6 +79,7 @@ namespace DnoCoop.Il2Cpp
         static WallLinkRecord row;
         static unsafe IntPtr BufferValue(string name,IntPtr[] args)
         {
+            if(readingPlaces)return PlaceBufferValue(name,args);
             var fault=Active.WallFault;
             ulong id=Active.ReadingBuilding;
             var links=Active.Links.Values.Where(l=>l.A==id || l.B==id).ToArray();

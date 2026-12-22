@@ -20,7 +20,7 @@ namespace DnoCoop.Il2Cpp
         static bool ComponentBox(IntPtr p)
         {
             long id=(long)p-1000;
-            return (id>0 && id<=119) || (id>=122 && id<=131) || (id>=200 && id<200+NativeInput.Markers.Length);
+            return (id>0 && id<=119) || (id>=122 && id<=135) || (id>=200 && id<200+NativeInput.Markers.Length);
         }
         internal sealed class Ref : IDisposable
         {
@@ -58,6 +58,11 @@ namespace DnoCoop.Il2Cpp
             if(type=="Utility.SaveContainer")return (IntPtr)3;
             if(type=="Unity.Collections.FixedString64Bytes")return (IntPtr)96;
             if(type=="Unity.Entities.Entity")return (IntPtr)11;
+            if(type=="Components.TowerPlaceReference")return (IntPtr)132;
+            if(type=="Components.PlaceTowerReference")return (IntPtr)133;
+            if(type=="Components.PlaceElementsMetadata")return (IntPtr)134;
+            if(type=="Components.PlaceElement")return (IntPtr)135;
+            if(type=="Utility.EnumsStorage.UnitTowerSize")return (IntPtr)136;
             if(type=="Components.WallMergeGroup")return (IntPtr)131;
             if(type=="Components.Health")return (IntPtr)12;
             if(type=="Components.RawComponents.InAttackPoint")return (IntPtr)65;
@@ -111,6 +116,7 @@ namespace DnoCoop.Il2Cpp
                 type==(IntPtr)682 && value==(IntPtr)686)return value;
             if(type==(IntPtr)51 && value==(IntPtr)52)return value;
             if(type==(IntPtr)63 && (value==(IntPtr)66 || value==(IntPtr)68))return value;
+            if(type==(IntPtr)11 && (int)value>=750 && (int)value<=753 || type==(IntPtr)14 && value==(IntPtr)754)return value;
             if(type==(IntPtr)11 && ((int)value>=701 && (int)value<=717))return value;
             if(type==(IntPtr)82 && ComponentBox(value))return value;
             if(type==(IntPtr)64 && (value==(IntPtr)6401 || value==(IntPtr)6400))return value;
@@ -147,6 +153,8 @@ namespace DnoCoop.Il2Cpp
             if(name=="CurrentAmount")return Number(Active.Stock[(int)value-30]);
             if(value==(IntPtr)14 && name=="get_xz")return (IntPtr)18;
             if(value!=(IntPtr)2)throw new Exception("not a manager");
+            if(name=="Exists" && args.Length==1 && (int)args[0]>=750 && (int)args[0]<=753)
+                return (IntPtr)(Active.SeatFault=="destroyed" && args[0]==(IntPtr)750?0:1);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=715 && (int)args[0]<=717)
                 return (IntPtr)(Active.WallFault=="walls-buffer-gone"?0:1);
             if(name=="Exists" && args.Length==1 && (int)args[0]>=710 && (int)args[0]<=714)return (IntPtr)1;
@@ -179,6 +187,7 @@ namespace DnoCoop.Il2Cpp
         internal static IntPtr Field(IntPtr value,string name)
         {
             int v=(int)value;
+            if(v==107 || v>=132 && v<=136 || v>=750 && v<=754)return PlaceField(v,name);
             if(v==131 || v>=715 && v<=717)return BufferField(v,name);
             if(v>=710 && v<=714 && name=="m_RawData")return (IntPtr)(long)((ulong)(v+91)+
                 (Active.Host?1000UL:2000UL)+(Active.FarmFault=="field-generation"?1UL<<32:0));
@@ -925,6 +934,8 @@ static partial class TestCoopSession
                 "one world pin and job drain, one load, disabled fog system and two matched buffers per guest");
             if(fault!=null && fault.StartsWith("farm",StringComparison.Ordinal))
             {FarmPlay(drivers,sessions,poll,fault);return;}
+            if(fault!=null && fault.StartsWith("seat-",StringComparison.Ordinal))
+            {SeatFailure(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("walls",StringComparison.Ordinal))
             {LinkPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("upgrade",StringComparison.Ordinal))
@@ -1567,6 +1578,9 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="garrison")
+            foreach(string name in new[]{"destroyed","length","size","owner","count","generation","position","holder","index"})
+                Run(2,"seat-"+name);
         if(focus==null || focus=="walls")
         {
             Run(3,"walls");
@@ -1642,7 +1656,7 @@ static partial class TestCoopSession
         {
             if(commands || focus=="input")NativeOrders();
             // Training and tower integration share a single three-player map.
-            if(commands || focus=="production" || focus=="defense" || focus=="disband" || focus=="heal")
+            if(commands || focus=="production" || focus=="garrison" || focus=="defense" || focus=="disband" || focus=="heal")
                 Run(3,"production");
             if(checks==0)throw new ArgumentException("Unknown scenario");
             Console.WriteLine("Checks passed "+checks);

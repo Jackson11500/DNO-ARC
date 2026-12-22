@@ -147,11 +147,16 @@ namespace DnoCoop.Il2Cpp
         internal static P ReadOnlyComponent(string name){return (P)(1000+(int)Class(name));}
         internal static string FieldShape(string type,string name)
         {
+            if(type=="Utility.EnumsStorage.UnitTowerSize" && name=="value__")return "System.Byte";
             if(type==FogType && name.EndsWith("FogComputeBuffer"))return "UnityEngine.ComputeBuffer";
             if(type==FogType)return name=="FogMapDynamicDependency"?"Unity.Jobs.JobHandle":GridType;
             switch(name)
             {
                 case "value":return Class(type)==(P)93?"Unity.Entities.Entity":Class(type)==(P)87?"System.Int32":"Utility.EnumsStorage.OrientationType";
+                case "Value":case "Unit":case "PlacesHolder":return "Unity.Entities.Entity";
+                case "UnitTowerSize":return "Utility.EnumsStorage.UnitTowerSize";
+                case "Place":return "Unity.Mathematics.float3";
+                case "PositionIndex":case "UnitOnTowerCount":return "System.Int32";
                 case "TargetEntity":case "MergeEntity":case "AdditionalMergeEntity":
                 case "farm":return "Unity.Entities.Entity";
                 case "opened":case "toOpen":return "System.Boolean";
@@ -199,6 +204,7 @@ namespace DnoCoop.Il2Cpp
         {
             if((entity==(P)708 || entity==(P)709) && method==receiver && Active.FieldRows.ContainsKey(Active.ReadingBuilding))
                 return FarmComponent(receiver,entity,(int)component-1000);
+            if(entity==(P)750 && method==receiver)return HolderComponents(receiver,(int)component-1000);
             if(entity==(P)708 && method==receiver)return BuildingComponent(receiver,(int)component-1000);
             if(entity==(P)707 && method==receiver)
             {
@@ -233,7 +239,7 @@ namespace DnoCoop.Il2Cpp
                         type==86?Active.Subject==71 && issue!="friendly":type==12?issue!="missing-hp":type==13;
                     return (P)(present?6401:6400);
                 }
-                if(receiver==(P)81 && (type==96 || type==102) && Active.Host)return (P)type;
+                if(receiver==(P)81 && (type==96 || type==102 || type==107) && Active.Host)return (P)type;
                 if(receiver!=(P)81 || (type!=13 && (type!=12 || !Active.Host)))
                     throw new Exception("unsafe combat copy");
                 if(type==12 && issue=="changed")++Active.Version;
@@ -290,6 +296,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static byte ComponentByte(P v)
         {
+            if(v==(P)755)return (byte)(Active.SeatFault=="size"?1:2);
             if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;
             if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));

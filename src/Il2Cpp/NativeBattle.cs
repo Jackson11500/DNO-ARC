@@ -54,6 +54,8 @@ namespace DnoCoop.Il2Cpp
             if(rayComponents!=null)rayComponents.Dispose();
             if(buildingComponents!=null)buildingComponents.Dispose();
             if(farmComponents!=null)farmComponents.Dispose();
+            if(places!=null)places.Dispose();
+            if(seats!=null)seats.Dispose();
             if(wallBuffer!=null)wallBuffer.Dispose();
             if(wallTypes!=null)wallTypes.Dispose();
         }

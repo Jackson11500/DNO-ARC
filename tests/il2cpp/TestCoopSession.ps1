@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('garrison','walls','farm','upgrade','maintenance','summon','spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -49,6 +49,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownFarm.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownWalls.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeReadBuffer.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeWalls.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\NativeGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownSpells.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
@@ -73,6 +74,7 @@ $opts+=Join-Path $PSScriptRoot TestMaintenance.cs
 $opts+=Join-Path $PSScriptRoot TestUpgrade.cs
 $opts+=Join-Path $PSScriptRoot TestFarm.cs
 $opts+=Join-Path $PSScriptRoot TestWalls.cs
+$opts+=Join-Path $PSScriptRoot TestNativeGarrison.cs
 $opts+=Join-Path $PSScriptRoot TestSpells.cs
 $opts+=Join-Path $PSScriptRoot TestPickup.cs
 $opts+=Join-Path $PSScriptRoot TestSelection.cs
@@ -259,6 +261,15 @@ if($Members){
         'DNO.Main|Components.RawComponents.OverrideNextLevel|field|objectId||Door407.DOTS.Core.Runtime.Components.ObjectId',
         'DNO.Main|Components.Structs.NextLevelBaseData|field|objectId||Door407.DOTS.Core.Runtime.Components.ObjectId',
         'DNO.Main|Components.FarmField|field|farm||Unity.Entities.Entity',
+        'DNO.Main|Components.TowerPlaceReference|field|Value||Unity.Entities.Entity',
+        'DNO.Main|Components.PlaceTowerReference|field|Value||Unity.Entities.Entity',
+        'DNO.Main|Components.PlaceElementsMetadata|field|UnitTowerSize||Utility.EnumsStorage.UnitTowerSize',
+        'DNO.Main|Components.PlaceElementsMetadata|field|UnitOnTowerCount||System.Int32',
+        'DNO.Main|Utility.EnumsStorage.UnitTowerSize|field|value__||System.Byte',
+        'DNO.Main|Components.PlaceElement|field|Unit||Unity.Entities.Entity',
+        'DNO.Main|Components.PlaceElement|field|Place||Unity.Mathematics.float3',
+        'DNO.Main|Components.RawComponents.UnitOnTower|field|PlacesHolder||Unity.Entities.Entity',
+        'DNO.Main|Components.RawComponents.UnitOnTower|field|PositionIndex||System.Int32',
         'DNO.Main|Components.WallMergeGroup|field|TargetEntity||Unity.Entities.Entity',
         'DNO.Main|Components.WallMergeGroup|field|MergeEntity||Unity.Entities.Entity',
         'DNO.Main|Components.WallMergeGroup|field|AdditionalMergeEntity||Unity.Entities.Entity',
@@ -300,6 +311,8 @@ if($Members){
         'DNO.Main:Components.Commands.CommandViewUpdateTag','DNO.Main:Components.UnitSearchFilterState',
         'DNO.Main:Components.RawComponents.Dead','DNO.Main:Components.RawComponents.DelayedDestroy',
         'DNO.Main:Components.RawComponents.InUpgrade','DNO.Main:Components.RawComponents.OverrideNextLevel',
+        'DNO.Main:Components.TowerPlaceReference','DNO.Main:Components.PlaceTowerReference',
+        'DNO.Main:Components.PlaceElementsMetadata','DNO.Main:Components.PlaceElement',
         'DNO.Main:Components.WallMergeGroup','DNO.Main:Components.Farm','DNO.Main:Components.FarmField',
         'DNO.Main:Components.RawComponents.InRepair','DNO.Main:Components.RawComponents.AutoRepair',
         'DNO.Main:Components.RawComponents.BuildingDestroyRequest',

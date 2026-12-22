@@ -10,6 +10,37 @@ namespace DnoCoop.Il2Cpp
         Dictionary<ulong,GarrisonUnit> placements=new Dictionary<ulong,GarrisonUnit>();
         ulong garrisonVersion;
 
+        void VerifyGarrison(ulong next)
+        {
+            if(!host || garrisonVersion!=next)return;
+            ulong building=0,actor=0;
+            var holders=new Dictionary<ulong,ulong>();
+            var seen=new HashSet<ulong>();
+            try
+            {
+                foreach(var tower in towers.Values)
+                {
+                    building=tower.Id;
+                    ulong token=units.TowerHolder(world,tower,tokens[building]);
+                    if(units.LocalId(token)!=0 || !seen.Add(token))
+                        throw new InvalidOperationException("Tower entity mismatch");
+                    holders.Add(building,token);
+                }
+                foreach(var unit in placements.Values)
+                {
+                    actor=unit.Id;
+                    building=unit.Tower;
+                    units.VerifyOccupant(unit,building==0?0:holders[building]);
+                }
+            }
+            catch
+            {
+                trace.Event("tower-readback-failed",new {revision=next,building,actor,checkedTowers=holders.Count});
+                throw;
+            }
+            if(trace.Sample(22))trace.Event("tower-verified",new {revision=next,count=holders.Count,units=placements.Count});
+        }
+
         // Apply an entire garrison frame only after validating both directions
         // of each link. A missing tower or a changed seat cannot be guessed.
         void ValidateGarrison(Packet[] changes,ulong next)

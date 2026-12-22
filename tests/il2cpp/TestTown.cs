@@ -1120,6 +1120,7 @@ static partial class TestCoopSession
             "another guest releases one trained soldier into a fresh resident with one refund");
         NoClick(h,h.Input("UnitCommands.UnitDisbandCommand",420),poll,"removed soldier cannot be dismissed by host again");
         NoClick(d[1],d[1].Input("UnitCommands.UnitSwitchStateCommand",525,2),poll,"resident does not inherit army selection");
+        Check(h.SlotReads>=640 && d.Skip(1).All(p=>p.SlotReads==0),"host alone verifies both tower buffers on entry, swap, transfer and exit");
         h.Seat=0;h.OccupiedTower=id;
         h.TowerFrame(true);
         Invalid(poll,"inconsistent tower occupancy cannot publish");

@@ -468,6 +468,7 @@ namespace DnoCoop.Il2Cpp
                         tokens.Add(id,token);
                     }
                 }
+            VerifyGarrison(stock.Version);
             VerifyWalls(changes,wallChanges,stock.Version);
             VerifyFields(changes,stock.Version);
             VerifyControls(changes,stock.Version);

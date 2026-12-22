@@ -195,7 +195,7 @@ static partial class TestCoopSession
                 d.Position==83 && (host?d.MarchSteps==5:d.MarchSteps==0),"paused at host tick "+stopped);
             if(!host)
             {
-                var attack=d.Input("UnitCommands.UnitAttackCommand",42);
+                var attack=d.Input("UnitCommands.UnitAttackCommand",42,1);
                 attack.Target=71;
                 Check(Dispatch(d,tick,attack),"guest attacks while paused through native command");
                 Wait(()=>d.Seen==1,tick);

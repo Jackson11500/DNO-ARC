@@ -279,6 +279,37 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // EnqueueCommand carries the player's replace/append intent separately
+        // from the per-unit queue record. Only the target overload takes Entity.
+        internal static Ref CreateEnqueue(bool append,string operation,P target)
+        {
+            const string command="Systems.FightSystems.UnitCommandSystem/EnqueueCommand",
+                skill="Utility.EnumsStorage.UnitSkillType",kind="Utility.EnumsStorage.UnitQueueCommandType",
+                entity="Unity.Entities.Entity",flag="System.Boolean";
+            if((operation=="Attack")!=(target!=P.Zero) || (operation!="Attack" &&
+                operation!="ForceMove" && operation!="AttackInMove" && operation!="Patrol"))
+                throw new InvalidOperationException("Invalid native enqueue intent");
+            P type=Class(command);
+            ValueClass(type);
+            P create=target==P.Zero ? ExactMethod(type,"Create",true,command,flag,skill,kind) :
+                ExactMethod(type,"Create",true,command,flag,entity,skill,kind);
+            using(var action=new Ref(ExactObject(StaticField(kind,operation),Class(kind))))
+            using(var none=new Ref(ExactObject(StaticField(skill,"None"),Class(skill))))
+            {
+                byte add=(byte)(append?1:0);
+                P* args=stackalloc P[4];
+                int i=0;
+                args[i++]=(P)(&add);
+                if(target!=P.Zero)args[i++]=Unbox(ExactObject(target,Class(entity)));
+                args[i++]=Unbox(none.Value);
+                args[i]=Unbox(action.Value);
+                P error;
+                P result=il2cpp_runtime_invoke(create,P.Zero,args,out error);
+                if(error!=P.Zero)throw new InvalidOperationException("Native enqueue construction failed");
+                return new Ref(ExactObject(result,type));
+            }
+        }
+
         internal static P CreateAttack(int group,P entity,P point)
         {
             const string queue="Components.RawComponents.FightComponents.UnitQueueCommand",

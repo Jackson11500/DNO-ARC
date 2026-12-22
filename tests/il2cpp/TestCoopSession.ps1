@@ -88,6 +88,7 @@ if($Members){
     $kind='Utility.EnumsStorage.UnitQueueCommandType'
     $skill='Utility.EnumsStorage.UnitSkillType'
     $queue='Components.RawComponents.FightComponents.UnitQueueCommand'
+    $enqueue='Systems.FightSystems.UnitCommandSystem/EnqueueCommand'
     $wanted=[System.Collections.Generic.Dictionary[string,int]]::new([StringComparer]::Ordinal)
     foreach($line in @(
         'Unity.Entities|Unity.Entities.Entity|field|m_RawData||System.UInt64',
@@ -106,6 +107,13 @@ if($Members){
         "DNO.Main|$kind|field|ForceMove||$kind",
         "DNO.Main|$kind|field|AttackInMove||$kind",
         "DNO.Main|$kind|field|Patrol||$kind",
+        "DNO.Main|$enqueue|field|HasCommand||System.Boolean",
+        "DNO.Main|$enqueue|field|IsEnqueue||System.Boolean",
+        "DNO.Main|$enqueue|field|CommandTarget||Unity.Entities.Entity",
+        "DNO.Main|$enqueue|field|CommandType||$kind",
+        "DNO.Main|$enqueue|field|SourceSkill||$skill",
+        "DNO.Main|$enqueue|static method|Create|3|$enqueue|System.Boolean isEnqueue, $skill sourceSkill, $kind commandType",
+        "DNO.Main|$enqueue|static method|Create|4|$enqueue|System.Boolean isEnqueue, Unity.Entities.Entity target, $skill sourceSkill, $kind commandType",
         "DNO.Main|$queue|field|direction||Unity.Mathematics.float2",
         "DNO.Main|$queue|static method|Create|5|$queue|System.Int32 groupId, $kind commandType, $skill sourceSkill, Unity.Mathematics.float2 point, Unity.Mathematics.float2 direction",
         "DNO.Main|$kind|field|Attack||$kind",
@@ -610,6 +618,12 @@ if($ProcessPair) {
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'}).Count -ne 2))){
             throw "Missing $role input dispatch or replay protection"
         }
+        $queues=@($rows|Where-Object action -eq 'host-unit-queue')
+        if($role -eq 'host'){
+            if(($queues.data.slot -join ',') -ne '0,1,1' -or ($queues.data.mode -join ',') -ne '0,0,1' -or
+                ($queues.data.append -join ',') -ne 'False,False,True' -or
+                ($queues.data.Applied -join ',') -ne '1,1,1'){throw "Native movement and attack modes differ"}
+        }elseif($queues.Count){throw "Guest submitted a native unit queue"}
         $moves=@($rows|Where-Object action -eq 'movement-submit')
         $orders=@($rows|Where-Object action -eq 'movement-commit')
         if($moves.Count -ne 1 -or $moves[0].data.tick -ne 0 -or $moves[0].data.targets -ne 1 -or

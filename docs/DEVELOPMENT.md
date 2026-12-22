@@ -94,6 +94,12 @@ NativeBuild 从大厅已有六项文件摘要派生本机游戏和模组指纹�
 
 -Scenario visual 覆盖血条错误、受击计时、禁用状态、高度和二次确认前的变化。房主应在 capture-frozen-fog 前记录一次 capture-visuals。故障查 capture-visual-failed、opening-bar、opening-display 和原有单位、建筑事件。不传输本地血条实体值。underAttackTimerEnd 对应 AttackTimer、空引用的含义、血条比例范围和载入后是否立即可读仍需实机核对。原版 UI 与渲染仍需实测。
 
+## 房主提交移动与攻击
+
+NativeBattle 同时构造原版 UnitQueueCommand 和 UnitCommandSystem.EnqueueCommand。移动、攻击移动与巡逻使用无目标构造，攻击用房主本地的实际目标。以原版操作携带的队列模式决定是否追加，限速仍按编队参数处理。提交前回读 HasCommand、IsEnqueue、目标完整代次、技能和操作类型，并再次检查单位、目标可见性和世界。CommitQueued 的两个原版值只在回调内借用。房主按序号记录 host-unit-queue，异常区分 order-mode-create 和 order-mode-readback。
+
+双进程用例核对两次替换移动后追加攻击，客机不运行队列。真实 QueueCommandJob 依赖原版选中集合、寻路、阵形和时间上下文，仍需接入原生作业。直接追加缓冲不能代替原版执行或证明单位已移动。
+
 ## 新图原有的指令队列
 
 WorldTransfer 按 v112 键 50 逐条解析组号、地点、目标引用、指令种类、技能和朝向。每个单位至多 128 条，总计至多 262144 条。房主从原始记录生成 CommandCheckpoint。双方从地图文件独立重读后核对内容和顺序，客机准备回调返回时再核对一次。原有指令由受限载入链恢复，不作为玩家新输入重发，客机禁止自行执行队列。

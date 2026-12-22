@@ -358,6 +358,16 @@ namespace DnoCoop.Il2Cpp
                 Active.CrewInspection=false;
                 return Number(Active.CrewFault=="kind"?22:21);
             }
+            if(v==990)
+            {
+                string fault=Active.EnqueueTarget?Active.CombatFault:Active.MoveFault;
+                if(name=="IsEnqueue")return (IntPtr)(Active.EnqueueAppend!=(fault=="queue-mode")?6401:6400);
+                if(name=="HasCommand")return (IntPtr)(fault=="queue-empty"?6400:6401);
+                if(name=="CommandTarget")return (IntPtr)(Active.EnqueueTarget!=(fault=="queue-target")?802:811);
+                if(name=="CommandType")return (IntPtr)(Active.EnqueueTarget?800:814);
+                if(name=="SourceSkill")return (IntPtr)(Active.EnqueueTarget?801:815);
+                throw new Exception("unexpected enqueue field");
+            }
             if(v==143 && name=="PrefabsMap")return (IntPtr)983;
             if(v==982 && name=="m_RawData")return (IntPtr)(Active.CatalogFault=="alias"?7000:7000+Active.CatalogKey);
             if(v==984 && name=="value")
@@ -552,6 +562,14 @@ namespace DnoCoop.Il2Cpp
             throw new Exception("unexpected movement field");
         }
 
+        internal static Ref CreateEnqueue(bool append,string operation,IntPtr target)
+        {
+            if(!Active.Host || (target==IntPtr.Zero?operation!=Active.MoveAction:
+                target!=(IntPtr)11 || operation!="Attack"))throw new Exception("wrong enqueue overload");
+            Active.EnqueueTarget=target!=IntPtr.Zero;
+            Active.EnqueueAppend=append;
+            return new Ref((IntPtr)990);
+        }
         internal static IntPtr CreateAttack(int group,IntPtr entity,IntPtr point)
         {
             if(!Active.Host || Active.Subject!=71 || entity!=(IntPtr)11 || point!=(IntPtr)18 || group!=52)
@@ -1041,6 +1059,14 @@ static partial class TestCoopSession
             group=52;
             if(HideAfterPrepare)Hidden=true;
             return Full ? ResultCode.QueueFull : ResultCode.Committed;
+        }
+        public bool EnqueueTarget,EnqueueAppend;
+        public CommandResult CommitQueued(CommandEnvelope command,byte slot,IntPtr unitCommand,IntPtr enqueue)
+        {
+            if(!Host || enqueue!=(IntPtr)990 || EnqueueTarget!=(command.Operation==Operation.AttackTarget) ||
+                EnqueueAppend!=command.Append || unitCommand!=(IntPtr)(EnqueueTarget?19:810))
+                throw new Exception("mismatched unit order and enqueue metadata");
+            return Commit(command,slot,unitCommand);
         }
         public CommandResult Commit(CommandEnvelope command,byte slot,IntPtr attack)
         {
@@ -2415,18 +2441,21 @@ static partial class TestCoopSession
         var attack=new CommandEnvelope{Targets=new ulong[]{42},Target=71,Operation=Operation.AttackTarget};
         foreach(string fault in new[]{"hidden","removed","dead","late-fog","full","reused","wrong-type","invalid-hp","ok",
             "missing-hp","wrong-copy","parent","prefab","not-unit","changed","factory-change","friendly","convert","despawn",
-            "attack-group","attack-kind","attack-generation","attack-skill","attack-x","attack-z"})
+            "attack-group","attack-kind","attack-generation","attack-skill","attack-x","attack-z",
+            "queue-empty","queue-mode","queue-target"})
         {
             var d=Native.Active=new Driver(true){ Enemy=true, CombatFault=fault, Hidden=fault=="hidden", Missing=fault=="removed",
                 HideAfterPrepare=fault=="late-fog", Full=fault=="full", BadRaw=fault=="reused", BadBox=fault=="wrong-type",
                 EnemyHp=fault=="dead"?0:fault=="invalid-hp"?float.NaN:100 };
             var roster=new BattleUnits(true,21,facts,d,()=>{},()=>d.Pointer);
-            bool badCommand=fault.StartsWith("attack-",StringComparison.Ordinal);
+            bool badQueue=fault.StartsWith("queue-",StringComparison.Ordinal);
+            bool badCommand=badQueue || fault.StartsWith("attack-",StringComparison.Ordinal);
             if(badCommand)
             {
                 try{roster.Commit(attack,1);throw new Exception("accepted malformed attack");}
                 catch(InvalidOperationException ex)
-                {Check(ex.Message=="Native attack readback mismatch","reject native factory mismatch "+fault);}
+                {Check(ex.Message==(badQueue?"Native enqueue readback mismatch":"Native attack readback mismatch"),
+                    "reject native factory mismatch "+fault);}
             }
             else if(fault=="reused" || fault=="wrong-type" || fault=="missing-hp" || fault=="wrong-copy" ||
                 fault=="parent" || fault=="prefab" || fault=="not-unit" || fault=="changed" || fault=="factory-change")
@@ -2447,7 +2476,7 @@ static partial class TestCoopSession
                     fault=="despawn" || fault=="convert")?1:0),"no premature queue write or pin leak "+fault);
         }
         foreach(string issue in new[]{"full","blocked","prepare","changed","target","skill","kind","group",
-            "vector0","vector1","vector2","vector3"})
+            "vector0","vector1","vector2","vector3","queue-empty","queue-mode","queue-target"})
         {
             var d=Native.Active=new Driver(true){TownTest=true,Enemy=true,MoveFault=issue};
             var order=new CommandEnvelope{Operation=Operation.Move,Targets=new ulong[]{42},X=3,Z=-8,
@@ -2466,7 +2495,8 @@ static partial class TestCoopSession
                 {
                     try{roster.Commit(order,1);throw new Exception("bad native movement");}
                     catch(InvalidOperationException e)
-                    {Check(e.Message=="Native movement readback mismatch","movement factory rejects "+issue);}
+                    {Check(e.Message==(issue.StartsWith("queue-",StringComparison.Ordinal)?
+                        "Native enqueue readback mismatch":"Native movement readback mismatch"),"movement factory rejects "+issue);}
                 }
             }
             Check(Native.Pins==0 && d.FormationOrders==0 && d.MoveCopies==(early?0:1),

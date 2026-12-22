@@ -19,7 +19,7 @@ namespace DnoCoop.Il2Cpp
         int lines, bytes, skipped;
         // Denied UI gestures must not consume the allowance for valid
         // confirmations and receipts during the same ten-second window.
-        readonly int[] samples=new int[31];
+        readonly int[] samples=new int[32];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";
@@ -111,6 +111,8 @@ namespace DnoCoop.Il2Cpp
                     case "Lobby closed or changed before world transfer":
                     case "Host changed during capture": reason="launch-party-lost";break;
                     case "对局交接中断，联机后端不可用。": reason="launch-backend-lost";break;
+                    case "Native enqueue construction failed": reason="order-mode-create";break;
+                    case "Native enqueue readback mismatch": reason="order-mode-readback";break;
                     case "Guest advanced before launch": reason="guest-early-step";break;
                     case "Guest launch schema mismatch": reason="guest-schema-mismatch";break;
                     case "Conflicting guest frame": reason="guest-frame-conflict";break;

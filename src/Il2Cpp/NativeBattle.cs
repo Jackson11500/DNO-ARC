@@ -440,10 +440,41 @@ namespace DnoCoop.Il2Cpp
                 using(var direction=Field(move.Value,"direction","Unity.Mathematics.float2"))
                     if(Read(direction.Value,"x")!=order.DirectionX || Read(direction.Value,"y")!=order.DirectionZ)
                         throw new InvalidOperationException("Native movement readback mismatch");
-                check();
-                if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
-                return world.Commit(order,slot,move.Value);
+                using(var enqueue=N.CreateEnqueue(order.Append,kind,P.Zero))
+                {
+                    VerifyEnqueue(enqueue.Value,order.Append,kind,0);
+                    check();
+                    if(currentWorld()!=owner || !roster.ValidTargets(order))return Reject(ResultCode.InvalidTarget);
+                    return SubmitQueue(order,slot,roster,move.Value,enqueue.Value);
+                }
             }
+        }
+
+        static void VerifyEnqueue(P enqueue,bool append,string operation,ulong token)
+        {
+            const string kind="Utility.EnumsStorage.UnitQueueCommandType";
+            using(var has=Field(enqueue,"HasCommand","System.Boolean"))
+            using(var add=Field(enqueue,"IsEnqueue","System.Boolean"))
+            using(var target=Field(enqueue,"CommandTarget",Entity))
+            using(var action=Field(enqueue,"CommandType",kind))
+            using(var source=Field(enqueue,"SourceSkill",SkillType))
+            {
+                P integer=N.Class("System.Int32");
+                if(!N.Bool(has.Value) || N.Bool(add.Value)!=append ||
+                    N.ReadUInt64(N.Field(target.Value,"m_RawData"))!=token ||
+                    N.Int(N.ExactObject(N.Field(action.Value,"value__"),integer))!=N.EnumInt(kind,operation) ||
+                    N.Int(N.ExactObject(N.Field(source.Value,"value__"),integer))!=N.EnumInt(SkillType,"None"))
+                    throw new InvalidOperationException("Native enqueue readback mismatch");
+            }
+        }
+
+        CommandResult SubmitQueue(CommandEnvelope order,byte slot,BattleUnits roster,P unit,P enqueue)
+        {
+            var result=world.CommitQueued(order,slot,unit,enqueue);
+            if(roster.Trace!=null && roster.Trace.Sample(31))
+                roster.Trace.Event("host-unit-queue",new {slot,order.Sequence,op=(int)order.Operation,
+                    mode=(int)order.Mode,append=order.Append,count=order.Targets.Length,code=(int)result.Code,result.Applied});
+            return result;
         }
 
         // Verify the returned value before lending it to the host queue.
@@ -478,11 +509,15 @@ namespace DnoCoop.Il2Cpp
                 using(var attack=new N.Ref(N.CreateAttack(group,actor.Value,point.Value)))
                 {
                     VerifyQueue(attack.Value,group,token,"Attack",x,z);
-                    check();
-                    if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
-                        !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))
-                        return Reject(ResultCode.InvalidTarget);
-                    return world.Commit(order,slot,attack.Value);
+                    using(var enqueue=N.CreateEnqueue(order.Append,"Attack",actor.Value))
+                    {
+                        VerifyEnqueue(enqueue.Value,order.Append,"Attack",token);
+                        check();
+                        if(!actor.Current() || !actor.Has(Enemy) || !roster.ValidTargets(order) ||
+                            !world.Targetable(order.Target,roster.UnitGeneration(order.Target)))
+                            return Reject(ResultCode.InvalidTarget);
+                        return SubmitQueue(order,slot,roster,attack.Value,enqueue.Value);
+                    }
                 }
             }
         }

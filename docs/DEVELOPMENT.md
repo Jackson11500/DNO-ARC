@@ -38,11 +38,13 @@ NativeCallbacks 在 Unity 主线程为每次交接建立一张进程内回调表
 
 ConstructionBuildCommand 只在最终确认时用本机 ConstructionSystem 的 Single 模式、_buildingObjectId 和 _constructionEntity 的 ObjectId、Orientation 构造请求，另读原事件的地面位置。忽略与建造无关的旧选择。免费、延迟取消、已销毁或类型不符的预览、缺少位置或特殊布局不按普通请求提交。房主和客机均由房主进程按原规则报价和结算。日志 placement-captured 只记录确认序号、城镇版本、帧号、建筑编号和方向。placement-unavailable 表示预览不适用，placement-contract 和 placement-changed 表示原版结构或所属关系异常。-ProcessPair 对照双方预览、交叉拆除、费用与返还。该路径假设原版确认点存在有效的预览实体和上述组件。尚未证实客机隔离后原版能维护预览，也未接入真实游戏的确认拦截和建造执行。
 
-NativeMapWorld.Connect 通过 NativeGameHooks 为每个原版来源构造一个本局专用 Listener。客机依次绑定 RunGame 前、托管更新前、非托管更新前、资源载入前、导航完成后、系统准备后、世界载入完成后、确认输入。房主只绑定确认输入。INativeGamePort.Subscribe 需要把 Listener 接到已安装的实际调用点，ReadHook 必须回读该调用点正在使用的 Listener。ReadSites 独立读取这些调用点的实际方法与本地实参尺寸。不从收到的地址构造委托。每次订阅后回读八个位置，对照原方法、本地参数大小、本局代次及回调。任何丢失、串位或安装失败在 hook-install-failed- 后标出出错的位置。未全部就绪不转发。
+NativeMapWorld.Connect 通过 NativeGameHooks 为每个原版来源构造一个本局专用 Listener。客机依次绑定 RunGame 前、托管更新前、非托管更新前、资源载入前、导航完成后、系统准备后、世界载入完成后、确认输入。房主只绑定确认输入。游戏端只接收本机原生值。INativeGamePort.Producers 提供同一组 Cdecl Inspect、Attach、Detach 函数。Listener 留在本模块内，直至原版回调全部退出。Inspect 一次回读已安装的原版方法、实际实参尺寸、输入拦截状态和各个调用点的订阅值。不从收到的地址构造委托。每次订阅后回读八个位置，对照原方法、本地参数大小、本局代次及回调。任何丢失、串位或安装失败在 hook-install-failed- 后标出出错的位置。未全部就绪不转发。
 
-原版来源在本机 Unity 线程通过 Listener.Address 同步调用。签名按 NativeCallbacks 中的 Dispatch、Update、Mapping、Command 和 Cdecl，首项为本局代次，之后提供实际世界、方法和当前原始参数。Target 仅用于对照本局委托，不能绑定为调用入口。每个地址的委托从订阅前保留到全部来源断开且回读为空，即使安装中途有位置丢失也不能提前释放。确认返回 Queued 或 Suppressed，均不得放行客机本地指令。只在持有映射、系统句柄或确认事件期间借用实参。退出先关闭转发，再等在途调用退出，交由来源断开所有位置，回读空表后才释放。本局来源首次触发记录 producer-enter- 加位置名，绑定和释放分别记 producers-bound、producers-released。双进程用合成来源在垃圾回收后通过 calli 按 Cdecl 调用本模块的本地入口，覆盖反向进入 CoreCLR 的过程。独立帧调度测试保留从本地回调地址取委托的路径。尚无实机原版方法拦截安装及登记，以上均无法证明游戏已在这些位置产生回调。
+NativeProducers 只接受受信任的本机安装代码提供的有类型函数。仅支持 x64 和版本 1，按 8 字节对齐。Inspect(int schema, int bytes, out NativeProducerState state) 接收 408 字节结构，首两个 int 为版本和输入拦截状态，其后为 NativeSites 和按 NativeHookPoint 顺序排列的八个订阅值。Attach(int schema, int bytes, ref NativeProducerSlot slot) 接收 40 字节结构，依次为本局代次、世界、方法、本模块提供的受保护入口、实参字节数、位置编号。只能复制该值，未订阅位置全部为零。前两个操作成功返回 1。Detach(int schema, ulong generation, IntPtr world) 只撤销匹配的本局，尚有调用返回 0，排空返回 1，回读全空后才可释放。撤销完成后禁止调用旧地址。此协议只在本进程使用。合成来源通过 Cdecl 调用验证双向传参，实际游戏调用点仍待安装。
 
-Connect 后、Arm 前以及运行中核对 ReadCallbacks 的本机实装回读，包括方法、实参尺寸、世界代次和每一项回调地址。失败看 callback-registration-mismatch，成功看 callbacks-verified。根回调恢复后才能 Disconnect，要求所有在途回调结束并读回空表，等待期间保留委托并记录一次 callbacks-draining。取消等待时不能重新访问已释放的调度。原版安装器尚未接通。TestCoopSession 的 frames 检查安装错位、房主与客机延迟撤销和回读失败。未覆盖 IL2CPP 到 CoreCLR 的跨运行时调用。
+原版来源在本机 Unity 线程通过订阅值的 Address 同步调用。签名按 NativeCallbacks 中的 Dispatch、Update、Mapping、Command 和 Cdecl，首项为本局代次，之后提供实际世界、方法和当前原始参数。Target 仅用于对照本局委托，不能绑定为调用入口。每个地址的委托从订阅前保留到全部来源断开且回读为空，即使安装中途有位置丢失也不能提前释放。确认返回 Queued 或 Suppressed，均不得放行客机本地指令。只在持有映射、系统句柄或确认事件期间借用实参。退出先关闭转发，再等在途调用退出，交由来源断开所有位置，回读空表后才释放。本局来源首次触发记录 producer-enter- 加位置名，绑定和释放分别记 producers-bound、producers-released。双进程用合成来源在垃圾回收后通过 calli 按 Cdecl 调用本模块的本地入口，覆盖反向进入 CoreCLR 的过程。独立帧调度测试保留从本地回调地址取委托的路径。尚无实机原版方法拦截安装及登记，以上均无法证明游戏已在这些位置产生回调。
+
+Connect 后、Arm 前以及运行中核对 ReadCallbacks 的本机实装回读，包括方法、实参尺寸、世界代次和每一项回调地址。失败看 callback-registration-mismatch，成功看 callbacks-verified。根回调恢复后才能 Disconnect，要求所有在途回调结束并读回空表，等待期间保留委托并记录一次 callbacks-draining。取消等待时不能重新访问已释放的调度。原版安装器尚未接通。TestCoopSession 的 frames 检查安装错位、房主与客机延迟撤销和回读失败。尚未在游戏中验证 IL2CPP 到 CoreCLR 的跨运行时调用。
 
 ### 两端的原版单位和建筑目录
 

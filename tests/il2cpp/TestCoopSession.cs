@@ -3796,6 +3796,7 @@ static partial class TestCoopSession
             Run(2,"claim-guest-partial");
             Run(2,"claim-guest-displaced");
             Run(2,"claim-guest-table");
+            foreach(string issue in new[]{"world","generation","entry","size","empty"})Run(2,"claim-guest-slot-"+issue);
             Run(2,"schedule-host-drain");
             Run(2,"schedule-guest-drain");
             Run(2,"running-host-unloading");

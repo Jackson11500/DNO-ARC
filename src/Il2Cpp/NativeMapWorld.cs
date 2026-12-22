@@ -16,15 +16,9 @@ namespace DnoCoop.Il2Cpp
     // and ECS operations. It cannot choose a world, a map or a launch tick.
     internal interface INativeGamePort : INativeGameplay
     {
-        // Read the independently installed hooks, not method metadata.
-        // A missing producer or an inactive filter must clear its site.
-        NativeSites ReadSites();
-        // Subscribe only to an already installed local producer. ReadHook
-        // reads the listener used by that actual producer, null if detached.
-        NativeGameHooks.Listener ReadHook(NativeHookPoint point);
-        void Subscribe(NativeGameHooks.Listener listener);
-        bool Disconnect(NativeLaunch launch);
-        bool InputIntercepted {get;}
+        // The producer functions belong to the current game process and
+        // remain stable through disconnect. Read obtains live site state.
+        NativeProducers Producers {get;}
         bool DecoderVerified {get;}
         bool CaptureContractVerified {get;}
         bool OwnsWorld {get;}
@@ -136,7 +130,7 @@ namespace DnoCoop.Il2Cpp
         public INativeGameplay Gameplay {get{return port;}}
         public NativeWorldBinding WorldBinding {get{return binding;}}
         public INativeReplicaHooks ReplicaHooks {get{return host?null:this;}}
-        public bool InputIntercepted {get{return Registered && port.InputIntercepted && sites.Same(port.ReadSites());}}
+        public bool InputIntercepted {get{return Registered && hooks.Ready(sites);}}
         public bool DecoderVerified {get{return !stopping && Live && !port.Unloaded && port.DecoderVerified;}}
         public bool CaptureContractVerified {get{return host && DecoderVerified && port.CaptureContractVerified;}}
         public bool Unloaded {get{return Owner && port.Unloaded;}}

@@ -523,7 +523,8 @@ static partial class TestCoopSession
             var partial=d.ReadCallbacks();
             Check(pending && d.Installs==5 && d.DrainAttempts==1 && d.Stopped==1 &&
                 RootDispatch.Active==null && d.WorldBinding.Root.Value!=IntPtr.Zero &&
-                pendingMap!=null && !pendingMap.Mapped(d.Pointer,pendingMap.Method,(IntPtr)956,IntPtr.Zero,0) &&
+                !pendingMap.Empty && ((NativeCallbacks.Mapping)d.TestNativeDelivery(NativeHookPoint.AfterNavigations))(
+                    d.Generation,d.Pointer,pendingMap.Method,(IntPtr)956,IntPtr.Zero,0)==0 &&
                 partial.RunGame!=IntPtr.Zero && partial.Mapped!=IntPtr.Zero &&
                 partial.Prepared==IntPtr.Zero && partial.Confirm==IntPtr.Zero,
                 "partial guest registration holds callbacks and cannot start "+fault);
@@ -537,6 +538,14 @@ static partial class TestCoopSession
             pending=match.Poll(4,true,false);
             Check(d.Launch!=null && d.DrainAttempts==1 && RootDispatch.Active==null &&
                 d.ReadCallbacks().Same(default(NativeCallbackTable)),"wrong original method prevents arming");
+        }
+        else if(fault.StartsWith("claim-guest-slot-",StringComparison.Ordinal))
+        {
+            d.SlotFault=fault.Substring("claim-guest-slot-".Length);
+            pending=match.Poll(4,true,false);
+            Check(d.Installs==5 && d.DrainAttempts==1 && d.Started==0 && d.Loads==0 &&
+                RootDispatch.Active==null && d.ReadCallbacks().Same(default(NativeCallbackTable)),
+                "reject displaced native mapping slot and drain "+d.SlotFault);
         }
         else if(fault=="claim-guest-table")
         {
@@ -835,18 +844,76 @@ static partial class TestCoopSession
 
         // The fake engine supplies source slots only. Production code owns
         // registration, signature checks, dispatch, readback and retirement.
-        readonly NativeGameHooks.Listener[] sources=new NativeGameHooks.Listener[8];
+        readonly NativeProducerSlot[] sources=new NativeProducerSlot[8];
         bool Connected {get{return Launch!=null && Launch.Game is NativeMapWorld;}}
-        public NativeGameHooks.Listener ReadHook(NativeHookPoint point){return sources[(int)point];}
-        public void Subscribe(NativeGameHooks.Listener listener)
+        public NativeProducerSlot ReadHook(NativeHookPoint point){return sources[(int)point];}
+        NativeProducers producers;
+        readonly Delegate[] exports=new Delegate[3];
+        internal string SlotFault;
+        internal bool DrainBlocked;
+        public NativeProducers Producers
         {
-            var owner=listener.Owner;
+            get
+            {
+                if(producers!=null)return producers;
+                exports[0]=new NativeProducers.Inspect(Inspect);
+                exports[1]=new NativeProducers.Attach(Attach);
+                exports[2]=new NativeProducers.Detach(Detach);
+                producers=new NativeProducers((NativeProducers.Inspect)InvokeExport(exports[0]),
+                    (NativeProducers.Attach)InvokeExport(exports[1]),(NativeProducers.Detach)InvokeExport(exports[2]));
+                return producers;
+            }
+        }
+        static Delegate InvokeExport(Delegate export)
+        {
+            return Bridge(export.GetType(),Marshal.GetFunctionPointerForDelegate(export),"Fixture"+export.GetType().Name);
+        }
+        int Inspect(int schema,int bytes,out NativeProducerState state)
+        {
+            state=default(NativeProducerState);
+            if(schema!=1 || bytes!=408)return -1;
+            try
+            {
+                state.Schema=1;
+                state.InputFiltered=InputIntercepted?1:0;
+                state.Sites=ReadSites();
+                state.RunGame=sources[0];state.Managed=sources[1];state.Unmanaged=sources[2];
+                state.Pickables=sources[3];state.Mapped=sources[4];state.Prepared=sources[5];
+                state.Finished=sources[6];state.Confirm=sources[7];
+                return 1;
+            }
+            catch{return -1;}
+        }
+        int Attach(int schema,int bytes,ref NativeProducerSlot slot)
+        {
+            if(schema!=1 || bytes!=40 || slot.Generation!=Generation || slot.World!=Pointer ||
+                slot.Address==IntPtr.Zero || slot.Method==IntPtr.Zero)return -1;
+            try {Subscribe(slot);return 1;}
+            catch{return -1;}
+        }
+        int Detach(int schema,ulong generation,IntPtr world)
+        {
+            if(schema!=1 || generation!=Generation || world!=Pointer)return -1;
+            try
+            {
+                if(SlotFault==null && !sources[7].Empty && Installs==(Host?1:8))
+                {
+                    var confirm=(NativeCallbacks.Command)TestNativeDelivery(NativeHookPoint.Confirm);
+                    DrainBlocked=confirm(Generation,Pointer,sources[7].Method,(IntPtr)(Host?972:12),IntPtr.Zero,0)==0;
+                }
+                return Disconnect(Match.Launch)?1:0;
+            }
+            catch{return -1;}
+        }
+        void Subscribe(NativeProducerSlot listener)
+        {
+            var owner=Match.Launch;
             var point=listener.Point;
             if(RootDispatch.Active!=null || !WorldBinding.Matches() || Started!=0 || Loads!=0 ||
                 owner.Game.WorldBinding!=WorldBinding || owner.WorldSequence!=Generation || Stopped!=0)
                 throw new Exception("registration outside a clean handoff");
             if(Installs==0)BindLaunch(owner,true);
-            if(owner!=Launch || owner.CallbacksInstalled || ReadHook(point)!=null ||
+            if(owner!=Launch || owner.CallbacksInstalled || !ReadHook(point).Empty ||
                 (Host?point!=NativeHookPoint.Confirm || Installs!=0:(int)point!=Installs))
                 throw new Exception("invalid installer phase");
             sources[(int)point]=listener;
@@ -855,7 +922,12 @@ static partial class TestCoopSession
             if(point==NativeHookPoint.AfterNavigations)
             {
                 if(FailMappingInstall)throw new InvalidOperationException("mapping attachment interrupted");
-                if(DropManagedDuringInstall)sources[(int)NativeHookPoint.BeforeManaged]=null;
+                if(DropManagedDuringInstall)sources[(int)NativeHookPoint.BeforeManaged]=default(NativeProducerSlot);
+                if(SlotFault=="world")sources[4].World=(IntPtr)90;
+                if(SlotFault=="generation")++sources[4].Generation;
+                if(SlotFault=="entry")sources[4].Address=owner.Callbacks.Table.Mapped;
+                if(SlotFault=="size")++sources[4].ArgumentBytes;
+                if(SlotFault=="empty")sources[4].Address=IntPtr.Zero;
             }
             if(WrongTable && point==NativeHookPoint.AfterPrepare)
                 sources[(int)NativeHookPoint.AfterNavigations]=listener;
@@ -879,25 +951,30 @@ static partial class TestCoopSession
         // Marshal.GetDelegateForFunctionPointer on a managed thunk can just
         // return the original delegate. Use only our own fixture's live slot.
         readonly Delegate[] calls=new Delegate[8];
-        Delegate TestNativeDelivery(NativeHookPoint point)
+        internal Delegate TestNativeDelivery(NativeHookPoint point)
         {
             var listener=ReadHook(point);
-            if(listener==null || listener.Owner!=Launch || listener.Point!=point || listener.Address==IntPtr.Zero)
+            if(listener.Empty || listener.World!=Pointer || listener.Generation!=Generation ||
+                listener.Point!=point || listener.Address==IntPtr.Zero)
                 throw new Exception("unbound test producer");
             int index=(int)point;
             if(calls[index]!=null)return calls[index];
             Type signature=point==NativeHookPoint.Confirm?typeof(NativeCallbacks.Command):
                 point==NativeHookPoint.BeforeUnmanaged?typeof(NativeCallbacks.Update):
                 point==NativeHookPoint.AfterNavigations?typeof(NativeCallbacks.Mapping):typeof(NativeCallbacks.Dispatch);
+            return calls[index]=Bridge(signature,listener.Address,"Synthetic"+point);
+        }
+        static Delegate Bridge(Type signature,IntPtr address,string name)
+        {
             var parameters=signature.GetMethod("Invoke").GetParameters().Select(p=>p.ParameterType).ToArray();
-            var bridge=new DynamicMethod("Synthetic"+point,typeof(int),parameters);
+            var bridge=new DynamicMethod(name,typeof(int),parameters);
             var il=bridge.GetILGenerator();
             for(short i=0;i<parameters.Length;i++)il.Emit(OpCodes.Ldarg,i);
-            il.Emit(OpCodes.Ldc_I8,listener.Address.ToInt64());
+            il.Emit(OpCodes.Ldc_I8,address.ToInt64());
             il.Emit(OpCodes.Conv_I);
             il.EmitCalli(OpCodes.Calli,CallingConvention.Cdecl,typeof(int),parameters);
             il.Emit(OpCodes.Ret);
-            return calls[index]=bridge.CreateDelegate(signature);
+            return bridge.CreateDelegate(signature);
         }
 
         bool CallSite(NativeHookPoint point,IntPtr world,IntPtr method,IntPtr instance,IntPtr address)

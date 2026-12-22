@@ -5,12 +5,11 @@ using P=System.IntPtr;
 
 namespace DnoCoop.Il2Cpp
 {
-    // One listener per independently installed local producer. The producer
-    // holds this object, not a copy of the requested table. Never look up a
-    // launch through a static "current match" when a late call arrives.
+    // The managed listener roots its guarded entry. Only its value slot
+    // crosses the local ABI. Late calls cannot acquire a newer match.
     internal sealed class NativeGameHooks
     {
-        internal sealed class Listener
+        sealed class Listener
         {
             readonly NativeGameHooks hooks;
             internal readonly NativeHookPoint Point;
@@ -19,6 +18,7 @@ namespace DnoCoop.Il2Cpp
             internal readonly NativeLaunch Owner;
             // Address is the guarded C ABI entry for the local producer.
             // Target is only for comparison against the launch's rooted table.
+            internal readonly NativeProducerSlot Slot;
             internal readonly P Address,Target;
             readonly Delegate handler,ingress;
             bool reported;
@@ -52,6 +52,8 @@ namespace DnoCoop.Il2Cpp
                 else throw new InvalidOperationException("Unknown native producer signature");
                 Address=Marshal.GetFunctionPointerForDelegate(ingress);
                 if(Address==P.Zero || Address==Target)throw new InvalidOperationException("Invalid producer entry");
+                Slot=new NativeProducerSlot{Generation=hooks.generation,World=hooks.origin,Point=point,
+                    Method=Method,Address=Address,ArgumentBytes=ArgumentBytes};
             }
 
             int FromDispatch(ulong generation,P world,P method,P instance)
@@ -89,8 +91,10 @@ namespace DnoCoop.Il2Cpp
                     world!=hooks.origin || method!=Method)return false;
                 try
                 {
-                    if(hooks.source.ReadHook(Point)!=this || hooks.source.WorldBinding!=Owner.WorldBinding ||
-                        !Owner.Callbacks.Table.Sites.Same(hooks.source.ReadSites()) || !hooks.live)
+                    var state=hooks.Inspect();
+                    if(hooks.owned[(int)Point]!=this || !Slot.Same(state.At(Point)) ||
+                        hooks.source.WorldBinding!=Owner.WorldBinding || state.InputFiltered!=1 ||
+                        !Owner.Callbacks.Table.Sites.Same(state.Sites) || !hooks.live)
                         throw new InvalidOperationException("Native listener displaced");
                     ++hooks.inside;
                     if(!reported)
@@ -150,6 +154,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         readonly int thread=Thread.CurrentThread.ManagedThreadId;
+        readonly NativeProducers producers;
         readonly INativeGamePort source;
         readonly ulong generation;
         readonly P origin;
@@ -163,6 +168,8 @@ namespace DnoCoop.Il2Cpp
         internal NativeGameHooks(INativeGamePort source,NativeWorldBinding binding)
         {
             this.source=source;
+            producers=source.Producers;
+            Require(producers!=null);
             generation=binding.Generation;
             origin=binding.Root.Value;
             Require(generation!=0 && origin!=P.Zero && binding.Matches() && source.WorldBinding==binding);
@@ -174,11 +181,26 @@ namespace DnoCoop.Il2Cpp
                 throw new InvalidOperationException("Invalid game hook binding");
         }
 
-        P Read(NativeHookPoint point)
+        NativeProducerState Inspect()
         {
-            var listener=source.ReadHook(point);
-            if(listener==null)return P.Zero;
-            Require(listener==owned[(int)point] && listener.BelongsTo(this,point));
+            Require(source.Producers==producers);
+            var state=producers.Read();
+            Require(source.Producers==producers);
+            return state;
+        }
+
+        internal bool Ready(NativeSites sites)
+        {
+            var state=Inspect();
+            return state.InputFiltered==1 && sites.Same(state.Sites);
+        }
+
+        P Read(ref NativeProducerState state,NativeHookPoint point)
+        {
+            var slot=state.At(point);
+            if(slot.Empty)return P.Zero;
+            var listener=owned[(int)point];
+            Require(listener!=null && listener.BelongsTo(this,point) && listener.Slot.Same(slot));
             return listener.Target;
         }
 
@@ -188,18 +210,19 @@ namespace DnoCoop.Il2Cpp
         {
             if(thread!=Thread.CurrentThread.ManagedThreadId)
                 throw new InvalidOperationException("Callback readback on foreign thread");
+            var state=Inspect();
             var result=new NativeCallbackTable{
-                RunGame=Read(NativeHookPoint.BeforeRunGame),
-                Managed=Read(NativeHookPoint.BeforeManaged),
-                Unmanaged=Read(NativeHookPoint.BeforeUnmanaged),
-                Pickables=Read(NativeHookPoint.BeforePickables),
-                Mapped=Read(NativeHookPoint.AfterNavigations),
-                Prepared=Read(NativeHookPoint.AfterPrepare),
-                Finished=Read(NativeHookPoint.AfterWorldLoaded),
-                Confirm=Read(NativeHookPoint.Confirm)};
+                RunGame=Read(ref state,NativeHookPoint.BeforeRunGame),
+                Managed=Read(ref state,NativeHookPoint.BeforeManaged),
+                Unmanaged=Read(ref state,NativeHookPoint.BeforeUnmanaged),
+                Pickables=Read(ref state,NativeHookPoint.BeforePickables),
+                Mapped=Read(ref state,NativeHookPoint.AfterNavigations),
+                Prepared=Read(ref state,NativeHookPoint.AfterPrepare),
+                Finished=Read(ref state,NativeHookPoint.AfterWorldLoaded),
+                Confirm=Read(ref state,NativeHookPoint.Confirm)};
             if(!result.Same(default(NativeCallbackTable)))
             {
-                result.Sites=source.ReadSites();
+                result.Sites=state.Sites;
                 result.Generation=generation;
             }
             return result;
@@ -209,14 +232,14 @@ namespace DnoCoop.Il2Cpp
         {
             Require(!closing && !live && owner!=null && owner.WorldSequence==generation &&
                 owner.WorldBinding==source.WorldBinding && owner.WorldBinding.Matches() &&
-                (launch==null || launch==owner) && source.ReadHook(point)==null);
+                (launch==null || launch==owner) && Inspect().At(point).Empty);
             launch=owner;
             var listener=new Listener(this,owner,point);
             Require(owned[(int)point]==null && listener.Method==method &&
                 listener.ArgumentBytes==size && listener.Target==entry);
             owned[(int)point]=listener;
-            source.Subscribe(listener);
-            Require(source.ReadHook(point)==listener);
+            producers.Subscribe(listener.Slot);
+            Require(listener.Slot.Same(Inspect().At(point)));
         }
 
         internal void Activate(NativeLaunch owner)
@@ -231,7 +254,7 @@ namespace DnoCoop.Il2Cpp
             Require(owner!=null && (launch==null || launch==owner));
             closing=true;
             live=false;
-            if(inside!=0 || !source.Disconnect(owner) || !Snapshot().Same(default(NativeCallbackTable)))return false;
+            if(inside!=0 || !producers.Disconnect(generation,origin) || !Snapshot().Same(default(NativeCallbackTable)))return false;
             Array.Clear(owned,0,owned.Length);
             launch=null;
             owner.Report("producers-released");

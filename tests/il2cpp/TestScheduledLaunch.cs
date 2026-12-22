@@ -213,10 +213,10 @@ namespace DnoCoop.Il2Cpp
             return d.Started==1;
         }
         internal static bool TryConfirmFrozen(NativeWorldBinding binding,LobbySelection selected,int version,int cells,
-            Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision,IntPtr submitted,Action<string> wait)
+            Func<bool> frozen,Func<ulong?> completed,out ulong tick,out int revision,IntPtr submitted,Action<string> wait,Func<bool,bool> scenes)
         {
             var d=Native.Active;
-            if(submitted!=(IntPtr)961 || !d.Host || d.WorldBinding!=binding || !binding.Matches() || selected.Map!=-119 ||
+            if(scenes==null || submitted!=(IntPtr)961 || !d.Host || d.WorldBinding!=binding || !binding.Matches() || selected.Map!=-119 ||
                 selected.Difficulty!=5 || version!=14 || cells!=4 || !frozen() || completed()!=0UL)
                 throw new Exception("unexpected generation observation");
             tick=0;
@@ -397,6 +397,21 @@ static partial class TestCoopSession
                         DeniedSchedule(()=>poll(),"paired scene drift "+fault);
                     }
                 }
+            }
+        }
+        {
+            var d=new Driver(true,true){Stream=5,GameScene=true,CurrentBoundary=RootBoundary.Initialization};
+            using(d.WorldBinding)
+            {
+                var scenes=new NativeGameScenes();
+                Func<bool,bool> poll=pending=>scenes.HostPending(pending,d.WorldBinding,stage=>{});
+                Check(poll(true),"host observes original scene exit");
+                d.Stream=6;
+                Check(poll(true),"host does not dispatch scene system while awaiting exit");
+                d.Stream=0;d.LeftLoader=true;
+                Check(!poll(false) && !d.SceneQuery && d.ExtraSceneUpdates==0,"host observes completed exit");
+                d.Stream=6;
+                DeniedSchedule(()=>poll(true),"unobserved host scene cannot authorize a freeze");
             }
         }
         Check(Native.Pins==0,"all loader and world handles released");
@@ -731,7 +746,7 @@ static partial class TestCoopSession
         internal bool SceneQuery,GameScene,HudScene,LeftLoader,QueryUnload,ParallelHud;
         internal int SceneCount(string name)
         {
-            if(Host || CurrentBoundary!=RootBoundary.Initialization || LocalSteps!=0 || SceneQuery)
+            if(CurrentBoundary!=RootBoundary.Initialization || !Host && LocalSteps!=0 || SceneQuery)
                 throw new Exception("scene counts outside guest load");
             if(name.EndsWith(".LoadSceneData"))return Stream==1 || Stream==3 || Stream==7?(LoaderFault=="transition-overlap"?2:1):0;
             if(name.EndsWith(".UnloadSceneData"))return Stream==5 || Stream==7?1:0;

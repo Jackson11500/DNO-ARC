@@ -17,6 +17,7 @@ namespace DnoCoop.Il2Cpp
         readonly Func<IntPtr> submittedSettings;
         readonly Action<string,Exception> progress;
         readonly Action<string> waiting;
+        readonly Func<bool,bool> scenes;
         string lastWait;
         int transitions;
         readonly int owner = Thread.CurrentThread.ManagedThreadId;
@@ -30,7 +31,7 @@ namespace DnoCoop.Il2Cpp
 
         internal HostFrameGate(NativeWorldBinding binding, LobbySelection selected,
             int saveVersion, int fogCells, Func<bool> inputsBlocked, Action<string> log, Func<bool> inputIntercepted=null,
-            Func<IntPtr> submittedSettings=null,Action<string,Exception> progress=null)
+            Func<IntPtr> submittedSettings=null,Action<string,Exception> progress=null,Func<bool,bool> scenes=null)
         {
             if (binding == null || !binding.Matches() || selected == null || inputsBlocked == null ||
                 binding.Generation == 0 || saveVersion <= 0 || fogCells <= 0 || fogCells > 4194304)
@@ -47,6 +48,7 @@ namespace DnoCoop.Il2Cpp
             this.inputIntercepted = inputIntercepted;
             this.submittedSettings = submittedSettings;
             this.progress=progress;
+            this.scenes=scenes;
             waiting=WaitChanged;
             // Session shutdown can dispose its own binding before Unity has
             // published the restored player loop. Keep a separate pin through
@@ -129,7 +131,7 @@ namespace DnoCoop.Il2Cpp
             int current;
             bool ready = HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
                 () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
-                out tick,out current,Settings(),waiting);
+                out tick,out current,Settings(),waiting,scenes);
             Require(SchedulingFrozen);
             if (!ready)
             {
@@ -149,7 +151,7 @@ namespace DnoCoop.Il2Cpp
             int current;
             Require(HostReadiness.TryConfirmFrozen(binding,selected,saveVersion,fogCells,
                 () => SchedulingFrozen, () => SchedulingFrozen ? (ulong?)steps : null,
-                out tick,out current,Settings(),waiting) && SchedulingFrozen && tick == steps && current == revision);
+                out tick,out current,Settings(),waiting,scenes) && SchedulingFrozen && tick == steps && current == revision);
             confirmed = true;
             return true;
         }

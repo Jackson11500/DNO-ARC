@@ -289,7 +289,26 @@ namespace DnoCoop.Il2Cpp
                 Reject("ambiguous host during load",()=>HostReadiness.HasRunningGame(b));
                 Native.Fault="BeginGameWorldUnloadingSingleton";
                 Reject("unload cannot release simulation",()=>HostReadiness.HasRunningGame(b));
+                Native.Fault="UnloadSceneData";
+                string reason=null;
+                Check(!HostReadiness.TryConfirmFrozen(b,Selection(),32,81,()=>true,()=>0UL,out tick,out v,
+                    Native.Submitted,r=>reason=r,pending=>pending) && reason=="scene-exit" && tick==0 && v==0,
+                    "submitted scene exit defers capture");
+                Reject("wrong scene target",()=>HostReadiness.TryRead(b,Selection(),32,81,out v,
+                    Native.Submitted,null,pending=>false));
+                Reject("foreign scene submission",()=>HostReadiness.TryRead(b,Selection(),32,81,out v,
+                    Native.Default,null,pending=>true));
+                Native.Fault="UnloadSceneInProgress";
+                Check(!HostReadiness.TryRead(b,Selection(),32,81,out v,Native.Submitted,null,pending=>pending),
+                    "original scene exit in progress");
                 Native.Fault="no menu";
+                int confirmed=0;
+                Check(HostReadiness.TryConfirmFrozen(b,Selection(),32,81,()=>true,()=>0UL,out tick,out v,
+                    Native.Submitted,null,pending=>{++confirmed;return pending;}) && confirmed==2 && v==219,
+                    "verify completed scene on both freeze observations");
+                Reject("drift during scene check",()=>HostReadiness.TryRead(b,Selection(),32,81,out v,
+                    Native.Submitted,null,pending=>{++Native.Revision;return false;}));
+                Native.Revision=219;
                 Check(HostReadiness.TryConfirmFrozen(b,Selection(),32,81,()=>true,()=>0UL,out tick,out v,Native.Submitted) &&
                     tick==0 && v==219 && Native.Pins==1,"matches the submitted host settings after menu destruction");
                 Reject("foreign wrapper after menu destruction",()=>HostReadiness.TryRead(b,Selection(),32,81,out v,Native.Default));

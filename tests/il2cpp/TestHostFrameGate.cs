@@ -94,7 +94,7 @@ namespace DnoCoop.Il2Cpp
         internal static Action DuringProbe;
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection selected,
             int saveVersion, int fogCells, Func<bool> frozen, Func<ulong?> completed,
-            out ulong tick, out int version,IntPtr submitted,Action<string> wait)
+            out ulong tick, out int version,IntPtr submitted,Action<string> wait,Func<bool,bool> scenes)
         {
             if (binding != Expected || !Selection.Same(selected) || saveVersion != 32 ||
                 fogCells != 81 || !frozen() || completed() != 0UL)

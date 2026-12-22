@@ -170,7 +170,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         static bool Observe(NativeWorldBinding binding, LobbySelection selected, int version, int cells,
-            out int revision, P submitted,Action<string> wait)
+            out int revision, P submitted,Action<string> wait,Func<bool,bool> scenes)
         {
             revision = 0;
             var counts = Contract();
@@ -200,10 +200,22 @@ namespace DnoCoop.Il2Cpp
                     counts.Count(manager, Single + "BeginMapEditorWorldLoadingSingleton")==0 &&
                     counts.Count(manager, Single + "BeginGameWorldUnloadingSingleton")==0,
                     "editor or unload requested");
-                Require(counts.Count(manager, Raw + "UnloadSceneData") == 0 &&
-                    counts.Count(manager, Raw + "UnloadSceneInProgress") == 0 &&
-                    counts.Count(manager, Raw + "LoadData") == 0 && !N.Alive(N.Field(loader, "_loadData")),
-                    "unloading or loading an existing world");
+                Require(counts.Count(manager, Raw + "LoadData") == 0 && !N.Alive(N.Field(loader, "_loadData")),
+                    "loading an existing world");
+                int exits=counts.Count(manager,Raw+"UnloadSceneData");
+                int leaving=counts.Count(manager,Raw+"UnloadSceneInProgress");
+                Require(exits>=0 && leaving>=0 && (long)exits+leaving<=1,"ambiguous scene exit");
+                bool unloading=exits+leaving!=0;
+                if(scenes!=null)
+                {
+                    Require(submitted!=P.Zero && N.Field(loader,"_currentSettings")==submitted,"foreign scene owner");
+                    bool pending=scenes(unloading);
+                    Require(binding.Matches() && N.ValueCall(manager,"get_World")==world &&
+                        N.Int(N.ValueCall(manager,"get_Version"))==before &&
+                        N.Field(loader,"_currentSettings")==submitted,"scene owner changed");
+                    if(pending)return WaitingFor(wait,"scene-exit");
+                }
+                Require(!unloading,"unverified scene exit");
                 if (counts.Count(manager, Raw + "LoadSceneData") != 0 ||
                     counts.Count(manager, Raw + "LoadSceneInProgress") != 0) return WaitingFor(wait,"scene");
                 P save = Existing(world, Save);
@@ -225,7 +237,7 @@ namespace DnoCoop.Il2Cpp
         }
 
         internal static bool TryRead(NativeWorldBinding binding, LobbySelection expected,
-            int saveVersion, int fogCells, out int entityVersion, P submitted=default(P),Action<string> wait=null)
+            int saveVersion, int fogCells, out int entityVersion, P submitted=default(P),Action<string> wait=null,Func<bool,bool> scenes=null)
         {
             entityVersion = 0;
             Require(binding != null && binding.Matches() && binding.Generation != 0, "stale binding or wrong thread");
@@ -236,7 +248,7 @@ namespace DnoCoop.Il2Cpp
                 "expected a new human endless selection");
             var selected = expected.Freeze();
             int revision;
-            bool ready = Observe(binding, selected, saveVersion, fogCells, out revision,submitted,wait);
+            bool ready = Observe(binding, selected, saveVersion, fogCells, out revision,submitted,wait,scenes);
             Require(binding.Matches() && selected.Same(expected), "binding or selection changed");
             if (ready) entityVersion = revision;
             return ready;
@@ -248,7 +260,7 @@ namespace DnoCoop.Il2Cpp
         // completed logical tick. Never substitute wall time or a Unity frame.
         internal static bool TryConfirmFrozen(NativeWorldBinding binding, LobbySelection expected,
             int saveVersion, int fogCells, Func<bool> schedulingFrozen, Func<ulong?> completedTick,
-            out ulong tick, out int entityVersion, P submitted=default(P),Action<string> wait=null)
+            out ulong tick, out int entityVersion, P submitted=default(P),Action<string> wait=null,Func<bool,bool> scenes=null)
         {
             tick = 0;
             entityVersion = 0;
@@ -261,9 +273,9 @@ namespace DnoCoop.Il2Cpp
             Require(before.Value != ulong.MaxValue, "invalid logical tick");
             Require(binding.Matches() && selected.Same(expected), "changed at first freeze callback");
             int first, second;
-            if (!TryRead(binding, selected, saveVersion, fogCells, out first,submitted,wait)) return false;
+            if (!TryRead(binding, selected, saveVersion, fogCells, out first,submitted,wait,scenes)) return false;
             Require(schedulingFrozen() && completedTick() == before &&
-                TryRead(binding, selected, saveVersion, fogCells, out second,submitted) && second == first &&
+                TryRead(binding, selected, saveVersion, fogCells, out second,submitted,null,scenes) && second == first &&
                 completedTick() == before && schedulingFrozen() && binding.Matches() && selected.Same(expected),
                 "freeze changed during observation");
             // A callback can itself cross into the engine. Close the sample

@@ -117,6 +117,15 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // On the host, Unity owns scene dispatch. Only start tracking when
+        // we see an unload at the end of this submitted game. Keep watching
+        // through the last completion even after both ECS requests disappear.
+        internal bool HostPending(bool unloading,NativeWorldBinding binding,Action<string> report)
+        {
+            if(!unloading && entering.Target==0 && leaving.Target==0 && done==0)return false;
+            return Pending(binding,report);
+        }
+
         internal bool Pending(NativeWorldBinding binding,Action<string> report)
         {
             Require(binding.Matches(),"binding");

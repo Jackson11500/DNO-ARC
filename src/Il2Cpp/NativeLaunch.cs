@@ -404,8 +404,13 @@ namespace DnoCoop.Il2Cpp
                 cells=schema.FogCells;
                 Require(ContentReady() && Menu==menu && version>0 && cells>0 && cells<=4194304);
                 CheckSelection();
-                if(host)authority=new HostFrameGate(binding,selected,version,cells,ContentReady,log,
-                    ()=>game.WorldBinding==binding && game.InputIntercepted,()=>NativeStart.SubmittedSettings(selected),Report);
+                if(host)
+                {
+                    var scenes=new NativeGameScenes();
+                    authority=new HostFrameGate(binding,selected,version,cells,ContentReady,log,
+                        ()=>game.WorldBinding==binding && game.InputIntercepted,()=>NativeStart.SubmittedSettings(selected),Report,
+                        unloading=>scenes.HostPending(unloading,binding,phase=>Report(phase)));
+                }
                 else guest.Arm();
                 installed=true;
                 Report("registered");

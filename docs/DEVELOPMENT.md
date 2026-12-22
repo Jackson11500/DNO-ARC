@@ -128,6 +128,8 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 ## 移动、攻击移动和巡逻
 
+单兵直接点地时若原版未给出编队预览，双方从本机已绑定的存活友军读取当前分组，并再次核对实体代次。单人宽度和人数均为 1，密度暂用 0.5，待实机核对。拖拽朝向、多选和未解析的分组不做推断。双进程回归在冻结时依次从双方原版命令替身点地，恢复后房主按最后接受的目标推进替身坐标，客机仅接收。该检查未覆盖原生寻路、入队作业或游戏界面的实际输入拦截。
+
 三种原版指令分别使用 ForceMove、AttackInMove、Patrol 枚举，沿用 Replace、Append 和 Limited 模式。双方可以交叉指挥同一编队。房主在 PrepareMovement 中检查队列容量和可达性并取得原版组号，再用 UnitQueueCommand.Create 末尾两个参数都为 float2 的重载生成命令值。回读组号、类型、None 技能、空实体、目的地和拖拽朝向。准备与构造后都复核队伍成员和编队分组，再交 Commit。仍需游戏适配器提供真实队列、导航与执行，枚举含义、原版寻路和编队效果待实测。
 
 按玩家和序号对照 movement-submit 与 movement-commit，另有 tick、模式、位置、方向、分组数和结果。日志独立限频。异常查 movement-create 和 movement-readback。-Scenario input 模拟原版工厂返回错误和中途换组。-Scenario production 在三端逐项比对 12 次指令的来源和参数，包含房主拒绝的编队不匹配请求。

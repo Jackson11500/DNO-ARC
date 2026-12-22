@@ -412,6 +412,13 @@ namespace DnoCoop.Il2Cpp
                         key=="UnitCommands.UnitMoveCommand"?Operation.Move:Operation.AttackMove;
                     input.Movement(c);
                     c.Mode=input.Mode();
+                    if(c.Formation==null)
+                    {
+                        if(input.Target!=0 || input.Direction!=P.Zero || c.Targets==null || c.Targets.Length!=1)
+                            return null;
+                        c.Formation=units.SingleFormation(c.Targets[0]);
+                        if(c.Formation==null)return null;
+                    }
                     return c;
                 case "UnitCommands.UnitAttackCommand":
                     c.Operation=Operation.AttackTarget;c.Target=input.Target;c.Mode=input.Mode();return c;

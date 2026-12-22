@@ -17,7 +17,9 @@ namespace DnoCoop.Il2Cpp
         readonly uint epoch, revision;
         readonly int map, difficulty;
         int lines, bytes, skipped;
-        readonly int[] samples=new int[26];
+        // Denied UI gestures must not consume the allowance for valid
+        // confirmations and receipts during the same ten-second window.
+        readonly int[] samples=new int[28];
         long nextWindow=10000, phaseStart;
         FileStream stream;
         string stage="open";

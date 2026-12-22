@@ -653,6 +653,19 @@ namespace DnoCoop.Il2Cpp
             }
         }
 
+        // A plain ground click on one unit may carry no formation preview.
+        // There is no row spacing to infer. Resolve the group locally and
+        // still require the authoritative roster to match it at commit.
+        internal FormationPlan SingleFormation(ulong id)
+        {
+            if(!Live(id,false))return null;
+            ulong token=units[id].Token;
+            int group=world.FormationGroupFor(id,token);
+            if(group==0 || !Live(id,false) || units[id].Token!=token)return null;
+            return new FormationPlan{Width=1,ReferenceCount=1,Density=.5f,
+                Groups=new[]{new FormationGroup{ObjectId=group}}};
+        }
+
         internal bool ValidTargets(CommandEnvelope order)
         {
             // Garrison shares the unit checks. TownSession alone validates

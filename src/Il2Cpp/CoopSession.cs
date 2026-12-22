@@ -667,9 +667,9 @@ namespace DnoCoop.Il2Cpp
             }
             finally
             {
-                if(deferred && trace.Sample(19))trace.Event("ui-confirm",new { key,input.Serial,input.TownRevision,
+                if(deferred && trace.Sample(accepted?19:26))trace.Event("ui-confirm",new { key,input.Serial,input.TownRevision,
                     current=town.Revision,op,queued=accepted,reason,depth=controls.Count });
-                if((!deferred || !accepted) && trace.Sample(5))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
+                if((!deferred || !accepted) && trace.Sample(accepted?5:27))trace.Event("ui-command",new { key,input.Serial,input.TownRevision,reason,
                     current=town.Revision,op,accepted,deferred,sequence=op!=0 && accepted?orders.SubmittedSequence:0UL });
                 CheckInputSource(deferred);
             }
@@ -945,7 +945,7 @@ namespace DnoCoop.Il2Cpp
                 if(accepted && command!=null)TraceMovement(command,trace.Slot,orders.SubmittedSequence,null);
                 if(item.Serial!=0)
                 {
-                    if(trace.Sample(5))trace.Event("ui-command",new { key=item.Key,item.Serial,TownRevision=item.Revision,
+                    if(trace.Sample(accepted?5:27))trace.Event("ui-command",new { key=item.Key,item.Serial,TownRevision=item.Revision,
                         current=town.Revision,op=command==null?0:(int)command.Operation,accepted,deferred=true,
                         reason=accepted?null:"refused",sequence=command!=null && accepted?orders.SubmittedSequence:0UL });
                 }

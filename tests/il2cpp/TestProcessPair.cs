@@ -32,6 +32,8 @@ static partial class TestCoopSession
             Wait(()=>d.Quotes>=2,tick);
             Check(d.TownWrites==1 && d.Buildings[151].Orientation==2 && d.Stock[1]==20 && d.Stock[2]==6,
                 "guest built once, second quote refused at insufficient stock");
+            // A plain single-unit click carries no dragged formation.
+            Click(d,d.Input("UnitCommands.UnitMoveCommand",42,0,13,4),tick);
             d.CountOnDemolition=19;
             var undo=d.Input("BuildingDestroyCommand",151);
             Click(d,undo,tick);
@@ -64,7 +66,7 @@ static partial class TestCoopSession
             (d.Host?d.CountWrites==0:d.CountWrites==2 && d.Census.SequenceEqual(new[]{19,14,4,88})) &&
             (d.Host?d.HudWrites==0:d.HudWrites==5 && d.Hud.Take(6).SequenceEqual(d.Stock) &&
                 d.Hud.Skip(6).SequenceEqual(new[]{100,150,2,3,4,5,6,7})) &&
-            d.Results.Count==(d.Host?2:3) && d.Results.TrueForAll(r=>r.Player==(d.Host?0:1)),
+            d.Results.Count==3 && d.Results.TrueForAll(r=>r.Player==(d.Host?0:1)),
             "both builders share two charges and refunds without advancing tick zero");
         if(!d.Host)
         {
@@ -74,6 +76,11 @@ static partial class TestCoopSession
         Wait(()=>d.Primary==2,tick);
         Check(d.Paused && d.LocalSteps==0 && (d.Host?d.PreferenceWrites==1 && d.Preferences==0:
             d.PreferenceWrites==0 && d.Preferences==2),"guest sets strongest on shared unit while paused");
+        if(d.Host)Wait(()=>d.FormationOrders==2,tick);
+        else Click(d,d.Input("UnitCommands.UnitMoveCommand",42,0,83,4),tick);
+        if(!d.Paused || d.Position!=3 || d.LocalSteps!=0 ||
+            (d.Host?d.MoveCopies!=2 || d.MovePoint[0]!=83:d.MoveCopies!=0))
+            throw new Exception("move must replace the previous order without moving while paused");
         d.TownTest=false;
     }
 
@@ -143,7 +150,7 @@ static partial class TestCoopSession
             }
             Wait(()=>session.TimeState.Version==2 && !d.Paused,tick);
             Check(session.TimeState.Speed==2 && d.SavedSpeed==953 && d.SavedLast==953,"authoritative speed reached peer");
-            if(host) { d.Born=true;d.Position=83;d.Hp=40;d.Sample=2; }
+            if(host) { d.Born=true;d.Hp=40;d.Sample+=2; }
             else
             {
                 Wait(()=>d.EnemySamples>0 && d.Position==83 && d.Hp==40,tick);
@@ -152,7 +159,8 @@ static partial class TestCoopSession
             }
             Wait(()=>session.TimeState.Version==3 && d.Paused && !session.AligningPause,tick);
             ulong stopped=launch.CompletedTick;
-            Check(stopped>0 && d.SavedSpeed==951 && d.SavedLast==953 && d.Enemy && d.EnemyHp==100,"paused at host tick "+stopped);
+            Check(stopped>0 && d.SavedSpeed==951 && d.SavedLast==953 && d.Enemy && d.EnemyHp==100 &&
+                d.Position==83 && (host?d.MarchSteps==5:d.MarchSteps==0),"paused at host tick "+stopped);
             if(!host)
             {
                 var attack=d.Input("UnitCommands.UnitAttackCommand",42);

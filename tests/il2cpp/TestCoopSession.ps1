@@ -405,7 +405,7 @@ $code=$LASTEXITCODE
 $lines|Tee-Object -FilePath $result
 if($code -ne 0 -or !($lines -match '^Runtime 8\.0\.') -or !($lines -match '^Checks passed [1-9][0-9]*$')){throw 'Session verification failed'}
 if($ProcessPair) {
-    if(!($lines -match '^Guest checks passed 26$') -or !($lines -match '^Checks passed 18$')){
+    if(!($lines -match '^Guest checks passed 28$') -or !($lines -match '^Checks passed 20$')){
         throw 'Missing independent process assertions'
     }
     $aligned=@()
@@ -550,12 +550,22 @@ if($ProcessPair) {
             if($confirmed[$i].line -ge $ui[$i].line){throw "Late $role confirmation"}
         }
         if(@($ui|Where-Object {$_.data.reason -eq 'replay'}).Count -ne 1 -or
-            $accepted.Count -ne $(if($role -eq 'guest'){10}else{2}) -or
+            $accepted.Count -ne $(if($role -eq 'guest'){11}else{3}) -or
             @($ui|Where-Object {$_.data.reason -eq 'stale-target'}).Count -ne $(if($role -eq 'guest'){1}else{0}) -or
             ($role -eq 'guest' -and (@($accepted|Where-Object {$_.data.key -eq 'TimeControlCommand'}).Count -ne 4 -or
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitAttackCommand' -and $_.data.sequence -gt 0}).Count -ne 1 -or
                 @($accepted|Where-Object {$_.data.key -eq 'UnitCommands.UnitSwitchStateCommand'}).Count -ne 2))){
             throw "Missing $role input dispatch or replay protection"
+        }
+        $moves=@($rows|Where-Object action -eq 'movement-submit')
+        $orders=@($rows|Where-Object action -eq 'movement-commit')
+        if($moves.Count -ne 1 -or $moves[0].data.tick -ne 0 -or $moves[0].data.targets -ne 1 -or
+            $moves[0].data.X -ne $(if($role -eq 'guest'){83}else{13}) -or $moves[0].data.Z -ne 4 -or
+            $moves[0].data.groups -ne 1 -or $orders.Count -ne $(if($role -eq 'guest'){0}else{2}) -or
+            ($role -eq 'host' -and (($orders.data.player -join ',') -ne '0,1' -or
+                ($orders.data.X -join ',') -ne '13,83' -or
+                @($orders|Where-Object {$_.data.applied -ne 1 -or $_.data.tick -ne 0}).Count))){
+            throw "Wrong $role shared movement before resume"
         }
         $buildings=@($rows|Where-Object action -eq 'frozen-buildings-verified')
         $catalog=@($rows|Where-Object action -eq 'building-catalog-verified')

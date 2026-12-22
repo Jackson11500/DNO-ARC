@@ -1377,6 +1377,12 @@ static partial class TestCoopSession
         Check(h.LastUnit.Operation==Operation.ToggleHold && h.LastUnit.Mode==CommandMode.Replace,"immediate hold");
         Click(d[2],d[2].Input("UnitCommands.UnitToggleHoldCommand",42,1),poll);
         Check(h.LastUnit.Operation==Operation.QueueHold && h.LastUnit.Append,"queued hold from guest");
+        var noPreview=d[1].Input("UnitCommands.UnitMoveCommand",42,0,32,3);
+        noPreview.Direction=(P)67;
+        NoClick(d[1],noPreview,poll,"a drag still requires the actual formation");
+        var noGroup=h.Input("UnitCommands.UnitMoveCommand",0,0,32,3);
+        noGroup.Selection=new ulong[]{420,42};
+        NoClick(h,noGroup,poll,"do not invent rows for several units");
         var marching=d[1].Input("UnitCommands.UnitMoveCommand",0,2,32,3);
         marching.Selection=new ulong[]{420,42};
         marching.Formation=move.Formation;

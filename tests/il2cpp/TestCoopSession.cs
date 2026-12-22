@@ -705,6 +705,14 @@ static partial class TestCoopSession
             if(Skip)return false;
             LocalSteps+=ExtraStep ? 2UL : 1UL;
             Tick=LocalSteps;
+            if(MarchDestination.HasValue)
+            {
+                if(!Host || !Released || Paused)throw new Exception("unowned synthetic movement");
+                Position=Math.Min(Position+16,MarchDestination.Value);
+                ++MarchSteps;
+                ++Sample;
+                if(Position==MarchDestination.Value)MarchDestination=null;
+            }
             if(Strike){Strike=false;EnemyHp-=25;}
             if(PendingHeal>0){Hp=Math.Min(100,Hp+15);++HealTicks;--PendingHeal;Sample++;}
             return true;
@@ -893,7 +901,8 @@ static partial class TestCoopSession
         {
             return Host && Enemy && id==71 && generation==EnemyToken && !Hidden;
         }
-        public int MoveCopies;
+        public int MoveCopies,MarchSteps;
+        internal float? MarchDestination;
         public string MoveAction,MoveFault;
         public float[] MovePoint;
         public bool MovedGroup;
@@ -933,7 +942,18 @@ static partial class TestCoopSession
                 return new CommandResult{Code=ResultCode.Committed,Applied=command.Targets.Length};
             }
             if(Host && TownTest && attack==(IntPtr)810 && Protocol.RequiresFormation(command.Operation))
-                return UnitOrder(command);
+            {
+                if(Match==null)return UnitOrder(command);
+                var plan=command.Formation;
+                if(!Paused || !command.Targets.SequenceEqual(new ulong[]{42}) || command.Operation!=Operation.Move ||
+                    command.Mode!=CommandMode.Replace || plan.ReferenceCount!=1 || plan.Width!=1 ||
+                    plan.Groups.Length!=1 || plan.Groups[0].ObjectId!=17 || slot!=FormationOrders ||
+                    MovePoint[0]!=(slot==0?13:83) || MovePoint[1]!=4 || MovePoint[2]!=0 || MovePoint[3]!=0)
+                    throw new Exception("unexpected single-unit order");
+                ++FormationOrders;
+                MarchDestination=MovePoint[0];
+                return new CommandResult{Code=ResultCode.Committed,Applied=1};
+            }
             if(Host && TownTest && attack==IntPtr.Zero && (command.Operation==Operation.ToggleHold ||
                 command.Operation==Operation.QueueHold || command.Operation==Operation.Stop))return UnitOrder(command);
             if(Host && TownTest && command.Operation==Operation.AttackPoint && SiegeReady &&

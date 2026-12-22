@@ -195,10 +195,15 @@ namespace DnoCoop.Il2Cpp
                 Version == revision);
             if (!restoring) CheckGame();
         }
-        static void CheckGame()
+        void CheckGame()
         {
             P menu = N.Static(Menu,"get_Instance");
-            Require(N.Alive(menu) && N.Bool(N.Field(menu,"inGame")) && !N.Bool(N.Field(menu,"inMapEditor")));
+            // The original menu may die when its scene is replaced. A
+            // living menu or editor always takes precedence over old pins.
+            if(N.Alive(menu))
+                Require(N.Bool(N.Field(menu,"inGame")) && !N.Bool(N.Field(menu,"inMapEditor")));
+            else
+                Require(fence.OwnsMappedGame(SequenceNumber));
         }
         void Prepared()
         {

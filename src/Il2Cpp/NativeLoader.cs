@@ -22,7 +22,11 @@ namespace DnoCoop.Il2Cpp
         P origin,target;
         ulong handle;
         bool calling,admitted,failed,closed,stepped,finished,reported;
-        bool starting,startAdmitted,startHeld;
+        bool starting,startAdmitted,startHeld,mapped;
+        internal bool Mapped
+        {
+            get { return owner==Thread.CurrentThread.ManagedThreadId && mapped && !failed && !closed; }
+        }
         P startWorld,startLoader;
 
         internal NativeLoader(NativeWorldBinding binding,Func<RootBoundary,bool> allowed,Action<string> report)
@@ -184,8 +188,9 @@ namespace DnoCoop.Il2Cpp
             Event(sender,"mapping",()=>{
                 Require(mapping!=P.Zero,"empty-mapping");
                 callbacks.AfterLoadNavigations(binding.Generation,mapping,capture);
-                report("loader-mapped");
             });
+            mapped=true;
+            report("loader-mapped");
         }
 
         internal void AfterPrepareSystems(P sender)

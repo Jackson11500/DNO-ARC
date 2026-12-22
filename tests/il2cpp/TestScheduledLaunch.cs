@@ -30,10 +30,17 @@ namespace DnoCoop.Il2Cpp
         internal int ManagedCount {get{return world.ManagedCount;}}
         internal int UnmanagedCount {get{return world.UnmanagedCount;}}
         internal void CompleteAllTrackedJobs(){world.CompleteAllTrackedJobs();}
-        internal ReplicaSystem[] Snapshot(){return world.Snapshot();}
+        internal ReplicaSystem[] Snapshot()
+        {
+            if(!fence.OwnsMappedGame(fence.Binding.Generation) ||
+                fence.OwnsMappedGame(fence.Binding.Generation+1))
+                throw new Exception("loader proof unavailable after menu release");
+            return world.Snapshot();
+        }
         internal ReplicaSystem IdentifyUpdate(IntPtr origin,IntPtr value,bool managed)
         {
-            if(origin!=fence.Binding.Root.Value || fence.BoundaryId!=0 || AtBoundary)
+            if(origin!=fence.Binding.Root.Value || fence.BoundaryId!=0 || AtBoundary ||
+                !fence.OwnsMappedGame(fence.Binding.Generation))
                 throw new Exception("display on a mutation boundary");
             return world.Systems.Single(row=>row.Managed==managed && row.Handle==(ulong)(long)value);
         }

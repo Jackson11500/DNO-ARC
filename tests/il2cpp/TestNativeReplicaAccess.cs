@@ -123,7 +123,7 @@ namespace DnoCoop.Il2Cpp
         {
             if (name == "get_DefaultGameObjectInjectionWorld") return (P)(Fault == "world" ? 9 : 1);
             if (name == "CurrentThreadIsMainThread") return Flag(Fault != "thread");
-            if (name == "get_Instance") return (P)6;
+            if (name == "get_Instance") return Fault=="no-menu"?P.Zero:(P)6;
             throw new Exception(name);
         }
         internal static P StaticField(string type, string name)
@@ -251,7 +251,8 @@ namespace DnoCoop.Il2Cpp
         public bool ManagedHookReady { get; set; }
         public bool HookReady { get; set; }
         public ulong BoundaryId { get; set; }
-        internal ulong Confirmed;
+        internal ulong Confirmed,Mapped;
+        public bool OwnsMappedGame(ulong generation){return Mapped==generation;}
         internal int Resolutions;
         internal int NativeWrites {get{return N.NativeWrites;}}
         internal IReplicaWorld Access;
@@ -362,10 +363,15 @@ namespace DnoCoop.Il2Cpp
                 f.ManagedHookReady = false; Reject(w.CompleteAllTrackedJobs,"missing managed hook"); f.ManagedHookReady = true;
                 f.InputFiltered = false; Reject(w.CompleteAllTrackedJobs,"input unfiltered"); f.InputFiltered = true;
                 f.BoundaryId = 0; Reject(w.CompleteAllTrackedJobs,"no boundary"); f.BoundaryId = 7;
-                N.Game = false; Reject(w.CompleteAllTrackedJobs,"menu");
+                f.Mapped=w.SequenceNumber;
+                N.Game = false; Reject(w.CompleteAllTrackedJobs,"menu despite mapped game");
                 f.Confirmed = w.SequenceNumber; Reject(w.CompleteAllTrackedJobs,"unload before isolation");
                 f.Confirmed = 0; N.Game = true;
-                N.Editor = true; Reject(w.CompleteAllTrackedJobs,"editor"); N.Editor = false;
+                N.Editor = true; Reject(w.CompleteAllTrackedJobs,"editor despite mapped game"); N.Editor = false;
+                N.Fault="no-menu";
+                f.Mapped=w.SequenceNumber+1;
+                Reject(w.CompleteAllTrackedJobs,"missing menu with another map");
+                f.Mapped=w.SequenceNumber;
                 bool blocked = false;
                 var thread = new Thread(() => {
                     try { w.CompleteAllTrackedJobs(); }
@@ -375,6 +381,9 @@ namespace DnoCoop.Il2Cpp
                 Check(blocked && N.Jobs == 0 && N.Writes == 0,"no jobs outside approved boundary");
                 w.CompleteAllTrackedJobs();
                 var s = Wanted(f,22);
+                f.Mapped=0;
+                Reject(()=>w.ReadEnabled(s),"lost mapping after menu destruction");
+                N.Fault="";
                 Reject(() => w.WriteEnabled(new ReplicaSystem(s.World+1,s.Handle,true,s.Assembly,s.FullName),false),"foreign generation");
                 Reject(() => w.WriteEnabled(new ReplicaSystem(s.World,s.Handle,false,s.Assembly,s.FullName),false),"wrong system kind");
                 Reject(() => w.ReadEnabled(new ReplicaSystem(s.World,s.Handle,true,"Other",s.FullName)),"foreign assembly");
@@ -427,6 +436,11 @@ namespace DnoCoop.Il2Cpp
                 var worker=new Thread(()=>{try{update();}catch(InvalidOperationException){blocked=true;}});
                 worker.Start(); worker.Join();
                 Check(blocked,"worker cannot dispatch");
+                N.Fault="no-menu";
+                Reject(update,"no menu or mapped world");
+                f.Mapped=f.Binding.Generation;
+                update();
+                N.Fault="";
                 N.Editor=true; Reject(update,"editor"); N.Editor=false;
                 N.Game=false; Reject(update,"menu"); N.Game=true;
                 f.InputFiltered=false; Reject(update,"input filter lost"); f.InputFiltered=true;

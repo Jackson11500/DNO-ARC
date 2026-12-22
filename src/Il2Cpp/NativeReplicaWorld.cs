@@ -79,6 +79,15 @@ namespace DnoCoop.Il2Cpp
         public int Version {get{return access.Version;}}
         public int ManagedCount {get{return access.ManagedCount;}}
         public int UnmanagedCount {get{return access.UnmanagedCount;}}
+        public bool OwnsMappedGame(ulong generation)
+        {
+            // Access already verifies the default world, raw sequence, live
+            // system generation and the independent hooks on every entry.
+            return IsMainThread && generation==SequenceNumber && Installed && LifecycleHooksReady &&
+                launch.Loader.Mapped && launch.Session!=null && launch.Session.WorldSubmitted &&
+                !launch.Faulted && !game.Unloaded && game.OwnsWorld && (!applied || hooks.BoundToHost);
+        }
+
         public bool Unloaded(ulong generation)
         {
             return generation==SequenceNumber && Installed && (hooks.Unloaded(generation) || launch.CancelledInMenu);

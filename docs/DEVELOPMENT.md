@@ -134,6 +134,10 @@ FrozenVisibility 在原生世界冻结后等待 FogMapDynamicDependency 完成�
 
 确认开局时先核对冻结帧和原版 elapsedTime，再回读 timeSpeed 与 lastTimeSpeed。只有客机运行了原版启动、模拟步数仍为零、时间和世界均未漂移，且速度仍是已识别枚举时，才允许修复被原版重设的暂停。只重写一次并立即核对。房主偏移、客机时间推进或读回失败时中止，不发 Ready。opening-pause-verified 的 restored 区分是否补写，失败查 opening-pause-failed 与 skill-clock-failed。-Scenario timer 覆盖重设速度、重设时间和写入未生效。重设条件是假设，实际是否发生仍待观察。
 
+## 原菜单销毁后的客机隔离
+
+原菜单存在时继续检查 inGame 和 inMapEditor。菜单已销毁时，必须已提交本次地图，并在 LoadNavigations 返回后成功复制本机实体映射、再次核对本次 LoadData 才能访问系统。每次还检查本地代次、客机身份、卸载状态、世界归属和各项拦截。映射之前先出现 PrepareSystems 仍会停止，需要实测顺序。已通过 TestNativeReplicaAccess 和双进程合成回环。
+
 ## 同一世界中的对局切换
 
 Unity 的默认世界可能跨地图复用。客机通知启动完成前、双方开始处理对局前、每次模拟边界处理排队指令前和房主执行一步后，检查本端原版游戏是否仍有效。EntityManager.Version 变化时重新读取唯一的 GameRunningSingleton，核对完整实体代次和 BeginGameWorldUnloadingSingleton。两端编号各自保存，不互相比较。丢失本局后队列失效，关停时不得向替代世界补写暂停。首次绑定记录 running-world-bound，异常记录 running-world-lost 或 unexpected-unload。仍需实测原版在过场、暂停和载入完成后是否保持同一运行实体。

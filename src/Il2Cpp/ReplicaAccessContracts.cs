@@ -13,6 +13,7 @@ namespace DnoCoop.Il2Cpp
         bool InputFiltered { get; }
         ulong BoundaryId { get; }
         bool Unloaded(ulong generation);
+        bool OwnsMappedGame(ulong generation);
     }
 
     // The native ISystem interceptor must acquire a fresh boxed SystemHandle

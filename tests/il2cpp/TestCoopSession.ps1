@@ -1,5 +1,5 @@
 param([string]$Members='', [switch]$ProcessPair, [switch]$Handoff, [switch]$Commands,
-    [ValidateSet('fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
+    [ValidateSet('spells','fog','selection','pickup','market','skills','heal','pings','disband','defense','input','production')]
     [string]$Scenario)
 $ErrorActionPreference='Stop'
 $repo=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -43,6 +43,7 @@ $opts+=Join-Path $repo 'src\Il2Cpp\TownSession.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\NativeTown.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownProduction.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownMarket.cs'
+$opts+=Join-Path $repo 'src\Il2Cpp\TownSpells.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownPickup.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\TownGarrison.cs'
 $opts+=Join-Path $repo 'src\Il2Cpp\VisibilitySession.cs'
@@ -62,6 +63,7 @@ $opts+=Join-Path $PSScriptRoot TestPings.cs
 $opts+=Join-Path $PSScriptRoot TestHealing.cs
 $opts+=Join-Path $PSScriptRoot TestSkills.cs
 $opts+=Join-Path $PSScriptRoot TestMarket.cs
+$opts+=Join-Path $PSScriptRoot TestSpells.cs
 $opts+=Join-Path $PSScriptRoot TestPickup.cs
 $opts+=Join-Path $PSScriptRoot TestSelection.cs
 $result=Join-Path $out $(if($Members){'metadata.txt'}else{'result.txt'})
@@ -175,6 +177,18 @@ if($Members){
         'UnityEngine.UI|UnityEngine.EventSystems.EventSystem|static method|get_current|0|UnityEngine.EventSystems.EventSystem',
         'UnityEngine.UI|UnityEngine.EventSystems.EventSystem|method|get_currentSelectedGameObject|0|UnityEngine.GameObject',
         'UnityEngine.UIModule|UnityEngine.Canvas|method|get_renderMode|0|UnityEngine.RenderMode',
+        'DNO.Main|Systems.GameStateSystems.GameState|field|SpellsSettingSingleton||Components.SingletonComponents.SpellsSettingSingleton',
+        'DNO.Main|Systems.GameStateSystems.CommonState|field|activeSpellType||Utility.EnumsStorage.SpellType',
+        'DNO.Main|Utility.EnumsStorage.SpellType|field|value__||System.Byte',
+        'DNO.Main|Utility.EnumsStorage.SpellType|field|Meteorite||Utility.EnumsStorage.SpellType',
+        'DNO.Main|Utility.EnumsStorage.SpellType|field|Heal||Utility.EnumsStorage.SpellType',
+        'DNO.Main|Utility.EnumsStorage.SpellType|field|Summon||Utility.EnumsStorage.SpellType',
+        'DNO.Main|Utility.EnumsStorage.SpellType|field|DeathRay||Utility.EnumsStorage.SpellType',
+        'DNO.Main|Components.SingletonComponents.SpellsSettingSingleton|field|summonCount||System.Int32',
+        'DNO.Main|Components.SingletonComponents.SpellsSettingSingleton|field|healValue||System.Single',
+        'DNO.Main|Components.SingletonComponents.SpellsSettingSingleton|field|regenerationTime||System.Single',
+        'DNO.Main|Components.SingletonComponents.SpellsSettingSingleton|field|deathRayDamagePerSecond||System.Single',
+        'DNO.Main|Components.SingletonComponents.SpellsSettingSingleton|field|deathRayExplosionDamage||System.Single',
         'DNO.Main|Systems.GameStateSystems.GameState|field|CommonState||Systems.GameStateSystems.CommonState',
         'DNO.Main|Systems.GameStateSystems.CommonState|field|playableMapCellSize||System.Int32',
         'DNO.Main|Systems.GameStateSystems.CommonState|field|cellSize||System.Int32',
@@ -247,7 +261,7 @@ if($Members){
     }
     $source=[IO.File]::ReadAllText((Join-Path $repo 'src\Il2Cpp\NativeInput.cs'))
     $tags=[regex]::Matches([regex]::Match($source,'(?s)string\[\] Markers=\{(.+?)\};').Groups[1].Value,'"([A-Za-z.]+Command)"')
-    if($tags.Count -ne 36){throw 'Check native command marker coverage'}
+    if($tags.Count -ne 39){throw 'Check native command marker coverage'}
     $parents=[IO.File]::ReadAllLines((Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Members).Path) 'members.parents.tsv'))
     foreach($type in 'Unity.Entities:Unity.Entities.Prefab','Unity.Entities:Unity.Entities.EntityManager/EntityManagerDebug',
         'Unity.Entities:Unity.Entities.Disabled','DNO.Main:Components.Commands.CommandDataTag',

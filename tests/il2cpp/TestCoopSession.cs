@@ -46,6 +46,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static IntPtr Class(string type)
         {
+            if(type=="Utility.EnumsStorage.SpellType")return (IntPtr)624;
+            if(type=="Components.SingletonComponents.SpellsSettingSingleton")return (IntPtr)626;
             if(type==FogType)return (IntPtr)690;
             if(type=="UnityEngine.ComputeBuffer")return (IntPtr)691;
             if(type=="Unity.Jobs.JobHandle")return (IntPtr)680;
@@ -156,6 +158,7 @@ namespace DnoCoop.Il2Cpp
         {
             int v=(int)value;
             if((v==705 || v==706) && name=="m_RawData")return (IntPtr)(long)Active.Selected[v-705];
+            if(v==624 || v==626 || v==601 && name=="activeSpellType")return SpellField(v,name);
             if(v>=620 && v<=622)return MarketField(v,name);
             if(v>=110 && v<=121)return SkillField(v,name);
             if(v>=601 && v<=603)return PingField(v,name);
@@ -915,6 +918,8 @@ static partial class TestCoopSession
                     "corrupt display stops before resuming");
                 return;
             }
+            if(fault!=null && fault.StartsWith("spell",StringComparison.Ordinal))
+            {SpellPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("selection",StringComparison.Ordinal))
             {SelectionPlay(drivers,sessions,poll,fault);return;}
             if(fault!=null && fault.StartsWith("pickup",StringComparison.Ordinal))
@@ -1506,6 +1511,8 @@ static partial class TestCoopSession
 
     static void CommandScenarios(string focus)
     {
+        if(focus==null || focus=="spells")
+        {Run(3,"spells");Run(2,"spell-price");Run(2,"spell-missing");Run(2,"spell-wrong");}
         if(focus==null || focus=="selection")
         {Run(3,"selection");Run(2,"selection-length");Run(2,"selection-revision");}
         if(focus==null || focus=="pickup")

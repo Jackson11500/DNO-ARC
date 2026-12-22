@@ -8,9 +8,9 @@
 
 | 在仓库根目录执行 | 检查范围 |
 | --- | --- |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Scenario market` | 单项回归。可选 spells、fog、selection、pickup、market、skills、heal、pings、disband、defense、input、production。输出按项目名分目录。涉及驻军的治疗、解散、目标偏好会连跑共享的训练及驻防场景。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -Handoff` | 只跑调度、迷雾、部队和建筑交接的失败场景，包括提前绑定、取消、拦截丢失、世界变化、建筑替换、首批数据冲突。 |
-| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场、地面拾取和 J 标记专项。 |
+| `.\tests\il2cpp\TestCoopSession.ps1 -Commands` | 双端原版输入、无效命令、战斗目标、目标优先级、解散、生产、驻防、治疗、技能、市场、地面拾取、人类全局法术和 J 标记专项。 |
 | `.\tests\il2cpp\TestCoopSession.ps1 -ProcessPair` | 启动两个本机测试进程，客机通过 UDP 选图并开局，验证冻结、重建、首批城镇、暂停发令、恢复、单次伤害和退出。 |
 | `.\tests\il2cpp\TestCoopSession.ps1` | 会话改动跨多个系统时复查多人、城镇、战斗、控制和异常退出，包含上述交接失败场景。双进程另跑。 |
 
@@ -95,6 +95,14 @@
 两端以 Pickup 提交目标和选中部队，保留替换、追加和受限模式。原版队列已有同一目标时拒绝重复派遣，取消后任意队友可重新派遣。入队必须不改库存，只有后续房主模拟能触发正式删除和到账。按序号查看 `pickup-queue`，按城镇版本比对 `drop-publish`、`drop-apply` 和共享库存。队列回读或库存异常立即停止。
 
 仍须核对原版点物品时具体使用的命令，当前识别带实体目标的 UnitMoveCommand 和 UnitAttackCommand。原版按键、队列认领和取消的真实回调、自动拾取及动画未验证。开局 PickableResourcesSaveData 没有独立引用编号，实机还要绑定已加载物品并排除重复生成。客机不能运行 PickableResourceSystem。
+
+## 全局法术与队友共享操作
+
+双方从 CommonState.activeSpellType 按枚举名称读取陨石、治疗、召唤和死亡射线。SpellCastCommand 只提交地面坐标，不携带部队选择或价格。选择法术和预览不收费。死亡射线活动期间，暂按 SpellTargetMoveCommand 移动目标、再次确认固定和 SpellCancelCommand 取消处理。该对应关系和合法坐标仍须实机核验。射线的 Owner 只记录首次施放槽位，队友都能操作同一编号。固定后不接受拖动，结束的编号不得重用。旧页面、过期射线和重复请求在执行前挡住。
+
+游戏侧 CaptureTown 在可用时提供 GlobalSpellState 的初始状态，并在施放、控制、到期和科技变化时回报。新法术由房主 QuoteTown 核对解锁、状态、位置和真实价格，ExecuteTown 只执行一次。移动、固定和取消不带价格。房主核对共享库存变化及唯一状态回执，从 SpellsSettingSingleton 读取研究后的五个参数。死亡射线还核对新编号、坐标、固定状态和初始槽位。World 通道把状态与同版库存一起交给客机。查看 spell-commit、spell-publish、spell-apply、stock-mismatch 和 spell-settle。
+
+-Scenario spells 覆盖三人交叉操作、原版标签与枚举、资源不足、迟到取消、错误扣费和回执异常。测试使用替身报价与执行器。普通法术的扣费和状态回读不能证明实际伤害、治疗、召唤或特效生效。仍缺真实执行器、施法及结束时序、施法目标显示和场景对象绑定。
 
 ## 仍缺的原生适配
 

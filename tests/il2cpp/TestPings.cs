@@ -18,6 +18,7 @@ namespace DnoCoop.Il2Cpp
             if(type==FogType)return FogField(member);
             if(member=="Temp" && type=="Unity.Collections.AllocatorManager")return (P)653;
             if(member=="UIState" && type=="Systems.GameStateSystems.GameState")return (P)620;
+            if(member=="SpellsSettingSingleton" && type=="Systems.GameStateSystems.GameState")return (P)626;
             if(member=="CommonState" && type=="Systems.GameStateSystems.GameState")return (P)601;
             if(member=="PlayerInputState" && type=="Systems.InputSystems.PlayerInputSystem")return (P)602;
             throw new Exception(member);

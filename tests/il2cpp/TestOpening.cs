@@ -265,6 +265,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static byte ComponentByte(P v)
         {
+            if(v==(P)625)return (byte)EnumByte("Utility.EnumsStorage.SpellType",Active.SpellSelection);
             if(v==(P)623)return (byte)marketResource;
             if(v==(P)101 && Active.Host)return (byte)(7+(Active.Subject==42?Active.Primary:Active.Secondary));
             if(v!=(P)88 || Active.Subject!=57)throw new Exception("orientation");

@@ -90,6 +90,7 @@ namespace DnoCoop.Il2Cpp
                 // Command tags may have no storage. Read their type, never a
                 // component payload or an assumed offset for a zero-size tag.
                 P marker=P.Zero;
+                bool globalSpell=false;
                 if(components.Has(m,e,View)){reason="preview";return false;}
                 reason="ambiguous-command";
                 foreach(string key in NativeInput.Markers)
@@ -98,6 +99,7 @@ namespace DnoCoop.Il2Cpp
                     if(!components.Has(m,e,name))continue;
                     if(marker!=P.Zero)return false;
                     marker=N.Class(name);
+                    globalSpell=key.StartsWith("SpellCommands.",StringComparison.Ordinal);
                 }
                 if(marker==P.Zero){reason="unknown-command";return false;}
                 using(var debug=new N.Ref(N.ExactObject(N.ValueCall(m,"get_Debug"),N.Class(Debug))))
@@ -108,8 +110,10 @@ namespace DnoCoop.Il2Cpp
                 using(var target=Optional(m,debug.Value,e,Target))
                 {
                     reason="stale-selection";
-                    var selected=cmd.SelectionTokens;
-                    if(cmd.ReadSelected)
+                    // Ground spells do not consume any unit selection. A
+                    // retired unrelated soldier cannot retarget or block one.
+                    var selected=globalSpell?null:cmd.SelectionTokens;
+                    if(!globalSpell && cmd.ReadSelected)
                     {
                         if(selected!=null)return false;
                         if(selection==null)selection=new NativeSelection();
@@ -192,7 +196,8 @@ namespace DnoCoop.Il2Cpp
             "UnitCommands.UnitSwitchStateCommand","UnitCommands.UnitDisbandCommand","UnitCommands.UnitCastHealCommand",
             "UnitCommands.UnitAutoCastCommand","UnitCommands.UnitMassHealCommand","UnitCommands.UnitBerserkCommand",
             "UnitCommands.UnitRageCommand","UnitCommands.UnitLastStandCommand","UnitCommands.UnitSpeedsCommand",
-            "UnitCommands.UnitHorseDoseCommand","UnitCommands.UnitExplosiveArrowsCommand"
+            "UnitCommands.UnitHorseDoseCommand","UnitCommands.UnitExplosiveArrowsCommand",
+            "SpellCommands.SpellCastCommand","SpellCommands.SpellTargetMoveCommand","SpellCommands.SpellCancelCommand"
         };
 
         internal string Key()
@@ -330,6 +335,9 @@ namespace DnoCoop.Il2Cpp
             var m=new BuildingManagementRequest();
             switch(key)
             {
+                case "SpellCommands.SpellCastCommand":
+                case "SpellCommands.SpellTargetMoveCommand":
+                case "SpellCommands.SpellCancelCommand":return SpellInput(key,input);
                 case "MarketDealCommand":return MarketInput(c,input,false);
                 case "ToggleMarketDealRepeatStateCommand":return MarketInput(c,input,true);
                 case "ConstructionCommands.ConstructionBuildCommand":

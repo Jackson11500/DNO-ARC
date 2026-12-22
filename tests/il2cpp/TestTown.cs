@@ -24,6 +24,8 @@ namespace DnoCoop.Il2Cpp
         }
         internal static int EnumByte(string type,string name)
         {
+            if(type=="Utility.EnumsStorage.SpellType")
+                return 52+Array.IndexOf(new[]{"Meteorite","Heal","Summon","DeathRay","UndeadResurrection"},name);
             if(type=="Utility.EnumsStorage.ResourceType")return 30+Array.IndexOf(names,name);
             if(type=="Utility.EnumsStorage.UnitSearchFilter")
                 return name=="Ignore"?7:name=="Defend"?8:name=="DefendPriority"?9:-1;
@@ -357,6 +359,14 @@ static partial class TestCoopSession
             ++Quotes;
             Quote=new int[6];
             PeopleCost=0;
+            if(c.Operation==Operation.GlobalSpell)
+            {
+                if(c.Spell.Action!=SpellAction.Cast)return ResultCode.Committed;
+                if(c.Spell.X<0)return ResultCode.InvalidPosition;
+                Quote[5]=SpellCost;
+                price=new Native.Ref((P)50);
+                return ResultCode.Committed;
+            }
             if(c.Operation==Operation.Pickup)
                 return Drop!=null && c.Target==Drop.Id && !PickupHeld?ResultCode.Committed:ResultCode.InvalidTarget;
             if(c.Operation==Operation.Trade || c.Operation==Operation.SetMarketRepeat)
@@ -429,6 +439,7 @@ static partial class TestCoopSession
             if(!Host || !TownTest)throw new Exception("non-host execution");
             ++TownWrites;
             var result=new CommandResult{Code=ResultCode.Committed,Applied=1};
+            if(c.Operation==Operation.GlobalSpell)return ApplySpell(c,player);
             if(c.Operation==Operation.Pickup)
             {
                 ++PickupWrites;
@@ -552,6 +563,7 @@ static partial class TestCoopSession
                     p.Building=new BuildingRecord{ObjectId=330,Orientation=0,Children=new[]{new BuildingChildState()},
                         State=p.Building.State};
                 if(p.Pickable!=null)p.Pickable.Version=version;
+                else if(p.GlobalSpell!=null)p.GlobalSpell.Version=version;
                 else if(p.Market!=null)p.Market.Version=version;
                 else if(p.Building!=null)p.Building.State.Version=version;
                 else if(p.ResourceSource!=null)p.ResourceSource.Version=version;
@@ -588,6 +600,7 @@ static partial class TestCoopSession
                 }
                 else if(p.Kind==MessageKind.PickableDelete){Drop=null;++Gone;}
                 else if(p.Pickable!=null)Drop=p.Pickable;
+                else if(p.GlobalSpell!=null)Magic=p.GlobalSpell;
                 else if(p.Market!=null)Exchange=p.Market;
                 else if(p.ResourceSource!=null)SourceRemaining=p.ResourceSource.Amount;
                 else if(p.Spawn!=null)

@@ -122,7 +122,7 @@ namespace DnoCoop.Il2Cpp
 
         internal static bool Handles(Operation op)
         {
-            return op==Operation.Pickup || op==Operation.Trade || op==Operation.SetMarketRepeat ||
+            return op==Operation.GlobalSpell || op==Operation.Pickup || op==Operation.Trade || op==Operation.SetMarketRepeat ||
                 op==Operation.Build || op==Operation.Disband || op==Operation.ManageBuilding || Protocol.IsTraining(op) ||
                 Protocol.IsResearch(op) || op==Operation.SetRally || Protocol.IsGarrison(op) || op==Operation.SwapTowerSlots;
         }
@@ -159,6 +159,7 @@ namespace DnoCoop.Il2Cpp
             if(!host || !Ready)throw new InvalidOperationException("Unauthorized town mutation");
             check();
             if(revision-acknowledged>=Window || outbound.Count>=Limit-256)return Reject(ResultCode.QueueFull);
+            if(order.Operation==Operation.GlobalSpell)return SpellOrder(order,slot);
             if(order.Operation==Operation.Pickup)return Pickup(order,slot);
             if(order.Operation==Operation.Trade || order.Operation==Operation.SetMarketRepeat)return MarketOrder(order,slot);
             if(order.Operation==Operation.Disband)return Disband(order,slot);
@@ -442,7 +443,7 @@ namespace DnoCoop.Il2Cpp
                     trainers=trainers.Count, wood=stock.Values[5], stone=stock.Values[9], money=stock.Values[17] });
         }
 
-        void Publish(bool baseline,CommandEnvelope settlement=null)
+        void Publish(bool baseline,CommandEnvelope settlement=null,byte slot=0)
         {
             check();
             ulong next=checked(revision+1);
@@ -450,6 +451,11 @@ namespace DnoCoop.Il2Cpp
             foreach(var p in world.CaptureTown(baseline,next))
             {
                 Require(p!=null && IsTown(p) && p.Kind!=MessageKind.Resources && outbound.Count<Limit-1);
+                if(p.Kind==MessageKind.GlobalSpellState)
+                {
+                    Require(p.GlobalSpell!=null);
+                    NativeTown.ReadSpellSettings(p.GlobalSpell);
+                }
                 p.Epoch=epoch;
                 var bytes=Protocol.Encode(p,6);
                 changes.Add(Protocol.Decode(bytes,6));
@@ -458,7 +464,8 @@ namespace DnoCoop.Il2Cpp
             var stock=native.Stock(next,null);
             var end=Protocol.Encode(new Packet{Kind=MessageKind.Resources,Epoch=epoch,Resources=stock},6);
             var updates=changes.ToArray();
-            if(settlement!=null)CheckSettlement(settlement,updates);
+            if(settlement!=null && settlement.Operation==Operation.GlobalSpell)SpellSettlement(settlement,updates,slot);
+            else if(settlement!=null)CheckSettlement(settlement,updates);
             Accept(updates,stock);
             outbound.Enqueue(end);
         }

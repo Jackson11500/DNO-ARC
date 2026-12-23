@@ -5,6 +5,7 @@ using System.IO.Compression;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using DnoArc;
 
@@ -77,8 +78,10 @@ static class LegacyRollback
         Manifest(apps, 4);
         var steam = Steam.Find(steamHome, vdf);
         Check(steam.Apps == apps, "Secondary library with spaces and Unicode");
-        Check(Downloader.Arguments(steam.Game).EndsWith("-dir \"" + steam.Game + "\"") &&
-            Downloader.Arguments(steam.Game).Contains("-manifest 4341634184111553815 -qr -validate"), "Pinned authorized download");
+        Check(steam.ClientRoot == Path.GetDirectoryName(steamHome), "Client directory independent of game library");
+        Check(Downloader.Arguments == "+download_depot 1272320 1272321 4341634184111553815", "Fixed command for the desktop client");
+        Check(Downloader.SpaceNeeded(1000, 125, 150, true) - Downloader.SpaceNeeded(1000, 125, 150, false) == 875,
+            "Allow for download cache and game staging on one disk");
         var real = Package.Load();
         Check(real.Sizes.Count == 272 && real.Total == 12062475322L && real.Sizes[MainDll] == 4562944,
             "Build 26811847 complete inventory");
@@ -92,14 +95,20 @@ static class LegacyRollback
             bad.Position = 0;
             Reject(() => new Package(new StringReader(list), bad), "Mod zip traversal");
         }
-        Write(root, "bad.zip", "bad");
-        Reject(() => Downloader.Extract(Path.Combine(root, "bad.zip"), Path.Combine(root, "bad.exe")), "Wrong tool rejected");
-        if (args.Length > 1 && File.Exists(args[1]))
-        {
-            string exe = Path.Combine(root, "verified.exe");
-            Downloader.Extract(args[1], exe);
-            Check(new FileInfo(exe).Length == 78840739, "SteamRE official archive digest and extraction");
-        }
+        string log = Path.Combine(steam.ClientRoot, @"logs\console_log.txt");
+        Write(steam.ClientRoot, @"logs\console_log.txt", "Depot download failed : historical error\n");
+        var tail = new Downloader.ConsoleTail(steam.ClientRoot);
+        File.AppendAllText(log, "Downloading depot 1272321 (272 files) ...\nDepot download complete : depot_1111\n");
+        tail.Poll();
+        Check(tail.Started && !tail.Finished, "Ignore historical errors and unrelated completion");
+        File.AppendAllText(log, "Depot download complete : depot_127");
+        tail.Poll();
+        Check(!tail.Finished, "Wait for partial log lines");
+        File.AppendAllText(log, "2321 (manifest 4341634184111553815)\n");
+        tail.Poll();
+        Check(tail.Finished, "Recognize completed Steam depot");
+        File.AppendAllText(log, "Depot download failed : Manifest not available\n");
+        Reject(tail.Poll, "Fail promptly when Steam refuses the depot");
         Write(steam.Game, Steam.Exe, "current");
         Write(steam.Game, "GameAssembly.dll", "IL2CPP");
         Write(steam.Game, "user.ini", "custom");
@@ -163,10 +172,35 @@ static class LegacyRollback
         Check(File.ReadAllText(Path.Combine(changed, "GameAssembly.dll")) == "updated" &&
             !Directory.Exists(job.Legacy), "Steam-updated directory retained separately");
         string cached = Path.Combine(steamHome, Steam.DepotPath);
+        string newStage = Path.Combine(root, "native");
+        int requests = 0;
+        using (var stop = new CancellationTokenSource())
+        {
+            try
+            {
+                Downloader.Run(steam, tiny, newStage, delegate {}, stop.Token, () => {
+                    requests++;
+                    Depot(cached);
+                    Write(cached, MainDll, "bad");
+                    stop.Cancel();
+                }, 1);
+                throw new Exception("Expected cancellation");
+            }
+            catch (OperationCanceledException) { Check(!Directory.Exists(newStage), "Cancel waiting without importing anything"); }
+        }
+        Check(tiny.Complete(cached) && !tiny.Verified(cached, delegate {}), "Preallocated cache is not ready");
+        Reject(() => Downloader.Run(steam, tiny, newStage, delegate {}, CancellationToken.None, () => {
+            File.AppendAllText(log, "Depot download complete : depot_1272321\n");
+        }, 1), "Incorrect hash overrides a Steam completion message");
+        Downloader.Run(steam, tiny, newStage, delegate {}, CancellationToken.None, () => {
+            requests++;
+            Depot(cached);
+        }, 1);
+        Check(requests == 2 && tiny.Verified(newStage, delegate {}), "Wait for and import verified files without requiring a log");
         Depot(cached);
         Write(cached, "GameAssembly.dll", "stray");
         Check(tiny.Complete(cached), "Steam console cache found");
-        tiny.Import(cached, mod, delegate {});
+        Downloader.Run(steam, tiny, mod, delegate {}, CancellationToken.None, () => { throw new Exception("Unexpected request"); }, 1);
         tiny.Verify(mod, delegate {});
         Check(!File.Exists(Path.Combine(mod, "GameAssembly.dll")), "Import only known Steam files");
         Write(mod, "extra.dll", "unexpected");

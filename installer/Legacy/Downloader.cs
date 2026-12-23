@@ -1,121 +1,167 @@
 using System;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
-using System.Net;
-using System.Security.Cryptography;
+using System.Linq;
+using System.Text;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace DnoArc
 {
+    // Let the desktop Steam client handle account access and Steam Guard.
+    // There is no second Steam client or third-party login in this installer.
     static class Downloader
     {
-        // SteamRE release 3.4.0, pinned to the Windows x64 WinGet manifest.
-        const string ZipName = "DepotDownloader-windows-x64.zip";
-        const string Url = "https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/" + ZipName;
-        const string AssetUrl = "https://api.github.com/repos/SteamRE/DepotDownloader/releases/assets/253287195";
-        const string Sha256 = "41C9E9F0DF54B3AD02E67A11726756E5C73283BD7C2E1B04ACFA5AE4C2ED3767";
-        const int ZipBytes = 33474005;
+        internal const string Arguments = "+" + Steam.Command;
 
-        internal static string Arguments(string target)
+        static bool Running(string exe)
         {
-            return "-app 1272320 -depot 1272321 -manifest 4341634184111553815 -qr -validate -dir \"" + target + "\"";
-        }
-
-        static void Fetch(string url, string zip, Action<string, int> report, CancellationToken token)
-        {
-            ServicePointManager.SecurityProtocol = SecurityProtocolType.Tls12;
-            var request = (HttpWebRequest)WebRequest.Create(url);
-            request.Accept = "application/octet-stream";
-            request.Timeout = 45000;
-            request.ReadWriteTimeout = 45000;
-            request.UserAgent = "DNO-ARC-Rollback/1.0";
-            using (token.Register(request.Abort))
-            using (var response = request.GetResponse())
-            using (var source = response.GetResponseStream())
-            using (var dest = new FileStream(zip, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            {
-                var buffer = new byte[131072];
-                int read, last = -1;
-                while ((read = source.Read(buffer, 0, buffer.Length)) > 0)
-                {
-                    token.ThrowIfCancellationRequested();
-                    dest.Write(buffer, 0, read);
-                    if (dest.Length > ZipBytes) throw new InvalidDataException("下载工具大小不匹配。");
-                    int percent = (int)(dest.Length * 100 / ZipBytes);
-                    if (percent != last) report("下载 SteamRE 工具  ·  32 MB", last = percent);
-                }
-            }
-        }
-
-        internal static void Extract(string zip, string exe)
-        {
-            using (var file = File.OpenRead(zip))
-            {
-                if (file.Length != ZipBytes || Package.Digest(file, SHA256.Create()) != Sha256)
-                    throw new InvalidDataException("下载工具校验失败，未运行。请重新下载 SteamRE 3.4.0 的 Windows x64 ZIP。");
-                file.Position = 0;
-                using (var data = new ZipArchive(file, ZipArchiveMode.Read))
-                using (var source = data.GetEntry("DepotDownloader.exe").Open())
-                using (var dest = new FileStream(exe, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                    source.CopyTo(dest);
-            }
-        }
-
-        public static void Run(string target, Action<string, int> report, CancellationToken token)
-        {
-            if (Process.GetProcessesByName("DepotDownloader").Length != 0)
-                throw new IOException("已有 DepotDownloader 正在运行，请等待下载结束或关闭其窗口后再试。");
-            string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DNO-ARC", "3.4.0");
-            string temp = Path.Combine(cache, Guid.NewGuid().ToString("N"));
-            string zip = Path.Combine(cache, ZipName);
-            string bundled = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ZipName);
-            string exe = Path.Combine(temp, "DepotDownloader.exe");
-            string partial = Path.Combine(temp, "download.zip");
-            Steam.CheckPaths(temp, zip);
-            Directory.CreateDirectory(temp);
-            try
-            {
-                report("准备 SteamRE 下载工具", -1);
-                if (File.Exists(bundled)) Extract(bundled, exe);
-                else if (File.Exists(zip)) Extract(zip, exe);
-                else
-                {
-                    try { Fetch(AssetUrl, partial, report, token); }
-                    catch (WebException)
-                    {
-                        token.ThrowIfCancellationRequested();
-                        report("正在改用 GitHub Release 下载工具", -1);
-                        File.Delete(partial);
-                        Fetch(Url, partial, report, token);
-                    }
-                    Extract(partial, exe);
-                    File.Move(partial, zip);
-                }
-                token.ThrowIfCancellationRequested();
-                report("请用 Steam 手机应用扫描新窗口的二维码，等待游戏下载完成", -1);
-                // Steam authentication is entirely inside the upstream tool.
-                // No username, password, session token or remember flag.
-                using (var child = Process.Start(new ProcessStartInfo(exe, Arguments(target)) {
-                    UseShellExecute = false, WorkingDirectory = temp, CreateNoWindow = false }))
-                {
-                    child.WaitForExit();
-                    token.ThrowIfCancellationRequested();
-                    if (child.ExitCode != 0)
-                        throw new IOException("Steam 下载没有完成。请确认账号拥有游戏并能连接 Steam，或使用下方控制台方式。重试时会校验已有文件。");
-                }
-            }
-            finally
+            foreach (var p in Process.GetProcessesByName("steam"))
+            using (p)
             {
                 try
                 {
-                    File.Delete(partial);
-                    File.Delete(exe);
-                    Directory.Delete(temp, false);
+                    if (String.Equals(exe, p.MainModule.FileName, StringComparison.OrdinalIgnoreCase)) return true;
                 }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception) { }
             }
+            return false;
+        }
+
+        internal static void Start(Steam steam, Action<string, int> report, CancellationToken token)
+        {
+            string exe = Path.Combine(steam.ClientRoot, "steam.exe");
+            Steam.CheckPaths(exe);
+            if (!File.Exists(exe)) throw new IOException("找不到 Steam 客户端，请先安装并登录 Steam。");
+            if (!Running(exe))
+                using (Process.Start(new ProcessStartInfo("steam://open/console") { UseShellExecute = true })) { }
+
+            var elapsed = Stopwatch.StartNew();
+            while (!Running(exe) || Object.Equals(Registry.GetValue(
+                @"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", null), 0))
+            {
+                if (elapsed.Elapsed.TotalMinutes >= 5) throw new IOException("请在 Steam 中完成登录，再点重试。");
+                report("等待 Steam 启动。请在电脑上登录拥有此游戏的账号。", -1);
+                if (token.WaitHandle.WaitOne(1000)) token.ThrowIfCancellationRequested();
+            }
+            token.ThrowIfCancellationRequested();
+            using (Process.Start(new ProcessStartInfo(exe, Arguments) {
+                WorkingDirectory = steam.ClientRoot, UseShellExecute = false, CreateNoWindow = true
+            })) { }
+        }
+
+        internal static long SpaceNeeded(long total, long staged, long cached, bool sameVolume)
+        {
+            return Math.Max(0, total - cached) + (sameVolume ? Math.Max(0, total - staged) : 0)
+                + 512L * 1024 * 1024;
+        }
+
+        static long Bytes(Package package, string root)
+        {
+            if (!Directory.Exists(root)) return 0;
+            return package.Sizes.Sum(f => {
+                var file = new FileInfo(Path.Combine(root, f.Key));
+                return file.Exists ? Math.Min(f.Value, file.Length) : 0L;
+            });
+        }
+
+        // Inspect only new Steam console output. Do not copy the log, expose
+        // its contents in errors or use messages as proof of a complete depot.
+        internal sealed class ConsoleTail
+        {
+            readonly string path;
+            long pos;
+            string pending = "";
+            public bool Started, Finished;
+
+            public ConsoleTail(string root)
+            {
+                path = Path.Combine(root, @"logs\console_log.txt");
+                var file = new FileInfo(path);
+                pos = file.Exists ? file.Length : 0;
+            }
+
+            public void Poll()
+            {
+                string addition;
+                try
+                {
+                    using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                    {
+                        if (stream.Length < pos) { pos = 0; pending = ""; }
+                        if (stream.Length == pos) return;
+                        stream.Position = Math.Max(pos, stream.Length - 65536);
+                        using (var reader = new StreamReader(stream, Encoding.UTF8))
+                        {
+                            addition = reader.ReadToEnd();
+                            pos = stream.Position;
+                        }
+                    }
+                }
+                catch (IOException) { return; }
+                catch (UnauthorizedAccessException) { return; }
+                string[] lines = (pending + addition).Split('\n');
+                pending = lines.Last();
+                if (pending.Length > 2048) pending = "";
+                foreach (var line in lines.Take(lines.Length - 1))
+                {
+                    string s = line.ToLowerInvariant();
+                    if (s.Contains("downloading depot 1272321") || s.Contains("1272321 is already downloading"))
+                        Started = true;
+                    if (s.Contains("depot download complete") &&
+                        (s.Contains("depot_1272321") || s.Contains("4341634184111553815")))
+                        Started = Finished = true;
+                    if (s.Contains("command not found: download_depot") ||
+                        (s.Contains("depot download failed") && !s.Contains("already downloading")))
+                        throw new IOException("Steam 未能下载旧版。请检查网络、游戏所有权和磁盘空间，再点重试。可打开 Steam 控制台查看详情。");
+                }
+            }
+        }
+
+        internal static void Run(Steam steam, Package package, string target, Action<string, int> report,
+            CancellationToken token, Action request, int pollMs = 2000)
+        {
+            token.ThrowIfCancellationRequested();
+            string cache = steam.Caches.FirstOrDefault(p => package.Verified(p, report));
+            if (cache == null)
+            {
+                string primary = Path.Combine(steam.ClientRoot, "steamapps", Steam.DepotPath);
+                Steam.CheckPaths(primary);
+                var drive = new DriveInfo(Path.GetPathRoot(primary));
+                bool same = String.Equals(drive.Name, Path.GetPathRoot(target), StringComparison.OrdinalIgnoreCase);
+                if (drive.AvailableFreeSpace < SpaceNeeded(package.Total, Bytes(package, target), Bytes(package, primary), same))
+                    throw new IOException("Steam 缓存盘 " + drive.Name + " 空间不足。首次安装时" +
+                        (same ? "请预留 26 GB，供 Steam 下载和安装使用。" : "请在 Steam 和游戏所在磁盘各预留 13 GB。"));
+
+                var log = new ConsoleTail(steam.ClientRoot);
+                report("正在连接本机 Steam 客户端", -1);
+                request();
+                var idle = Stopwatch.StartNew();
+                long previous = 0;
+                DateTime retry = DateTime.MinValue;
+                while (cache == null)
+                {
+                    if (token.WaitHandle.WaitOne(pollMs)) token.ThrowIfCancellationRequested();
+                    log.Poll();
+                    long bytes = steam.Caches.Max(p => Bytes(package, p));
+                    if (bytes != previous) { idle.Restart(); previous = bytes; }
+                    if (bytes == package.Total && (log.Finished || DateTime.UtcNow >= retry))
+                    {
+                        cache = steam.Caches.FirstOrDefault(p => package.Verified(p, report));
+                        if (cache != null) break;
+                        if (log.Finished) throw new IOException("Steam 报告下载完成，但旧版文件校验失败。请重新下载该版本。");
+                        retry = DateTime.UtcNow.AddSeconds(45);
+                    }
+                    if (idle.Elapsed.TotalMinutes >= 60 || (!log.Started && bytes == 0 && idle.Elapsed.TotalMinutes >= 2))
+                        throw new IOException("未检测到新的下载进度。请在 Steam 控制台查看下载状态，完成后点重试。");
+                    report(bytes == package.Total ? "Steam 已分配文件空间，正在等待内容写入完成。" :
+                        bytes > 0 ? String.Format("Steam 下载中  ·  已检测到 {0:F1} / {1:F1} GB 文件，含预分配空间", bytes / 1e9, package.Total / 1e9) :
+                        "已向 Steam 请求旧版，请保持客户端在线。", -1);
+                }
+            }
+            token.ThrowIfCancellationRequested();
+            package.Import(cache, target, report);
         }
     }
 }

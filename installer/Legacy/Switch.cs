@@ -85,9 +85,7 @@ namespace DnoArc
                 RequireStageSpace();
                 foreach (string name in package.Sizes.Keys) Steam.CheckPaths(Path.Combine(Download, name));
                 Directory.CreateDirectory(Download);
-                var cache = steam.Caches.FirstOrDefault(package.Complete);
-                if (cache != null) package.Import(cache, Download, report);
-                else download(Download);
+                if (!package.Verified(Download, report)) download(Download);
 
                 package.CheckStage(Download);
                 package.Verify(Download, report);

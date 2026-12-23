@@ -1,4 +1,4 @@
-param([switch]$Draw, [string]$ToolZip)
+param([switch]$Draw)
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $dir = Join-Path $repo 'artifacts\legacy'
@@ -9,7 +9,6 @@ $src = @(Get-ChildItem (Join-Path $repo 'installer\Legacy') -Filter '*.cs' | For
 if ($LASTEXITCODE) { throw 'Compilation failed' }
 $root = Join-Path $dir ('fixture-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
 $params = @($root)
-if ($ToolZip) { $params += (Resolve-Path -LiteralPath $ToolZip).Path }
 if ($Draw) { $params += 'draw' }
 & $test @params
 if ($LASTEXITCODE) { throw 'Legacy rollback test failed' }

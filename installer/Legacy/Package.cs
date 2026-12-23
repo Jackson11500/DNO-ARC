@@ -75,6 +75,21 @@ namespace DnoArc
             });
         }
 
+        // Steam may preallocate the entire depot before writing its contents.
+        // Do not copy it based on file lengths or a console message alone.
+        public bool Verified(string root, Action<string, int> report)
+        {
+            if (!Complete(root)) return false;
+            try { VerifyFiles(root, report); return true; }
+            catch (InvalidDataException) { return false; }
+            catch (IOException ex)
+            {
+                int code = ex.HResult & 0xffff;
+                if (code == 2 || code == 3 || code == 32 || code == 33) return false;
+                throw;
+            }
+        }
+
         public void CheckStage(string root)
         {
             Steam.CheckPaths(root);
@@ -114,6 +129,11 @@ namespace DnoArc
         {
             foreach (string name in new[] { "GameAssembly.dll", Steam.GameName + @"_Data\il2cpp_data\Metadata\global-metadata.dat" })
                 if (File.Exists(Path.Combine(root, name))) throw new IOException("旧版目录混有 IL2CPP 文件，已停止切换。");
+            VerifyFiles(root, report);
+        }
+
+        void VerifyFiles(string root, Action<string, int> report)
+        {
             long verified = 0;
             foreach (var entry in Sizes)
             {

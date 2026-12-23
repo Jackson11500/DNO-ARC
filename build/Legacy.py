@@ -92,7 +92,7 @@ def main():
             archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
     digest = sha((OUT / "mod.zip").read_bytes())
     (OUT / "Payload.cs").write_text('static class Payload { public const string Hash = "' + digest + '"; }')
-    exe = OUT / "DNO-ARC-Rollback-1.0.0.exe"
+    exe = OUT / "DNO-ARC-Rollback-1.0.1.exe"
     compile_cs("/target:winexe", "/platform:x64", f"/out:{exe}",
                "/r:System.IO.Compression.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
                f"/resource:{OUT / 'files.txt'},files", f"/resource:{OUT / 'mod.zip'},mod",

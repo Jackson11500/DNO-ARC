@@ -14,7 +14,7 @@ namespace DnoArc
         public const string Exe = GameName + ".exe";
         public const string DepotPath = @"content\app_1272320\depot_1272321";
         public const string Command = "download_depot 1272320 1272321 4341634184111553815";
-        public readonly string Apps, Game, Work;
+        public readonly string Apps, Game, Work, ClientRoot;
         public readonly string[] Caches;
         readonly string acf;
 
@@ -37,12 +37,13 @@ namespace DnoArc
             if (found.Length != 1) throw new IOException(found.Length == 0 ?
                 "请先在 Steam 中安装《外交不是一种选择》，并确认游戏库所在的磁盘已连接。" :
                 "多个 Steam 库都登记了此游戏。请先在 Steam 中确认并保留一个有效安装。");
-            return new Steam(found[0], paths.Select(p => Path.Combine(p, DepotPath)).ToArray());
+            return new Steam(found[0], apps, paths.Select(p => Path.Combine(p, DepotPath)).ToArray());
         }
 
-        Steam(string apps, string[] caches)
+        Steam(string apps, string clientApps, string[] caches)
         {
             Apps = Path.GetFullPath(apps);
+            ClientRoot = Path.GetDirectoryName(Path.GetFullPath(clientApps).TrimEnd('\\'));
             Caches = caches;
             acf = Path.Combine(Apps, "appmanifest_1272320.acf");
             Game = Path.Combine(Apps, "common", GameName);

@@ -4,6 +4,8 @@
 
 **新版游戏目前可以联机进大厅、选图和确认设置。还不能在真实游戏里开始合作对局。** 本仓库提供维护源码与测试，GitHub 的源码压缩包不能直接装进游戏。
 
+需要旧版联机的 Windows Steam 玩家可下载 [DNO-ARC 回退安装器](https://github.com/Jackson11500/DNO-ARC/releases/tag/rollback-v1.0.0)。双击 EXE 后按提示完成 Steam 授权，程序会备份原游戏，切换到 Build 26811847 并安装 1.1.17 公开版 Mod。详见[安装、恢复及存档位置](docs/LEGACY-ROLLBACK.md)。
+
 [新版两人联机计划](docs/COOP-PLAN.md) 分列已完成、待接入、尚未实现和待实测的部分。剩余工时统一列在第四节。
 
 ## 目前能做什么

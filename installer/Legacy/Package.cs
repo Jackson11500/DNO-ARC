@@ -12,6 +12,7 @@ namespace DnoArc
     sealed class Package
     {
         public const string Marker = ".dno-arc-26811847";
+        const string AppFile = "steam_appid.txt";
         public readonly Dictionary<string, long> Sizes = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, string> hashes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string, byte[]> mod = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
@@ -90,20 +91,21 @@ namespace DnoArc
             }
         }
 
-        public void CheckStage(string root)
+        public void CheckStage(string root, string installedData = null)
         {
             Steam.CheckPaths(root);
             if (!Directory.Exists(root)) return;
-            CheckTree(root, root);
+            CheckTree(root, root, installedData == null ? null : Components(installedData));
         }
 
-        void CheckTree(string root, string dir)
+        void CheckTree(string root, string dir, Dictionary<string, byte[]> installed)
         {
             foreach (var p in Directory.EnumerateFileSystemEntries(dir))
             {
                 Steam.CheckPaths(p);
-                if (Directory.Exists(p)) { CheckTree(root, p); continue; }
+                if (Directory.Exists(p)) { CheckTree(root, p, installed); continue; }
                 string name = p.Substring(root.Length + 1);
+                if (installed != null && (name == Marker || installed.ContainsKey(name))) continue;
                 if (!Sizes.ContainsKey(name) && !name.StartsWith(".DepotDownloader\\", StringComparison.OrdinalIgnoreCase))
                     throw new IOException("下载目录含有未知文件，已停止。请将此目录另存后重试。\n" + root + "\n" + name);
             }
@@ -147,7 +149,7 @@ namespace DnoArc
             }
         }
 
-        static void NewFile(string path, byte[] data)
+        internal static void NewFile(string path, byte[] data)
         {
             Steam.CheckPaths(path);
             Directory.CreateDirectory(Path.GetDirectoryName(path));
@@ -155,17 +157,100 @@ namespace DnoArc
                 f.Write(data, 0, data.Length);
         }
 
+        Dictionary<string, byte[]> Components(string data)
+        {
+            return new Dictionary<string, byte[]>(mod, StringComparer.OrdinalIgnoreCase) {
+                { @"BepInEx\config\DnoCoop.Room.cfg", Encoding.UTF8.GetBytes("[Room]\r\nMaxPlayers = 6\r\nRequireJoinCode = false\r\n") },
+                { "DnoCoop.Steam.ini", Encoding.UTF8.GetBytes("Format=1\r\nEnabled=true\r\nDataRoot=" + data + "\r\n") },
+                { AppFile, Encoding.ASCII.GetBytes(Steam.AppId) }
+            };
+        }
+
         public void Install(string root, string data)
         {
             Steam.CheckPaths(data);
             Directory.CreateDirectory(data);
-            foreach (var file in mod) NewFile(Path.Combine(root, file.Key), file.Value);
-            NewFile(Path.Combine(root, @"BepInEx\config\DnoCoop.Room.cfg"),
-                Encoding.UTF8.GetBytes("[Room]\r\nMaxPlayers = 6\r\nRequireJoinCode = false\r\n"));
-            NewFile(Path.Combine(root, "DnoCoop.Steam.ini"),
-                Encoding.UTF8.GetBytes("Format=1\r\nEnabled=true\r\nDataRoot=" + data + "\r\n"));
+            foreach (var file in Components(data)) NewFile(Path.Combine(root, file.Key), file.Value);
             CheckMod(root, false);
             NewFile(Path.Combine(root, Marker), Encoding.UTF8.GetBytes(Payload.Hash));
+        }
+
+        // Steamworks looks in the working directory for launches outside
+        // the Steam library. Copies restored from 1.0.x do not have this yet.
+        public void CheckAppId(string root, bool migrate)
+        {
+            string path = Path.Combine(root, AppFile);
+            Steam.CheckPaths(path);
+            if (migrate && !File.Exists(path)) NewFile(path, Encoding.ASCII.GetBytes(Steam.AppId));
+            if (!File.Exists(path) || File.ReadAllText(path).Trim() != Steam.AppId)
+                throw new IOException("联机版的 Steam 应用编号不匹配，已停止。");
+        }
+
+        // Recheck executable code on launch without rereading 12 GB of assets.
+        public void CheckLaunch(string root)
+        {
+            CheckAppId(root, false);
+            CheckMod(root, true);
+            if (!Complete(root) || File.Exists(Path.Combine(root, "GameAssembly.dll")))
+                throw new IOException("联机版目录缺少文件或混有新版文件。请卸载联机版后重装。");
+            foreach (string name in Sizes.Keys)
+            {
+                string path = Path.Combine(root, name);
+                Steam.CheckPaths(path);
+                if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+                    using (var input = File.OpenRead(path))
+                        if (Digest(input, SHA1.Create()) != hashes[name])
+                            throw new InvalidDataException("联机版文件校验失败。\n" + name);
+            }
+        }
+
+        // Only remove files we can identify by path AND content. The caller
+        // parks remaining settings, saves and unknown files outside mono.
+        public void RemoveFiles(string root, string data, Action<string, int> report, bool depotOnly = false)
+        {
+            var components = depotOnly ? new Dictionary<string, byte[]>() : Components(data);
+            var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var matched = new List<FileInfo>();
+            var files = Sizes.Keys.Concat(components.Keys).ToArray();
+            if (depotOnly) CheckStage(root);
+            int index = 0;
+            foreach (string name in files)
+            {
+                string path = Path.Combine(root, name);
+                Steam.CheckPaths(path);
+                for (string dir = Path.GetDirectoryName(path); dir != root; dir = Path.GetDirectoryName(dir))
+                    dirs.Add(dir);
+                report(depotOnly ? "正在核对本次下载的 Steam 缓存" : "正在核对待卸载文件", index++ * 100 / files.Length);
+                var file = new FileInfo(path);
+                if (!file.Exists) continue;
+                byte[] bytes;
+                if (components.TryGetValue(name, out bytes))
+                {
+                    if (file.Length != bytes.Length || !File.ReadAllBytes(path).SequenceEqual(bytes)) continue;
+                }
+                else
+                {
+                    using (var input = file.OpenRead())
+                        if (input.Length != Sizes[name] || Digest(input, SHA1.Create()) != hashes[name]) continue;
+                }
+                matched.Add(file);
+            }
+            if (depotOnly && matched.Count != files.Length)
+                throw new IOException("Steam 缓存已变化，未清理。请重试卸载并选择保留缓存。");
+            report(depotOnly ? "正在清理已核对的下载缓存" : "正在移除联机版文件", 100);
+            foreach (var file in matched)
+            {
+                Steam.CheckPaths(file.FullName);
+                var current = new FileInfo(file.FullName);
+                if (!current.Exists || current.LastWriteTimeUtc != file.LastWriteTimeUtc || current.Length != file.Length)
+                    throw new IOException("文件在检查后发生变化，已停止清理。\n" + file.FullName);
+                current.Delete();
+            }
+            foreach (string dir in dirs.OrderByDescending(p => p.Length))
+            {
+                Steam.CheckPaths(dir);
+                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir);
+            }
         }
 
         public void CheckMod(string root, bool reuse)

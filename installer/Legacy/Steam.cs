@@ -10,12 +10,16 @@ namespace DnoArc
 {
     sealed class Steam
     {
+        public const string AppId = "1272320";
         public const string GameName = "Diplomacy is Not an Option";
+        const string WorkName = "DNO-ARC-26811847";
+        const string Manifest = "appmanifest_" + AppId + ".acf";
         public const string Exe = GameName + ".exe";
         public const string DepotPath = @"content\app_1272320\depot_1272321";
         public const string Command = "download_depot 1272320 1272321 4341634184111553815";
         public readonly string Apps, Game, Work, ClientRoot;
         public readonly string[] Caches;
+        readonly string[] libraries;
         readonly string acf;
 
         public static Steam Detect()
@@ -30,27 +34,42 @@ namespace DnoArc
 
         public static Steam Find(string apps, string vdf)
         {
+            apps = Path.GetFullPath(apps).TrimEnd('\\');
             var paths = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { apps };
             foreach (Match match in Regex.Matches(vdf, @"""path""\s+""([^""]+)""", RegexOptions.IgnoreCase))
-                paths.Add(Path.Combine(match.Groups[1].Value.Replace(@"\\", @"\"), "steamapps"));
-            string[] found = paths.Where(p => File.Exists(Path.Combine(p, "appmanifest_1272320.acf"))).ToArray();
-            if (found.Length != 1) throw new IOException(found.Length == 0 ?
-                "请先在 Steam 中安装《外交不是一种选择》，并确认游戏库所在的磁盘已连接。" :
-                "多个 Steam 库都登记了此游戏。请先在 Steam 中确认并保留一个有效安装。");
-            return new Steam(found[0], apps, paths.Select(p => Path.Combine(p, DepotPath)).ToArray());
+            {
+                string path = match.Groups[1].Value.Replace(@"\\", @"\");
+                if (Path.IsPathRooted(path)) paths.Add(Path.GetFullPath(Path.Combine(path, "steamapps")));
+            }
+            // A later Steam install, move or uninstall must not strand our copy
+            // (or a backup made by 1.0.x) in another library.
+            string[] existing = paths.Where(p => Directory.Exists(Path.Combine(p, WorkName))).ToArray();
+            string[] found = paths.Where(p => File.Exists(Path.Combine(p, Manifest))).ToArray();
+            if (existing.Length > 1 || (existing.Length == 0 && found.Length > 1))
+                throw new IOException("多个 Steam 库都有安装记录。请先检查游戏和联机版目录，已停止操作。");
+            return new Steam(existing.FirstOrDefault() ?? found.FirstOrDefault() ?? apps, apps, paths.ToArray());
         }
 
-        Steam(string apps, string clientApps, string[] caches)
+        Steam(string apps, string clientApps, string[] paths)
         {
             Apps = Path.GetFullPath(apps);
             ClientRoot = Path.GetDirectoryName(Path.GetFullPath(clientApps).TrimEnd('\\'));
-            Caches = caches;
-            acf = Path.Combine(Apps, "appmanifest_1272320.acf");
+            libraries = paths;
+            Caches = paths.Select(p => Path.Combine(p, DepotPath)).ToArray();
+            acf = Path.Combine(Apps, Manifest);
             Game = Path.Combine(Apps, "common", GameName);
-            Work = Path.Combine(Apps, "DNO-ARC-26811847");
+            Work = Path.Combine(Apps, WorkName);
             CheckPaths(Game, Work, acf);
-            ReadState(false);
+            if (!Directory.Exists(Work) && File.Exists(acf)) ReadState(false);
         }
+
+        public bool HasGame
+        {
+            get { return libraries.Any(p => File.Exists(Path.Combine(p, Manifest)) &&
+                File.Exists(Path.Combine(p, "common", GameName, Exe))); }
+        }
+
+        public string OriginalUri { get { return (HasGame ? "steam://run/" : "steam://install/") + AppId; } }
 
         public static void CheckPaths(params string[] paths)
         {
@@ -78,7 +97,7 @@ namespace DnoArc
         public string ReadState(bool ready, bool restoring = false)
         {
             string text = File.ReadAllText(acf);
-            if (Field(text, "appid") != "1272320" || Field(text, "installdir") != GameName)
+            if (Field(text, "appid") != AppId || Field(text, "installdir") != GameName)
                 throw new IOException("Steam 的游戏目录和应用编号不匹配，已停止。");
             string build = Field(text, "buildid");
             if (!Regex.IsMatch(build, "^[0-9]+$")) throw new IOException("Steam 版本号无效。");

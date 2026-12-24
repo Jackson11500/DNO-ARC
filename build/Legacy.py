@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
@@ -77,22 +78,39 @@ def payload(package, cecil):
     return result
 
 
+def released_mod(exe):
+    # rollback-v1.0.0 / DNO-ARC-Rollback-1.0.1.exe. The first ZIP in this
+    # exact assembly is the length-prefixed .NET resource "mod". Read it as
+    # data only and preserve the hash used by existing installations.
+    image = checked(exe.read_bytes(), "35DD9AD061A8613894EBF447F2CFAB69DC741ECDC20FA1FFD07A8DE488D6F51D")
+    start = image.index(b"PK\x03\x04")
+    size, = struct.unpack_from("<I", image, start - 4)
+    return checked(image[start:start + size], "F74E23D5023EC7D2231F864FDE8E6669A70C78C7ACB6DAD5A4E8DA8E58C42EAB")
+
+
 def main():
     args = argparse.ArgumentParser()
-    args.add_argument("package", type=Path)
-    args.add_argument("cecil", type=Path)
+    args.add_argument("package", type=Path, nargs="?")
+    args.add_argument("cecil", type=Path, nargs="?")
+    args.add_argument("--from-release", type=Path, help="Use the verified public 1.0.1 EXE as a data source")
     inputs = args.parse_args()
+    if (inputs.from_release and (inputs.package or inputs.cecil)) or (
+            not inputs.from_release and not (inputs.package and inputs.cecil)):
+        args.error("provide both package and cecil, or --from-release EXE")
     OUT.mkdir(parents=True, exist_ok=True)
     # SHA-1, length and path from depot 1272321 / manifest 4341634184111553815.
     inventory = (ROOT / "installer/Legacy/26811847.tsv").read_bytes()
     (OUT / "files.txt").write_bytes(checked(inventory, "7A6212730624DC14E8B9713942083F6291CB5F21C0DC6CB170364CD1A85E883F"))
-    files = payload(inputs.package, inputs.cecil)
-    with ZipFile(OUT / "mod.zip", "w") as archive:
-        for name, data in sorted(files.items()):
-            archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
+    if inputs.from_release:
+        (OUT / "mod.zip").write_bytes(released_mod(inputs.from_release))
+    else:
+        files = payload(inputs.package, inputs.cecil)
+        with ZipFile(OUT / "mod.zip", "w") as archive:
+            for name, data in sorted(files.items()):
+                archive.writestr(ZipInfo(name), data, compress_type=ZIP_DEFLATED)
     digest = sha((OUT / "mod.zip").read_bytes())
     (OUT / "Payload.cs").write_text('static class Payload { public const string Hash = "' + digest + '"; }')
-    exe = OUT / "DNO-ARC-Rollback-1.0.1.exe"
+    exe = OUT / "DNO-ARC-Rollback-1.1.0.exe"
     compile_cs("/target:winexe", "/platform:x64", f"/out:{exe}",
                "/r:System.IO.Compression.dll", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll",
                f"/resource:{OUT / 'files.txt'},files", f"/resource:{OUT / 'mod.zip'},mod",

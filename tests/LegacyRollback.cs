@@ -51,13 +51,13 @@ static class LegacyRollback
     {
         using (var form = new InstallerForm(steam, package))
         using (var bitmap = new Bitmap(form.ClientSize.Width, form.ClientSize.Height))
+        using (var preview = new Panel { Font = form.Font, ForeColor = form.ForeColor, BackColor = form.BackColor, Size = form.ClientSize })
         {
+            // Do not show the real form: Shown is the auto-install trigger.
+            preview.Controls.AddRange(form.Controls.Cast<Control>().ToArray());
             using (var canvas = Graphics.FromImage(bitmap)) canvas.Clear(form.BackColor);
-            foreach (Control item in form.Controls)
-            {
-                if (item is LinkLabel && form.Controls.OfType<Button>().First().Text == "恢复原游戏") continue;
-                item.DrawToBitmap(bitmap, item.Bounds);
-            }
+            foreach (Control item in preview.Controls)
+                if (item.Visible) item.DrawToBitmap(bitmap, item.Bounds);
             bitmap.Save(path);
         }
     }
@@ -65,7 +65,7 @@ static class LegacyRollback
     static int Main(string[] args)
     {
         try { Run(args); return 0; }
-        catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
+        catch (Exception ex) { Console.Error.WriteLine("0x{0:X8} {1}", ex.HResult, ex); return 1; }
     }
     static void Run(string[] args)
     {
@@ -119,50 +119,86 @@ static class LegacyRollback
             File.ReadAllText(Path.Combine(steam.Game, @"saves\a.sav")) == "save" &&
             File.ReadAllText(Path.Combine(steam.Game, Steam.Exe)) == "current", "Original, config and save intact");
         Manifest(apps, 1030);
-        Reject(() => job.Activate(Depot), "Steam updating");
-        Check(!Directory.Exists(steam.Work), "No writes during Steam update");
-        Manifest(apps, 4);
         Reject(() => job.Activate(t => { Write(t, Steam.Exe, "exe"); throw new IOException(); }), "Cancelled download");
+        Check(!job.Locked && job.CanRemove, "A partial download can be removed and cannot launch");
+        Reject(() => job.LaunchInfo(), "No launch of incomplete download");
         Reject(() => job.Activate(t => { Depot(t); Write(t, MainDll, "bad"); }), "Same-length corruption");
         checkCurrent();
-        Reject(() => job.Activate(t => { Depot(t); Manifest(apps, 4, "1272320", 701); }), "Build changed mid-download");
+        job.Activate(t => { Depot(t); Manifest(apps, 4, "1272320", 701); });
+        Check(steam.ReadState(true) == "701" && job.Locked && !job.HasBackup, "An update during setup is independent");
         checkCurrent();
-        Manifest(apps, 4);
-        job.Activate(t => { throw new Exception("Should reuse verified files"); });
-        if (args.Contains("draw")) Draw(steam, tiny, Path.Combine(root, "restore.png"));
-        Check(job.HasBackup && !File.Exists(Path.Combine(steam.Game, "GameAssembly.dll")), "Clean directory switch");
-        Check(File.ReadAllText(Path.Combine(job.Original, @"saves\a.sav")) == "save", "Backup contains original files");
-        string ini = File.ReadAllText(Path.Combine(steam.Game, "DnoCoop.Steam.ini"));
+        if (args.Contains("draw")) Draw(steam, tiny, Path.Combine(root, "locked.png"));
+        string ini = File.ReadAllText(Path.Combine(job.Legacy, "DnoCoop.Steam.ini"));
         Check(ini.Contains("Enabled=true") && ini.Contains("DataRoot=" + job.Data), "Independent Mod data");
-        Check(File.Exists(Path.Combine(steam.Game, @"BepInEx\plugins\DnoCoop\DnoCoop.Runtime.dll")) &&
-            File.Exists(Path.Combine(steam.Game, @"BepInEx\patchers\DnoCoop\DnoCoop.Preloader.dll")) &&
-            File.ReadAllText(Path.Combine(steam.Game, "doorstop_config.ini")).Contains("BepInEx.Preloader.dll"),
+        Check(File.Exists(Path.Combine(job.Legacy, @"BepInEx\plugins\DnoCoop\DnoCoop.Runtime.dll")) &&
+            File.Exists(Path.Combine(job.Legacy, @"BepInEx\patchers\DnoCoop\DnoCoop.Preloader.dll")) &&
+            File.ReadAllText(Path.Combine(job.Legacy, "doorstop_config.ini")).Contains("BepInEx.Preloader.dll"),
             "Real public Mono mod and loader installed");
-        Check(!Directory.GetFiles(steam.Game, "*", SearchOption.AllDirectories).Any(p =>
+        Check(!Directory.GetFiles(job.Legacy, "*", SearchOption.AllDirectories).Any(p =>
             p.EndsWith(".toml") || p.EndsWith(".sha256") || p.EndsWith(".ps1") || p.EndsWith("frpc.exe")), "No private relay or support scripts");
-        Reject(() => job.Activate(Depot), "Cannot overwrite backup");
+        Reject(() => job.Activate(Depot), "Cannot overwrite active pin");
         Write(job.Data, "keep", "yes");
-        Write(steam.Game, @"BepInEx\config\DnoCoop.Room.cfg", "my-config");
+        Write(job.Legacy, @"BepInEx\config\DnoCoop.Room.cfg", "my-config");
+        var launch = new Switch(Steam.Find(steamHome, vdf), tiny, delegate {}).LaunchInfo();
+        Check(launch.FileName == Path.Combine(job.Legacy, Steam.Exe) && launch.WorkingDirectory == job.Legacy &&
+            !launch.UseShellExecute && launch.EnvironmentVariables["SteamAppId"] == "1272320" &&
+            launch.EnvironmentVariables["SteamGameId"] == "1272320", "Persistent pin launches private executable with Steam context");
+        Manifest(apps, 4, "1272320", 702);
+        Write(steam.Game, Steam.Exe, "patched");
+        Check(job.LaunchInfo().FileName == launch.FileName &&
+            File.ReadAllText(launch.FileName) == "exe", "Steam update never replaces the standalone build");
+        job.Unlock();
+        if (args.Contains("draw")) Draw(steam, tiny, Path.Combine(root, "unlocked.png"));
+        Check(!job.Locked && steam.OriginalUri == "steam://run/1272320" &&
+            File.ReadAllText(Path.Combine(steam.Game, Steam.Exe)) == "patched", "Unlock returns launch control to Steam");
+        Reject(() => job.LaunchInfo(), "No standalone launch while unlocked");
+        Write(job.Legacy, MainDll, "bad");
+        Reject(() => job.Activate(Depot), "No reuse of corrupted legacy copy");
+        Depot(job.Legacy);
+        job.Activate(t => { throw new Exception("Should reuse verified files"); });
+        Check(File.ReadAllText(Path.Combine(job.Data, "keep")) == "yes" &&
+            File.ReadAllText(Path.Combine(job.Legacy, @"BepInEx\config\DnoCoop.Room.cfg")) == "my-config",
+            "Legacy settings survive unlock and relock");
+        Write(job.Legacy, MainDll, "bad");
+        Reject(() => job.LaunchInfo(), "Detect modified code on launch");
+        Depot(job.Legacy);
+        Write(job.Legacy, "steam_appid.txt", "7");
+        Reject(() => job.LaunchInfo(), "Reject wrong Steam application on launch");
+        Write(job.Legacy, "steam_appid.txt", "1272320");
+
+        // Reconstruct the pre-1.1 directory layout, including the old marker
+        // and a missing app ID file, without ever touching a real Steam library.
+        job.Unlock();
+        File.Delete(Path.Combine(job.Legacy, "steam_appid.txt"));
+        Manifest(apps, 4);
+        Write(steam.Game, Steam.Exe, "current");
+        Write(steam.Work, "steam-build.txt", "700");
+        Switch.Exchange(steam.Game, job.Original, job.Legacy, Switch.MoveDirectory);
+        if (args.Contains("draw")) Draw(steam, tiny, Path.Combine(root, "restore.png"));
+        Check(job.HasBackup && !File.Exists(Path.Combine(steam.Game, "GameAssembly.dll")), "Detect old in-place rollback");
+        Check(File.ReadAllText(Path.Combine(job.Original, @"saves\a.sav")) == "save", "Backup contains original files");
+        Reject(() => job.Activate(Depot), "Cannot install over 1.0.x backup");
+        Reject(job.Uninstall, "Cannot uninstall over 1.0.x backup");
         job.Restore();
         checkCurrent();
-        job.Activate(Depot);
-        Check(File.ReadAllText(Path.Combine(job.Data, "keep")) == "yes" &&
-            File.ReadAllText(Path.Combine(steam.Game, @"BepInEx\config\DnoCoop.Room.cfg")) == "my-config", "Legacy settings survive repeated switches");
-        Directory.Move(steam.Game, job.Legacy);
+        job.Activate(t => { throw new Exception("Do not redownload migrated 1.0.x"); });
+        Check(File.ReadAllText(Path.Combine(job.Legacy, "steam_appid.txt")) == "1272320" && job.LaunchInfo() != null,
+            "Migrate old Mono copy to independent Steam launch");
+        job.Unlock();
+        Switch.MoveDirectory(steam.Game, job.Original);
         var recovery = new Switch(steam, tiny, delegate {});
         Check(recovery.Interrupted, "Recognize interrupted rename");
         recovery.Restore();
         checkCurrent();
         Reject(() => Switch.Exchange(steam.Game, job.Original, job.Legacy, (from, to) => {
             if (from == job.Legacy) throw new IOException("locked");
-            Directory.Move(from, to);
+            Switch.MoveDirectory(from, to);
         }), "Second rename failed");
         checkCurrent();
-        Write(job.Legacy, MainDll, "bad");
-        Reject(() => job.Activate(Depot), "No reuse of corrupted legacy copy");
-        checkCurrent();
-        Depot(job.Legacy);
-        job.Activate(Depot);
+        Switch.Exchange(steam.Game, job.Original, job.Legacy, Switch.MoveDirectory);
+        File.Delete(Path.Combine(steam.Game, Package.Marker));
+        Check(job.Updated(), "Recognize lost marker after a full replacement");
+        Reject(() => job.Restore(), "Unknown current folder requires explicit confirmation");
         Manifest(apps, 4, "1272320", 702);
         Write(steam.Game, "GameAssembly.dll", "updated");
         Reject(() => job.Restore(), "Steam update requires explicit confirmation");
@@ -206,7 +242,109 @@ static class LegacyRollback
         Write(mod, "extra.dll", "unexpected");
         Reject(() => tiny.CheckStage(mod), "Mixed downloads blocked");
         Manifest(steamHome, 4);
-        Reject(() => Steam.Find(steamHome, vdf), "Ambiguous installations");
+        Check(Steam.Find(steamHome, vdf).Apps == apps, "Existing work directory takes priority over new game library");
+        string cleanHome = Path.Combine(root, @"未安装 Steam\steamapps");
+        string second = Path.Combine(root, @"第二个库\steamapps");
+        string secondVdf = "\"path\" \"" + Path.GetDirectoryName(second).Replace(@"\", @"\\") + "\"";
+        Directory.CreateDirectory(cleanHome);
+        var clean = Steam.Find(cleanHome, secondVdf);
+        var fresh = new Switch(clean, tiny, delegate {});
+        Check(!clean.HasGame && clean.Apps == cleanHome && !Directory.Exists(clean.Game), "No base game or manifest required");
+        string cleanCache = Path.Combine(cleanHome, Steam.DepotPath);
+        int commands = 0;
+        fresh.Activate(t => Downloader.Run(clean, tiny, t, delegate {}, CancellationToken.None, () => {
+            commands++;
+            Depot(cleanCache);
+        }, 1, fresh.RecordCache));
+        Check(fresh.RecordedCache() == cleanCache, "Only newly downloaded cache offered for cleanup");
+        Check(commands == 1 && fresh.Locked && fresh.LaunchInfo().WorkingDirectory == fresh.Legacy &&
+            !Directory.Exists(Path.Combine(cleanHome, "common")) && !File.Exists(Path.Combine(cleanHome, "appmanifest_1272320.acf")),
+            "Direct depot installation writes no Steam game or manifest");
+        fresh.Unlock();
+        Check(clean.OriginalUri == "steam://install/1272320", "Unlock without original hands installation to Steam");
+        fresh.Activate(t => { throw new Exception("Should not redownload"); });
+        Manifest(second, 4);
+        string later = Path.Combine(second, "common", Steam.GameName);
+        Write(later, Steam.Exe, "later");
+        var moved = Steam.Find(cleanHome, secondVdf);
+        Check(moved.Apps == cleanHome && moved.HasGame && new Switch(moved, tiny, delegate {}).Locked,
+            "Rediscover pin after installing Steam game on a different drive");
+        Directory.CreateDirectory(Path.Combine(second, Path.GetFileName(clean.Work)));
+        Reject(() => Steam.Find(cleanHome, secondVdf), "Conflicting work directories blocked");
+        Directory.Delete(Path.Combine(second, Path.GetFileName(clean.Work)));
+        Write(fresh.Legacy, Package.Marker, "foreign");
+        Reject(fresh.Uninstall, "Do not remove unrecognized installation");
+        Check(fresh.Locked && File.Exists(Path.Combine(fresh.Legacy, Steam.Exe)), "Refusal keeps lock and game");
+        Write(fresh.Legacy, Package.Marker, Payload.Hash);
+        Write(clean.Work, "install.txt", "foreign");
+        Reject(fresh.Uninstall, "Do not remove a foreign work folder");
+        Write(clean.Work, "install.txt", clean.Game);
+        Write(fresh.Data, "my.sav", "saved");
+        Write(fresh.Legacy, @"BepInEx\config\DnoCoop.Room.cfg", "custom room");
+        Write(fresh.Legacy, "notes.txt", "mine");
+        Write(fresh.Legacy, MainDll, "modded");
+        fresh.Uninstall();
+        string kept = Directory.GetDirectories(clean.Work, "preserved-*").Single();
+        Check(!fresh.Locked && !fresh.HasCopy && !fresh.CanRemove &&
+            !File.Exists(Path.Combine(kept, Steam.Exe)) && !File.Exists(Path.Combine(kept, "winhttp.dll")) &&
+            !File.Exists(Path.Combine(kept, "steam_appid.txt")) && !File.Exists(Path.Combine(kept, Package.Marker)),
+            "Uninstall removes game, loader, mod, app ID and lock");
+        Check(File.ReadAllText(Path.Combine(fresh.Data, "my.sav")) == "saved" &&
+            File.ReadAllText(Path.Combine(kept, @"BepInEx\config\DnoCoop.Room.cfg")) == "custom room" &&
+            File.ReadAllText(Path.Combine(kept, "notes.txt")) == "mine" &&
+            File.ReadAllText(Path.Combine(kept, MainDll)) == "modded", "Uninstall preserves saves, settings and unknown or modified files");
+        Check(tiny.Verified(cleanCache, delegate {}) && File.ReadAllText(Path.Combine(later, Steam.Exe)) == "later",
+            "Uninstall leaves Steam cache and original game untouched");
+        fresh.Activate(Depot);
+        fresh.Unlock();
+        fresh.Uninstall();
+        Check(!fresh.HasCopy && Directory.Exists(kept), "Reinstall and remove unlocked copy without losing preserved files");
+        job.Activate(Depot);
+        job.Uninstall();
+        Check(Directory.Exists(changed) && File.ReadAllText(Path.Combine(job.Data, "keep")) == "yes", "Retain old backups and user data");
+        checkCurrent();
+        string empty = Path.Combine(root, @"Empty\steamapps");
+        var emptySteam = Steam.Find(empty, "");
+        var temporary = new Switch(emptySteam, tiny, delegate {});
+        Reject(() => temporary.Activate(t => { Write(t, Steam.Exe, "exe"); throw new IOException(); }), "Aborted first setup");
+        temporary.Uninstall();
+        Check(!Directory.Exists(emptySteam.Work), "Clean up partial setup");
+        temporary.Activate(Depot);
+        temporary.Unlock();
+        Switch.MoveDirectory(temporary.Legacy, temporary.Download);
+        Write(temporary.Download, "foreign.dll", "bad");
+        Reject(() => temporary.Activate(Depot), "Never resume a staged install with extra files");
+        File.Delete(Path.Combine(temporary.Download, "foreign.dll"));
+        temporary.Activate(t => { throw new Exception("No new download after a failed rename"); });
+        Check(temporary.Locked && temporary.LaunchInfo() != null, "Resume completed install after interrupted rename");
+        temporary.Uninstall();
+        Check(!Directory.Exists(emptySteam.Work), "Clean uninstall leaves no private directory when there is no player data");
+        string testCache = Path.Combine(empty, Steam.DepotPath);
+        Action installAndRecord = () => temporary.Activate(t =>
+            Downloader.Run(emptySteam, tiny, t, delegate {}, CancellationToken.None, () => Depot(testCache), 1, temporary.RecordCache));
+        installAndRecord();
+        Write(testCache, MainDll, "bad");
+        Reject(() => temporary.Uninstall(true), "Changed Steam cache cannot be removed");
+        Check(temporary.Locked && File.Exists(Path.Combine(testCache, Steam.Exe)), "No partial deletion on cache mismatch");
+        Depot(testCache);
+        Write(emptySteam.Work, "downloaded-depot.txt", later);
+        Reject(() => temporary.Uninstall(true), "Cache receipt cannot redirect cleanup outside Steam depot");
+        Check(temporary.Locked && File.ReadAllText(Path.Combine(later, Steam.Exe)) == "later", "Redirected target untouched");
+        Write(emptySteam.Work, "downloaded-depot.txt", testCache);
+        temporary.Uninstall(true);
+        Check(!Directory.Exists(emptySteam.Work) && !Directory.Exists(testCache), "Explicit cleanup removes verified new depot");
+        Depot(testCache);
+        installAndRecord();
+        Check(temporary.RecordedCache() == null, "Reused cache has no cleanup receipt");
+        Reject(() => temporary.Uninstall(true), "Pre-existing Steam cache protected");
+        temporary.Uninstall();
+        Check(tiny.Verified(testCache, delegate {}), "Pre-existing cache preserved");
+        Write(testCache, MainDll, "bad");
+        installAndRecord();
+        Check(temporary.RecordedCache() == null, "Pre-existing partial cache protected after download");
+        temporary.Uninstall();
+        Manifest(empty, 4);
+        Reject(() => Steam.Find(empty, secondVdf), "Ambiguous fresh installations");
         Console.WriteLine("PASS " + count + " rollback checks");
     }
 }

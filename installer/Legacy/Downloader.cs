@@ -29,23 +29,29 @@ namespace DnoArc
             return false;
         }
 
-        internal static void Start(Steam steam, Action<string, int> report, CancellationToken token)
+        internal static string EnsureClient(Steam steam, Action<string, int> report, CancellationToken token)
         {
             string exe = Path.Combine(steam.ClientRoot, "steam.exe");
             Steam.CheckPaths(exe);
             if (!File.Exists(exe)) throw new IOException("找不到 Steam 客户端，请先安装并登录 Steam。");
             if (!Running(exe))
-                using (Process.Start(new ProcessStartInfo("steam://open/console") { UseShellExecute = true })) { }
+                using (Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = steam.ClientRoot, UseShellExecute = false })) { }
 
             var elapsed = Stopwatch.StartNew();
             while (!Running(exe) || Object.Equals(Registry.GetValue(
-                @"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", null), 0))
+                @"HKEY_CURRENT_USER\Software\Valve\Steam\ActiveProcess", "ActiveUser", 0), 0))
             {
                 if (elapsed.Elapsed.TotalMinutes >= 5) throw new IOException("请在 Steam 中完成登录，再点重试。");
                 report("等待 Steam 启动。请在电脑上登录拥有此游戏的账号。", -1);
                 if (token.WaitHandle.WaitOne(1000)) token.ThrowIfCancellationRequested();
             }
             token.ThrowIfCancellationRequested();
+            return exe;
+        }
+
+        internal static void Start(Steam steam, Action<string, int> report, CancellationToken token)
+        {
+            string exe = EnsureClient(steam, report, token);
             using (Process.Start(new ProcessStartInfo(exe, Arguments) {
                 WorkingDirectory = steam.ClientRoot, UseShellExecute = false, CreateNoWindow = true
             })) { }
@@ -120,7 +126,7 @@ namespace DnoArc
         }
 
         internal static void Run(Steam steam, Package package, string target, Action<string, int> report,
-            CancellationToken token, Action request, int pollMs = 2000)
+            CancellationToken token, Action request, int pollMs = 2000, Action<string> recordCache = null)
         {
             token.ThrowIfCancellationRequested();
             string cache = steam.Caches.FirstOrDefault(p => package.Verified(p, report));
@@ -136,6 +142,9 @@ namespace DnoArc
 
                 var log = new ConsoleTail(steam.ClientRoot);
                 report("正在连接本机 Steam 客户端", -1);
+                // A pre-existing depot, even an incomplete one, is not ours
+                // to offer for cleanup. Never put receipts in Steam's cache.
+                var missing = steam.Caches.Where(p => !Directory.Exists(p) && !File.Exists(p)).ToArray();
                 request();
                 var idle = Stopwatch.StartNew();
                 long previous = 0;
@@ -159,6 +168,7 @@ namespace DnoArc
                         bytes > 0 ? String.Format("Steam 下载中  ·  已检测到 {0:F1} / {1:F1} GB 文件，含预分配空间", bytes / 1e9, package.Total / 1e9) :
                         "已向 Steam 请求旧版，请保持客户端在线。", -1);
                 }
+                if (recordCache != null && missing.Contains(cache, StringComparer.OrdinalIgnoreCase)) recordCache(cache);
             }
             token.ThrowIfCancellationRequested();
             package.Import(cache, target, report);
